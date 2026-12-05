@@ -250,4 +250,34 @@ describe('SignalCard — perfis de risco e liquidez sem dados', () => {
     expect(altissima).toBeInTheDocument();
     expect(altissima.getAttribute('title')).toContain('HV 20d 64.2%');
   });
+
+  it('exibe selos anti-ruído (Qualidade, Semanal MTF, Squeeze, Vetos) e Breakeven/EM', () => {
+    render(
+      <SignalCard
+        signal={{
+          ...baseSignal,
+          mtf_tendencia: 'ALTA',
+          mtf_alinhado: true,
+          squeeze_release: true,
+          vetos_v2: [{ id: 'VETO_ADX', modo: 'shadow', motivo: 'ADX 12 lateral' }],
+          breakeven_preco: 41.2,
+          breakeven_dist_pct: 7.0,
+          expected_move_pct: 9.5,
+          breakeven_em_sigmas: 0.74,
+          qualidade_sinal: {
+            nivel: 'MEDIA',
+            alertas: ['1 veto(s) técnico(s) em alerta'],
+            confirmacoes: ['TTM Squeeze disparado'],
+            sem_vetos: false,
+          },
+        }}
+      />
+    );
+    expect(screen.getByText('Atenção (1)')).toBeInTheDocument();
+    expect(screen.getByText('Semanal ✓')).toBeInTheDocument();
+    expect(screen.getByText('⚡ Squeeze')).toBeInTheDocument();
+    expect(screen.getByText('⚠ 1 veto')).toHaveAttribute('title', 'Vetos técnicos: ADX 12 lateral');
+    expect(screen.getByText(/R\$ 41\.20/)).toBeInTheDocument();
+    expect(screen.getByText(/EM ±9\.5% · 0\.7σ/)).toBeInTheDocument();
+  });
 });

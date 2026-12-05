@@ -100,6 +100,10 @@ export default function ScannerPage() {
     const [direcao, setDirecao] = useState<FiltroDirecao>('TODAS');
     const [perfil, setPerfil] = useState<FiltroPerfil>('TODOS');
     const [volatilidade, setVolatilidade] = useState<FiltroVolatilidade>('TODAS');
+    const [apenasSemRuido, setApenasSemRuido] = useState(false);
+    const [apenasSemVetos, setApenasSemVetos] = useState(false);
+    const [apenasSemanalAlinhado, setApenasSemanalAlinhado] = useState(false);
+    const [apenasSqueeze, setApenasSqueeze] = useState(false);
     const [filtroTicker, setFiltroTicker] = useState('');
     const [lastScanAt, setLastScanAt] = useState<string | null>(null);
 
@@ -208,12 +212,20 @@ export default function ScannerPage() {
         setDirecao('TODAS');
         setPerfil('TODOS');
         setVolatilidade('TODAS');
+        setApenasSemRuido(false);
+        setApenasSemVetos(false);
+        setApenasSemanalAlinhado(false);
+        setApenasSqueeze(false);
         setFiltroTicker('');
     };
 
     const isMatchesFilters = (signal: Signal): boolean => {
         if (moneyness !== 'TODAS' && (signal.moneyness ?? 'OTM') !== moneyness) return false;
         if (direcao !== 'TODAS' && signal.tipo_sinal !== direcao) return false;
+        if (apenasSemRuido && signal.qualidade_sinal?.nivel === 'BAIXA') return false;
+        if (apenasSemVetos && (signal.vetos_v2?.length ?? 0) > 0) return false;
+        if (apenasSemanalAlinhado && signal.mtf_alinhado !== true) return false;
+        if (apenasSqueeze && !signal.squeeze_release && !signal.squeeze_on) return false;
         if (filtroTicker.trim()) {
             const q = filtroTicker.trim().toUpperCase();
             const matchTicker = signal.ticker.toUpperCase().includes(q);
@@ -649,6 +661,54 @@ export default function ScannerPage() {
                         <MoneynessSelector valor={moneyness} onChange={setMoneyness} />
                         <VolatilidadeSelector valor={volatilidade} onChange={setVolatilidade} />
                         <PerfilSelector valor={perfil} onChange={setPerfil} />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filtros anti-ruído">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-dw-ink-muted">
+                            Anti-ruído:
+                        </span>
+                        {[
+                            {
+                                label: 'Sem ruído',
+                                ativo: apenasSemRuido,
+                                toggle: () => setApenasSemRuido((v) => !v),
+                                title: 'Oculta sinais classificados como Ruidosos (2+ alertas de lateralidade, esticamento ou vetos)',
+                            },
+                            {
+                                label: 'Sem vetos',
+                                ativo: apenasSemVetos,
+                                toggle: () => setApenasSemVetos((v) => !v),
+                                title: 'Exibe apenas sinais sem vetos técnicos (ADX, SuperTrend, EMA200, Bandas)',
+                            },
+                            {
+                                label: 'Semanal ✓',
+                                ativo: apenasSemanalAlinhado,
+                                toggle: () => setApenasSemanalAlinhado((v) => !v),
+                                title: 'Exibe apenas sinais alinhados à tendência semanal (MTF)',
+                            },
+                            {
+                                label: 'Squeeze ⚡',
+                                ativo: apenasSqueeze,
+                                toggle: () => setApenasSqueeze((v) => !v),
+                                title: 'Exibe apenas ativos em TTM Squeeze (compressão ou disparo)',
+                            },
+                        ].map((f) => (
+                            <button
+                                key={f.label}
+                                type="button"
+                                aria-pressed={f.ativo}
+                                title={f.title}
+                                onClick={f.toggle}
+                                className="text-xs font-semibold px-3 py-1 rounded-full border transition-colors"
+                                style={
+                                    f.ativo
+                                        ? { background: 'var(--dw-green)', color: '#fff', borderColor: 'var(--dw-green)' }
+                                        : { background: 'var(--dw-bg-soft)', color: 'var(--dw-ink-mid)', borderColor: 'var(--dw-rule)' }
+                                }
+                            >
+                                {f.label}
+                            </button>
+                        ))}
                     </div>
 
                     {ocultosFiltros > 0 && (

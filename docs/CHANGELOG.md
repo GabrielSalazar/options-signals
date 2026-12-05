@@ -35,6 +35,13 @@ All notable changes to this project will be documented in this file.
   o frontend guarda todos os sinais brutos em memória e `sessionStorage` para filtrar por
   série, direção (`CALL`/`PUT`), volatilidade, perfil, ticker e sliders numéricos na hora sem
   re-escanear.
+- **Pacote Anti-Ruído v1** ([indicators.py](../backend/domain/indicators.py), [signal_quality.py](../backend/domain/signal_quality.py)):
+  adicionados Kaufman Efficiency Ratio (`ker`), Choppiness Index (`chop`), esticamento em ATR
+  (`atr_stretch`), TTM Squeeze (`squeeze_on`/`squeeze_release`), tendência semanal MTF via
+  resample (`mtf_tendencia`/`mtf_alinhado`), Expected Move (1σ) + Breakeven da opção e
+  classificação `qualidade_sinal` (`Sinal limpo` / `Atenção` / `Ruidoso`). Exibidos no
+  [SignalCard.tsx](../src/components/SignalCard.tsx) e filtráveis instantaneamente em `/scanner`
+  (`Sem ruído`, `Sem vetos`, `Semanal ✓`, `Squeeze ⚡`).
 
 ### Added (Scanner — Etapa 1: perfis de risco, informativo)
 - **Perfis Conservador/Moderado/Agressivo** ([backend/domain/risk_profiles.py](../backend/domain/risk_profiles.py)):

@@ -19,9 +19,11 @@ from backend.core.config import (
 from backend.domain.greeks import calculate_greeks, implied_volatility
 from backend.domain.indicators import (
     calcular_indicadores,
+    calcular_tendencia_semanal,
     detectar_canal_linear,
     detectar_divergencia,
     encontrar_zonas_demanda_oferta,
+    semanal_alinhado,
     ultimos_pivots_confirmados,
 )
 from backend.domain.moneyness import (
@@ -49,6 +51,10 @@ from backend.domain.scoring import (
     parametros_setup_shadow,
     score_ponderado,
     sizing_sugerido_pct,
+)
+from backend.domain.signal_quality import (
+    avaliar_qualidade_sinal,
+    calcular_expected_move_e_breakeven,
 )
 from backend.services.data_providers import (
     fetch_brapi_historical,
@@ -773,6 +779,18 @@ def _montar_sinal(ticker_base: str, nome: str, tipo_sinal: str, direcao_label: s
         "evento_label":  estrutura.get("evento_label"),
         "filtro_liquidez_decisao": estrutura.get("filtro_liquidez_decisao"),
         "filtro_liquidez_motivo":  estrutura.get("filtro_liquidez_motivo"),
+        # Pacote Anti-Ruído v1: qualidade do movimento, MTF semanal, Squeeze e Expected Move
+        "ker":                  estrutura.get("ker"),
+        "chop":                 estrutura.get("chop"),
+        "atr_stretch":          estrutura.get("atr_stretch"),
+        "squeeze_on":           estrutura.get("squeeze_on"),
+        "squeeze_release":      estrutura.get("squeeze_release"),
+        "mtf_tendencia":        estrutura.get("mtf_tendencia"),
+        "mtf_alinhado":         estrutura.get("mtf_alinhado"),
+        "expected_move_pct":    estrutura.get("expected_move_pct"),
+        "breakeven_preco":      estrutura.get("breakeven_preco"),
+        "breakeven_dist_pct":   estrutura.get("breakeven_dist_pct"),
+        "breakeven_em_sigmas":  estrutura.get("breakeven_em_sigmas"),
     }
 
 
@@ -957,6 +975,19 @@ def _analisar_ativo_modos(
             # Position sizing sugestivo (checklist §6.33 da matriz)
             sizing_sugerido = sizing_sugerido_pct(preco, ultimo.get("atr", 0.0), risco_pct=1.0)
 
+            # Pacote Anti-Ruído v1: KER, CHOP, Esticamento ATR, TTM Squeeze e MTF semanal
+            def _num_safe(val, ndigits: int = 2) -> float | None:
+                return round(float(val), ndigits) if val is not None and val == val else None
+
+            ker_val = _num_safe(ultimo.get("ker"), 2)
+            chop_val = _num_safe(ultimo.get("chop"), 1)
+            atr_stretch_val = _num_safe(ultimo.get("atr_stretch"), 2)
+            squeeze_on_val = bool(ultimo.get("squeeze_on", False))
+            squeeze_release_val = bool(ultimo.get("squeeze_release", False))
+            mtf_info = calcular_tendencia_semanal(df)
+            mtf_tendencia = mtf_info["direcao"]
+            mtf_alinhado = semanal_alinhado(mtf_tendencia, tipo_sinal)
+
             telemetria_comum = {
                 "iv_rank": rank_info["iv_rank"],
                 "iv_premium": rank_info["iv_premium"],
@@ -988,6 +1019,13 @@ def _analisar_ativo_modos(
                 "absorcao": absorcao,
                 "fluxo_persistencia_dias": persist,
                 "sizing_sugerido_pct": sizing_sugerido,
+                "ker": ker_val,
+                "chop": chop_val,
+                "atr_stretch": atr_stretch_val,
+                "squeeze_on": squeeze_on_val,
+                "squeeze_release": squeeze_release_val,
+                "mtf_tendencia": mtf_tendencia,
+                "mtf_alinhado": mtf_alinhado,
             }
 
             # Sinal em cooldown (ou exploração manual ITM/ATM) não re-registra cooldown OTM.
@@ -1000,6 +1038,14 @@ def _analisar_ativo_modos(
                 premio_real = estrutura.get("preco_opcao", 0.0)
                 premio_bs = estrutura.get("premio_bs", 0.0)
                 estrutura["divergencia_premio_pct"] = divergencia_premio_pct(premio_real, premio_bs)
+                estrutura.update(calcular_expected_move_e_breakeven(
+                    preco=preco,
+                    strike=estrutura["strike_ref"],
+                    premio=estrutura["preco_base_calculo"],
+                    dte=estrutura["dte"],
+                    iv_impl=estrutura["iv_impl"],
+                    tipo_sinal=tipo_sinal,
+                ))
 
                 sinal = _montar_sinal(ticker_base, nome, tipo_sinal, direcao_label, emoji, score,
                                       gatilhos, preco, ultimo, penult, stoch_k, rsi, vol_ratio,
@@ -1011,6 +1057,11 @@ def _analisar_ativo_modos(
                     except Exception as e:
                         logger.warning(f"Falha ao avaliar perfis de risco de {ticker_base}: {e}")
                         sinal["perfis_risco"] = None
+                    try:
+                        sinal["qualidade_sinal"] = avaliar_qualidade_sinal(sinal)
+                    except Exception as e:
+                        logger.warning(f"Falha ao avaliar qualidade anti-ruído de {ticker_base}: {e}")
+                        sinal["qualidade_sinal"] = None
                     sinais_emitidos.append(sinal)
             return sinais_emitidos
 

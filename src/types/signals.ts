@@ -2,6 +2,20 @@
 export type PerfilRisco = 'CONSERVADOR' | 'MODERADO' | 'AGRESSIVO'
 export type Moneyness = 'ITM' | 'ATM' | 'OTM'
 export type NivelVolatilidade = 'BAIXISSIMA' | 'BAIXA' | 'ALTA' | 'ALTISSIMA'
+export type NivelQualidade = 'ALTA' | 'MEDIA' | 'BAIXA'
+
+export interface VetoTecnico {
+  id: string
+  modo: string
+  motivo: string
+}
+
+export interface QualidadeSinal {
+  nivel: NivelQualidade
+  alertas: string[]
+  confirmacoes: string[]
+  sem_vetos: boolean
+}
 
 export interface AvaliacaoPerfil {
   elegivel: boolean
@@ -88,6 +102,20 @@ export interface Signal {
   cmf_norm?: number | null
   // Perfis de risco do scanner (Etapa 1 — informativo, não bloqueia)
   perfis_risco?: Record<PerfilRisco, AvaliacaoPerfil> | null
+  // Pacote Anti-Ruído v1: qualidade do movimento, MTF semanal, Squeeze, Expected Move e vetos v2
+  vetos_v2?: VetoTecnico[] | null
+  ker?: number | null
+  chop?: number | null
+  atr_stretch?: number | null
+  squeeze_on?: boolean | null
+  squeeze_release?: boolean | null
+  mtf_tendencia?: 'ALTA' | 'BAIXA' | 'NEUTRO' | null
+  mtf_alinhado?: boolean | null
+  expected_move_pct?: number | null
+  breakeven_preco?: number | null
+  breakeven_dist_pct?: number | null
+  breakeven_em_sigmas?: number | null
+  qualidade_sinal?: QualidadeSinal | null
   // From Supabase rows
   id?: string
   timestamp?: string

@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Moneyness, NivelVolatilidade, Signal } from '@/types/signals'
+import { Moneyness, NivelQualidade, NivelVolatilidade, Signal } from '@/types/signals'
 import { FILTRO_LABEL, PERFIS, descreverAvaliacao } from '@/lib/risk-profile'
 import { classificarVolatilidade } from '@/lib/volatility-filter'
 
@@ -36,6 +36,12 @@ const VOL_BADGE: Record<NivelVolatilidade, { bg: string; color: string }> = {
     BAIXA: { bg: 'var(--dw-green-soft)', color: 'var(--dw-green)' },
     ALTA: { bg: '#FFFBEB', color: '#B45309' },
     ALTISSIMA: { bg: 'var(--dw-red-soft)', color: 'var(--dw-red)' },
+}
+
+const QUALIDADE_BADGE: Record<NivelQualidade, { label: string; bg: string; color: string }> = {
+    ALTA: { label: 'Sinal limpo', bg: 'var(--dw-green-soft)', color: 'var(--dw-green)' },
+    MEDIA: { label: 'Atenção', bg: '#FFFBEB', color: '#B45309' },
+    BAIXA: { label: 'Ruidoso', bg: 'var(--dw-red-soft)', color: 'var(--dw-red)' },
 }
 
 function formatStrikeLabel(signal: Signal): string {
@@ -79,6 +85,9 @@ export default function SignalCard({ signal }: { signal: Signal }) {
         : null
     const classe = signal.classe_v2 ? CLASSE_BADGE[signal.classe_v2] : null
     const volInfo = classificarVolatilidade(signal)
+    const qualidade = signal.qualidade_sinal
+    const vetos = signal.vetos_v2 ?? []
+    const beImprovavel = signal.breakeven_em_sigmas != null && signal.breakeven_em_sigmas > 1.5
     const vxbrColor = signal.vxbr == null
         ? 'var(--dw-ink-mid)'
         : signal.vxbr > 30 ? 'var(--dw-red)' : signal.vxbr > 25 ? 'var(--dw-yellow)' : 'var(--dw-ink-mid)'
@@ -132,9 +141,57 @@ export default function SignalCard({ signal }: { signal: Signal }) {
                 </div>
             </div>
 
-            {/* Badges: evento, classe v2, volatilidade, filtro de liquidez, perfis (informativos) */}
-            {(signal.evento_label || classe || volInfo || liquidez || signal.absorcao || signal.perfis_risco) && (
+            {/* Badges: evento, qualidade anti-ruído, MTF, squeeze, volatilidade, classe, liquidez, vetos, perfis */}
+            {(signal.evento_label || qualidade || signal.mtf_alinhado != null || signal.squeeze_on || signal.squeeze_release || vetos.length > 0 || classe || volInfo || liquidez || signal.absorcao || signal.perfis_risco) && (
                 <div className="flex flex-wrap items-center gap-2">
+                    {qualidade && (
+                        <span
+                            className="text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider"
+                            style={{ background: QUALIDADE_BADGE[qualidade.nivel].bg, color: QUALIDADE_BADGE[qualidade.nivel].color }}
+                            title={[
+                                qualidade.alertas.length > 0 ? `Alertas: ${qualidade.alertas.join('; ')}` : 'Sem alertas de ruído',
+                                qualidade.confirmacoes.length > 0 ? `Confirmações: ${qualidade.confirmacoes.join('; ')}` : '',
+                            ].filter(Boolean).join(' · ')}
+                        >
+                            {QUALIDADE_BADGE[qualidade.nivel].label}
+                            {qualidade.alertas.length > 0 ? ` (${qualidade.alertas.length})` : ''}
+                        </span>
+                    )}
+                    {signal.mtf_alinhado != null && (
+                        <span
+                            className="text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider"
+                            style={
+                                signal.mtf_alinhado
+                                    ? { background: 'var(--dw-green-soft)', color: 'var(--dw-green)' }
+                                    : { background: 'var(--dw-red-soft)', color: 'var(--dw-red)' }
+                            }
+                            title={`Tendência semanal (MTF): ${signal.mtf_tendencia ?? '—'} — ${signal.mtf_alinhado ? 'a favor do sinal' : 'contra o sinal'}`}
+                        >
+                            Semanal {signal.mtf_alinhado ? '✓' : '✗'}
+                        </span>
+                    )}
+                    {(signal.squeeze_release || signal.squeeze_on) && (
+                        <span
+                            className="text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider"
+                            style={{ background: '#EEF2FF', color: '#4338CA' }}
+                            title={
+                                signal.squeeze_release
+                                    ? 'TTM Squeeze disparado: Bollinger rompeu para fora do Keltner após compressão'
+                                    : 'TTM Squeeze ativo: bandas de Bollinger comprimidas dentro do Keltner'
+                            }
+                        >
+                            {signal.squeeze_release ? '⚡ Squeeze' : 'Squeeze ON'}
+                        </span>
+                    )}
+                    {vetos.length > 0 && (
+                        <span
+                            className="text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider"
+                            style={{ background: 'var(--dw-red-soft)', color: 'var(--dw-red)' }}
+                            title={`Vetos técnicos: ${vetos.map((v) => v.motivo).join('; ')}`}
+                        >
+                            ⚠ {vetos.length} {vetos.length === 1 ? 'veto' : 'vetos'}
+                        </span>
+                    )}
                     {signal.evento_label && (
                         <span
                             className="text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider"
@@ -348,6 +405,31 @@ export default function SignalCard({ signal }: { signal: Signal }) {
                 </div>
             )}
 
+            {/* Breakeven & Expected Move (viabilidade estatística até o vencimento) */}
+            {signal.breakeven_preco != null && (
+                <div
+                    className="bg-dw-bg-soft rounded-lg px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2"
+                    title="Preço de equilíbrio no vencimento comparado ao movimento esperado de 1 desvio-padrão implícito pela IV"
+                >
+                    <span className="text-dw-ink-muted">
+                        Breakeven: <span className="font-mono font-bold text-dw-ink">R$ {fmtNum(signal.breakeven_preco)}</span>
+                        {signal.breakeven_dist_pct != null && (
+                            <span className="font-mono"> ({signal.breakeven_dist_pct > 0 ? '+' : ''}{signal.breakeven_dist_pct.toFixed(1)}%)</span>
+                        )}
+                    </span>
+                    {signal.expected_move_pct != null && (
+                        <span
+                            className={`font-mono ${beImprovavel ? 'font-bold' : 'text-dw-ink-mid'}`}
+                            style={beImprovavel ? { color: 'var(--dw-red)' } : undefined}
+                        >
+                            EM ±{signal.expected_move_pct.toFixed(1)}%
+                            {signal.breakeven_em_sigmas != null && ` · ${signal.breakeven_em_sigmas.toFixed(1)}σ`}
+                            {beImprovavel && ' ⚠'}
+                        </span>
+                    )}
+                </div>
+            )}
+
             {/* DTE & Vencimento */}
             <div className="grid grid-cols-2 gap-2 text-xs">
                 <div className="bg-dw-bg-soft rounded p-2">
@@ -398,6 +480,24 @@ export default function SignalCard({ signal }: { signal: Signal }) {
                             <span className={`font-mono font-bold ${signal.ponderado_passou ? 'text-dw-green' : 'text-dw-ink-muted'}`}>
                                 {signal.score_ponderado}/100 {signal.ponderado_passou ? '✓' : '—'}
                             </span>
+                        </div>
+                    )}
+                    {(signal.ker != null || signal.chop != null || signal.atr_stretch != null) && (
+                        <div className="pt-2 border-t border-dw-rule-soft grid grid-cols-3 gap-2 text-xs">
+                            <div title="Kaufman Efficiency Ratio (0-1): <0.25 ruidoso, >0.50 direcional limpo">
+                                <p className="label">KER</p>
+                                <p className="font-mono font-bold text-dw-ink-mid">{fmtNum(signal.ker, 2)}</p>
+                            </div>
+                            <div title="Choppiness Index (0-100): >61.8 lateral/serrote, <38.2 tendência">
+                                <p className="label">CHOP</p>
+                                <p className="font-mono font-bold text-dw-ink-mid">{fmtNum(signal.chop, 1)}</p>
+                            </div>
+                            <div title="Distância da EMA21 em múltiplos de ATR (>2.5× = esticado)">
+                                <p className="label">Estic. ATR</p>
+                                <p className="font-mono font-bold text-dw-ink-mid">
+                                    {signal.atr_stretch != null ? `${signal.atr_stretch > 0 ? '+' : ''}${fmtNum(signal.atr_stretch, 1)}×` : '—'}
+                                </p>
+                            </div>
                         </div>
                     )}
                     {signal.book_until && (

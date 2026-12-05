@@ -186,6 +186,20 @@ def calcular_indicadores(df: pd.DataFrame) -> pd.DataFrame:
     df["trend_down"] = ((c < df["ema9"]).astype(int) + (c < df["ema21"]).astype(int)
                         + (c < df["ema200"]).astype(int))
 
+    # ── Pacote Anti-Ruído v1: KER, CHOP, Esticamento ATR, TTM Squeeze ─────
+    # Todos NaN-safe (não ampliam warm-up nem envenenam df.dropna() a jusante).
+    df["ker"] = _ker_kaufman(c, period=10)
+    df["chop"] = _choppiness_index(h, l, c, period=14)
+    atr_safe = df["atr"].fillna(0.0)
+    df["atr_stretch"] = np.where(atr_safe > 1e-12, (c - df["ema21"]) / (atr_safe + 1e-12), 0.0)
+    df["squeeze_on"] = (
+        (df["bb_lower"] > df["kc_lower"]) & (df["bb_upper"] < df["kc_upper"])
+    ).fillna(False)
+    df["squeeze_release"] = (
+        (~df["squeeze_on"])
+        & (df["squeeze_on"].shift(1, fill_value=False) | df["squeeze_on"].shift(2, fill_value=False))
+    )
+
     df["vol_media_20"]    = v.rolling(20).mean()
     df["suporte_20"]      = l.rolling(20).min()
     df["resistencia_20"]  = h.rolling(20).max()
@@ -194,6 +208,71 @@ def calcular_indicadores(df: pd.DataFrame) -> pd.DataFrame:
     df["is_fundo_local"] = is_fundo
     df["is_topo_local"]  = is_topo
     return df
+
+
+def _ker_kaufman(close: pd.Series, period: int = 10) -> pd.Series:
+    """Kaufman Efficiency Ratio (0 a 1): |deslocamento líquido| / soma dos passos.
+    < 0.25 = lateral/ruidoso; >= 0.50 = direcional limpo."""
+    change = close.diff(period).abs()
+    volatility = close.diff().abs().rolling(period, min_periods=1).sum()
+    raw = np.where(volatility > 1e-12, change / (volatility + 1e-12), 0.0)
+    return pd.Series(raw, index=close.index).clip(0.0, 1.0).fillna(0.5)
+
+
+def _choppiness_index(high: pd.Series, low: pd.Series, close: pd.Series, period: int = 14) -> pd.Series:
+    """Choppiness Index (0 a 100): > 61.8 = mercado lateral/serrote; < 38.2 = tendência."""
+    tr = pd.concat(
+        [high - low, (high - close.shift()).abs(), (low - close.shift()).abs()],
+        axis=1,
+    ).max(axis=1)
+    tr_sum = tr.rolling(period, min_periods=1).sum()
+    hi_n = high.rolling(period, min_periods=1).max()
+    lo_n = low.rolling(period, min_periods=1).min()
+    rng = hi_n - lo_n
+    ratio = np.where(rng > 1e-12, np.maximum(tr_sum / (rng + 1e-12), 1.0), float(period))
+    chop = 100.0 * np.log10(ratio) / np.log10(float(period))
+    return pd.Series(chop, index=close.index).clip(0.0, 100.0).fillna(50.0)
+
+
+def calcular_tendencia_semanal(df: pd.DataFrame) -> dict:
+    """Avalia tendência no timeframe semanal (MTF) via resample do próprio histórico diário.
+
+    Zero chamadas extras de rede. Retorna:
+      {"direcao": "ALTA" | "BAIXA" | "NEUTRO" | None, "semanas": int}
+    """
+    if df is None or df.empty or "Close" not in df.columns:
+        return {"direcao": None, "semanas": 0}
+    if not isinstance(df.index, pd.DatetimeIndex):
+        return {"direcao": None, "semanas": 0}
+
+    weekly = df["Close"].resample("W-FRI").last().dropna()
+    n = len(weekly)
+    if n < 10:
+        return {"direcao": None, "semanas": n}
+
+    ema_fast = weekly.ewm(span=8, adjust=False).mean()
+    ema_slow = weekly.ewm(span=min(21, n), adjust=False).mean()
+    close_w = float(weekly.iloc[-1])
+    fast_w = float(ema_fast.iloc[-1])
+    slow_w = float(ema_slow.iloc[-1])
+
+    if close_w > slow_w and fast_w >= slow_w:
+        direcao = "ALTA"
+    elif close_w < slow_w and fast_w <= slow_w:
+        direcao = "BAIXA"
+    else:
+        direcao = "NEUTRO"
+    return {"direcao": direcao, "semanas": n}
+
+
+def semanal_alinhado(direcao_semanal: str | None, tipo_sinal: str) -> bool | None:
+    """Retorna True se o sinal diário (CALL/PUT) está a favor do semanal, False se contra,
+    ou None se o semanal for neutro/indisponível."""
+    if direcao_semanal not in ("ALTA", "BAIXA"):
+        return None
+    if tipo_sinal.upper() == "CALL":
+        return direcao_semanal == "ALTA"
+    return direcao_semanal == "BAIXA"
 
 def _stoch_manual(high, low, close, k=14):
     lowest  = low.rolling(k).min()
