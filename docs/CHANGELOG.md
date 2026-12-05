@@ -4,6 +4,26 @@ All notable changes to this project will be documented in this file.
 
 ## [Não lançado]
 
+### Fixed
+- **Liquidez no sinal** ([backend/services/core_engine.py](../backend/services/core_engine.py)):
+  `_montar_sinal` não propagava `oi`, `bid`, `ask`, `spread_pct`, `vxbr`, `evento_label` e
+  `filtro_liquidez_*` da estrutura para o sinal — Supabase, SignalCard e Telegram recebiam
+  `NULL` desde `ba78144` (02/jul). A telemetria shadow da Fase 4 recomeça a partir deste fix.
+- **CI e build TypeScript**: instalado `pytest-asyncio` no workflow de CI para os testes async
+  de `tests/test_mcp_agents.py`; corrigido `result.error.issues` (Zod v4) em
+  `frontend/types/signal.ts` / `scripts/generate_ts_types.py` e excluído `tests/e2e` do
+  `tsconfig.json`.
+
+### Added (Scanner — Etapa 1: perfis de risco, informativo)
+- **Perfis Conservador/Moderado/Agressivo** ([backend/domain/risk_profiles.py](../backend/domain/risk_profiles.py)):
+  avaliação por spread, OI, DTE, |delta|, cotação real, evento e VXBR, com motivo de cada
+  reprovação e ressalvas. Não altera score, classe nem emissão.
+- Sinal carrega `perfis_risco` (com proteção fail-safe em `analisar_ativo`); persistido na
+  coluna JSONB `signals.perfis_risco` (migração 019).
+- Frontend: selos de perfil no `SignalCard` (motivo no tooltip), ocultação do selo
+  "Liquidez normal" quando não há dados de OI/spread, e seletor de perfil na página
+  `/scanner` que refiltra sem novo scan.
+
 ### Added (Camada PUCK — shadow)
 - **Indicadores PUCK** ([backend/domain/indicators.py](../backend/domain/indicators.py)):
   `ema50`, `clv` (Close Location Value), zona do High Candle institucional
