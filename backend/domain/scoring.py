@@ -267,6 +267,15 @@ GATILHOS: dict[str, dict] = {
     "B21": {"familia": "MOMENTUM",  "pontos": 2},   # Divergência de fluxo (absorção vendedora)
     "G22": {"familia": "ESTRUTURA", "pontos": 3},   # Teste do HC defendido (pullback institucional)
     "B22": {"familia": "ESTRUTURA", "pontos": 3},   # Teste baixista do HC (pullback rejeitado)
+    # Cobertura ampliada: Rompimento Donchian 20D, Pullback de Tendência, TTM Squeeze e VWAP+CMF
+    "G24": {"familia": "ESTRUTURA", "pontos": 4},   # Rompimento Donchian 20D confirmado
+    "B24": {"familia": "ESTRUTURA", "pontos": 4},   # Rompimento baixista Donchian 20D confirmado
+    "G25": {"familia": "TENDENCIA", "pontos": 3},   # Pullback na tendência (EMA21 + SuperTrend)
+    "B25": {"familia": "TENDENCIA", "pontos": 3},   # Pullback baixista na tendência
+    "G26": {"familia": "ESTRUTURA", "pontos": 3},   # Disparo TTM Squeeze altista
+    "B26": {"familia": "ESTRUTURA", "pontos": 3},   # Disparo TTM Squeeze baixista
+    "G27": {"familia": "LIQUIDEZ",  "pontos": 2},   # Defesa / rompimento VWAP 20D + CMF
+    "B27": {"familia": "LIQUIDEZ",  "pontos": 2},   # Perda VWAP 20D + CMF negativo
 }
 
 

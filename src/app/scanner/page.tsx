@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { fetchScan, getBackendUrl } from '@/lib/api';
 import { BACKEND_URL } from '@/lib/config';
 import { ALL_B3_TICKERS } from '@/lib/tickers';
-import { Signal } from '@/types/signals';
+import { SetupOperacional, Signal } from '@/types/signals';
 import SignalCard from '@/components/SignalCard';
 import PerfilSelector from '@/components/PerfilSelector';
 import MoneynessSelector, { type FiltroMoneyness } from '@/components/MoneynessSelector';
@@ -25,6 +25,16 @@ import { Slider } from '@/components/ui/slider';
 
 type BackendStatus = 'checking' | 'waking' | 'online' | 'offline';
 type FiltroDirecao = 'TODAS' | 'CALL' | 'PUT';
+type FiltroSetup = 'TODOS' | SetupOperacional;
+
+const SETUP_FILTER_OPTIONS: { id: FiltroSetup; label: string; title: string }[] = [
+    { id: 'TODOS', label: 'Todos', title: 'Exibe todos os tipos de setup' },
+    { id: 'ROMPIMENTO_DONCHIAN', label: 'Rompimento 20D', title: 'Rompimento confirmado da máxima/mínima de 20 pregões (Donchian + Volume + ADX)' },
+    { id: 'PULLBACK_TENDENCIA', label: 'Pullback', title: 'Reteste na EMA21 em tendência alinhada (EMA9/21/50 + SuperTrend)' },
+    { id: 'EXPLOSAO_SQUEEZE', label: 'Squeeze', title: 'Disparo de TTM Squeeze (expansão de volatilidade)' },
+    { id: 'REVERSAO_EXAUSTAO', label: 'Reversão', title: 'Reversão de exaustão (RSI/Stoch extremo ou esticamento ATR)' },
+    { id: 'MOMENTUM_CONTINUACAO', label: 'Momentum', title: 'Continuação de momentum / confluência clássica' },
+];
 
 const WAKE_TIMEOUT_S = 90;
 const HEALTH_RETRY_INTERVAL_S = 6;
@@ -106,9 +116,11 @@ export default function ScannerPage() {
     const [perfil, setPerfil] = useState<FiltroPerfil>('TODOS');
     const [volatilidade, setVolatilidade] = useState<FiltroVolatilidade>('TODAS');
     const [preset, setPreset] = useState<PresetEstrategia>('TODOS');
+    const [filtroSetup, setFiltroSetup] = useState<FiltroSetup>('TODOS');
     const [apenasSemRuido, setApenasSemRuido] = useState(false);
     const [apenasSemVetos, setApenasSemVetos] = useState(false);
     const [apenasSemanalAlinhado, setApenasSemanalAlinhado] = useState(false);
+    const [apenasRsIbov, setApenasRsIbov] = useState(false);
     const [apenasSqueeze, setApenasSqueeze] = useState(false);
     const [filtroTicker, setFiltroTicker] = useState('');
     const [lastScanAt, setLastScanAt] = useState<string | null>(null);
@@ -219,20 +231,24 @@ export default function ScannerPage() {
         setPerfil('TODOS');
         setVolatilidade('TODAS');
         setPreset('TODOS');
+        setFiltroSetup('TODOS');
         setApenasSemRuido(false);
         setApenasSemVetos(false);
         setApenasSemanalAlinhado(false);
+        setApenasRsIbov(false);
         setApenasSqueeze(false);
         setFiltroTicker('');
     };
 
     const isMatchesFilters = (signal: Signal): boolean => {
         if (!passaNoPreset(signal, preset)) return false;
+        if (filtroSetup !== 'TODOS' && signal.setup_operacional !== filtroSetup) return false;
         if (moneyness !== 'TODAS' && (signal.moneyness ?? 'OTM') !== moneyness) return false;
         if (direcao !== 'TODAS' && signal.tipo_sinal !== direcao) return false;
         if (apenasSemRuido && signal.qualidade_sinal?.nivel === 'BAIXA') return false;
         if (apenasSemVetos && (signal.vetos_v2?.length ?? 0) > 0) return false;
         if (apenasSemanalAlinhado && signal.mtf_alinhado !== true) return false;
+        if (apenasRsIbov && signal.rs_ibov_alinhado !== true) return false;
         if (apenasSqueeze && !signal.squeeze_release && !signal.squeeze_on) return false;
         if (filtroTicker.trim()) {
             const q = filtroTicker.trim().toUpperCase();
@@ -697,6 +713,32 @@ export default function ScannerPage() {
                         <PerfilSelector valor={perfil} onChange={setPerfil} />
                     </div>
 
+                    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filtro de setup operacional">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-dw-ink-muted">
+                            Setup:
+                        </span>
+                        {SETUP_FILTER_OPTIONS.map((op) => {
+                            const ativo = filtroSetup === op.id;
+                            return (
+                                <button
+                                    key={op.id}
+                                    type="button"
+                                    aria-pressed={ativo}
+                                    title={op.title}
+                                    onClick={() => setFiltroSetup(op.id)}
+                                    className="text-xs font-semibold px-3 py-1 rounded-full border transition-colors"
+                                    style={
+                                        ativo
+                                            ? { background: 'var(--dw-blue)', color: '#fff', borderColor: 'var(--dw-blue)' }
+                                            : { background: 'var(--dw-bg-soft)', color: 'var(--dw-ink-mid)', borderColor: 'var(--dw-rule)' }
+                                    }
+                                >
+                                    {op.label}
+                                </button>
+                            );
+                        })}
+                    </div>
+
                     <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filtros anti-ruído">
                         <span className="text-[10px] font-bold uppercase tracking-wider text-dw-ink-muted">
                             Anti-ruído:
@@ -719,6 +761,12 @@ export default function ScannerPage() {
                                 ativo: apenasSemanalAlinhado,
                                 toggle: () => setApenasSemanalAlinhado((v) => !v),
                                 title: 'Exibe apenas sinais alinhados à tendência semanal (MTF)',
+                            },
+                            {
+                                label: 'RS vs IBOV ✓',
+                                ativo: apenasRsIbov,
+                                toggle: () => setApenasRsIbov((v) => !v),
+                                title: 'Exibe apenas ativos com Força Relativa 20d a favor do sinal vs IBOV (BOVA11)',
                             },
                             {
                                 label: 'Squeeze ⚡',

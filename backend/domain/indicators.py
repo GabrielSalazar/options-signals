@@ -199,6 +199,11 @@ def calcular_indicadores(df: pd.DataFrame) -> pd.DataFrame:
         (~df["squeeze_on"])
         & (df["squeeze_on"].shift(1, fill_value=False) | df["squeeze_on"].shift(2, fill_value=False))
     )
+    # Cobertura & Momentum: ROC 10d, Retorno 20d (base RS vs IBOV) e Canal Donchian 20D (shiftado)
+    df["roc_10"] = ((c / c.shift(10).replace(0, np.nan)) - 1.0).mul(100.0).fillna(0.0)
+    df["ret_20"] = ((c / c.shift(20).replace(0, np.nan)) - 1.0).mul(100.0).fillna(0.0)
+    df["donchian_high_20"] = h.shift(1).rolling(20, min_periods=1).max().fillna(h)
+    df["donchian_low_20"] = l.shift(1).rolling(20, min_periods=1).min().fillna(l)
 
     df["vol_media_20"]    = v.rolling(20).mean()
     df["suporte_20"]      = l.rolling(20).min()

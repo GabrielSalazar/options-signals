@@ -3,7 +3,12 @@ export type PerfilRisco = 'CONSERVADOR' | 'MODERADO' | 'AGRESSIVO'
 export type Moneyness = 'ITM' | 'ATM' | 'OTM'
 export type NivelVolatilidade = 'BAIXISSIMA' | 'BAIXA' | 'ALTA' | 'ALTISSIMA'
 export type NivelQualidade = 'ALTA' | 'MEDIA' | 'BAIXA'
-export type SetupOperacional = 'EXPLOSAO_SQUEEZE' | 'REVERSAO_EXAUSTAO' | 'MOMENTUM_CONTINUACAO'
+export type SetupOperacional =
+  | 'ROMPIMENTO_DONCHIAN'
+  | 'PULLBACK_TENDENCIA'
+  | 'EXPLOSAO_SQUEEZE'
+  | 'REVERSAO_EXAUSTAO'
+  | 'MOMENTUM_CONTINUACAO'
 
 export interface VetoTecnico {
   id: string
@@ -108,6 +113,9 @@ export interface Signal {
   ker?: number | null
   chop?: number | null
   atr_stretch?: number | null
+  roc_10?: number | null
+  rs_ibov_20d?: number | null
+  rs_ibov_alinhado?: boolean | null
   squeeze_on?: boolean | null
   squeeze_release?: boolean | null
   mtf_tendencia?: 'ALTA' | 'BAIXA' | 'NEUTRO' | null

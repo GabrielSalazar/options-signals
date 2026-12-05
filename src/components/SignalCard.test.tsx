@@ -299,4 +299,28 @@ describe('SignalCard — perfis de risco e liquidez sem dados', () => {
     expect(screen.getByText(/Escada 75% → 50%/)).toBeInTheDocument();
     expect(screen.getByText(/Rolar \(DTE < 12\)/)).toBeInTheDocument();
   });
+
+  it('exibe badge RS vs IBOV e ROC 10d nos detalhes expandidos', () => {
+    render(
+      <SignalCard
+        signal={{
+          ...baseSignal,
+          rs_ibov_20d: 6.4,
+          rs_ibov_alinhado: true,
+          roc_10: 8.2,
+          ker: 0.61,
+          chop: 35.4,
+          atr_stretch: 1.2,
+          greeks: { delta: 0.42, gamma: 0.05, theta: -0.04, vega: 0.03, rho: 0.01, prob_profit: 0.38 },
+        }}
+      />
+    );
+    const rsBadge = screen.getByText('RS +6.4% IBOV');
+    expect(rsBadge).toBeInTheDocument();
+    expect(rsBadge.getAttribute('title')).toContain('a favor do sinal');
+
+    fireEvent.click(screen.getByText(/Ver Detalhes/i));
+    expect(screen.getByText('ROC 10d')).toBeInTheDocument();
+    expect(screen.getByText('+8.2%')).toBeInTheDocument();
+  });
 });

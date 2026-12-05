@@ -1,5 +1,6 @@
 import logging
 import os
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -55,6 +56,7 @@ from backend.domain.scoring import (
 from backend.domain.signal_quality import (
     avaliar_qualidade_sinal,
     calcular_expected_move_e_breakeven,
+    classificar_rs_ibov,
     classificar_setup_e_gestao,
 )
 from backend.services.data_providers import (
@@ -69,6 +71,35 @@ from backend.services.risk_free_service import get_selic_anual
 from backend.services.supabase_client import get_supabase
 
 logger = logging.getLogger("b3_scanner")
+
+_IBOV_RET_LOCK = threading.Lock()
+_IBOV_RET_CACHE: dict = {"value": None, "expires_at": 0.0}
+
+
+def obter_retorno_ibov_20d(ttl_s: int = 900) -> float | None:
+    """Retorno percentual de 20 pregões do IBOV (proxy BOVA11), com cache em memória (15 min)."""
+    now = time.monotonic()
+    with _IBOV_RET_LOCK:
+        if now < _IBOV_RET_CACHE["expires_at"]:
+            return _IBOV_RET_CACHE["value"]
+    ret: float | None = None
+    try:
+        df_ibov = _baixar_ohlcv("BOVA11", "3mo", "1d", verbose=False)
+        if df_ibov is not None and len(df_ibov) >= 21:
+            df_ibov = df_ibov.copy()
+            df_ibov.columns = [c[0] if isinstance(c, tuple) else c for c in df_ibov.columns]
+            closes = df_ibov["Close"].dropna()
+            if len(closes) >= 21:
+                c_now = float(closes.iloc[-1])
+                c_prev = float(closes.iloc[-21])
+                if c_prev > 0:
+                    ret = round(((c_now / c_prev) - 1.0) * 100.0, 2)
+    except Exception:
+        ret = None
+    with _IBOV_RET_LOCK:
+        _IBOV_RET_CACHE["value"] = ret
+        _IBOV_RET_CACHE["expires_at"] = now + (ttl_s if ret is not None else 60)
+    return ret
 
 
 def obter_option_liquidity(ticker_base: str, data, max_idade_dias: int = 7) -> dict | None:
@@ -192,6 +223,20 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
     ids_alta, ids_baixa = [], []
     score_alta = score_baixa = 0
 
+    def _opt(row, key):
+        x = row.get(key)
+        if x is None:
+            return None
+        try:
+            xf = float(x)
+        except (TypeError, ValueError):
+            return None
+        return None if xf != xf else xf
+
+    open_        = float(ultimo.get("Open",    preco))
+    high         = float(ultimo.get("High",    preco))
+    low          = float(ultimo.get("Low",     preco))
+    penult_close = float(penult.get("Close",   preco))
     stoch_k      = float(ultimo.get("stoch_k",     50))
     stoch_d      = float(ultimo.get("stoch_d",     50))
     stoch_k_prev = float(penult.get("stoch_k",     50))
@@ -199,6 +244,7 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
     rsi          = float(ultimo.get("rsi",         50))
     ema9         = float(ultimo.get("ema9",     preco))
     ema21        = float(ultimo.get("ema21",    preco))
+    ema50        = _opt(ultimo, "ema50")
     ema9_prev    = float(penult.get("ema9",     ema9))
     ema21_prev   = float(penult.get("ema21",    ema21))
     macd_d       = float(ultimo.get("macd_diff",    0))
@@ -211,6 +257,38 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
     res20        = float(penult.get("resistencia_20",preco))
     vol_ratio    = volume / vol_med if vol_med > 0 else 1.0
     bb_lo        = float(ultimo.get("bb_lower",     0))
+    clv          = _opt(ultimo, "clv")
+    adx          = _opt(ultimo, "adx")
+    st_dir       = _opt(ultimo, "supertrend_dir")
+    cmf          = _opt(ultimo, "cmf")
+    vwap         = _opt(ultimo, "vwap")
+    penult_vwap  = _opt(penult, "vwap")
+    donchian_hi  = _opt(ultimo, "donchian_high_20")
+    donchian_lo  = _opt(ultimo, "donchian_low_20")
+    roc_10       = _opt(ultimo, "roc_10")
+    squeeze_rel  = bool(ultimo.get("squeeze_release", False))
+
+    # Rompimento Donchian 20D confirmado (Pacote Cobertura + Anti-Inversão):
+    # avaliado antes de G3/G8 e B3/B11 para suprimir contra-sinais falsos de
+    # "resistência 20D / Bollinger superior" quando o ativo está rompendo com força.
+    rompimento_alta = (
+        donchian_hi is not None and donchian_hi > 0
+        and preco > donchian_hi
+        and vol_ratio >= 1.3
+        and clv is not None and clv >= 0.30
+        and adx is not None and adx >= 20.0
+        and roc_10 is not None and roc_10 > 0
+        and preco >= open_
+    )
+    rompimento_baixa = (
+        donchian_lo is not None and donchian_lo > 0
+        and preco < donchian_lo
+        and vol_ratio >= 1.3
+        and clv is not None and clv <= -0.30
+        and adx is not None and adx >= 20.0
+        and roc_10 is not None and roc_10 < 0
+        and preco <= open_
+    )
 
     ordem = CONFIG["pivot_ordem"]
     ultimos_fundos, ultimos_topos = ultimos_pivots_confirmados(df, ordem, n=3)
@@ -227,7 +305,7 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
         score_alta += 2
 
     tol_sr = atr * CONFIG.get("sr_tolerancia_atr", 1.5)
-    if preco <= sup20 + tol_sr:
+    if not rompimento_baixa and preco <= sup20 + tol_sr:
         sinais_alta.append(f"📈 Preço em suporte 20D: R${sup20:.2f}")
         ids_alta.append("G3")
         score_alta += 2
@@ -237,7 +315,7 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
         ids_alta.append("G4")
         score_alta += 2
 
-    if vol_ratio >= CONFIG["volume_mult"]:
+    if vol_ratio >= CONFIG["volume_mult"] and preco >= open_:
         sinais_alta.append(f"📈 Volume {vol_ratio:.1f}x acima da média")
         ids_alta.append("G5")
         score_alta += 1
@@ -252,7 +330,7 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
         ids_alta.append("G7")
         score_alta += 2
 
-    if bb_lo > 0 and preco <= bb_lo * 1.01:
+    if not rompimento_baixa and bb_lo > 0 and preco <= bb_lo * 1.01:
         sinais_alta.append(f"📈 Preço na Bollinger inferior: R${bb_lo:.2f}")
         ids_alta.append("G8")
         score_alta += 1
@@ -275,6 +353,42 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
         ids_alta.append("G11")
         score_alta += 2
 
+    if rompimento_alta:
+        sinais_alta.append(f"📈 Rompimento Donchian 20D confirmado: R${donchian_hi:.2f} (vol {vol_ratio:.1f}x)")
+        ids_alta.append("G24")
+        score_alta += 4
+
+    if (
+        ema50 is not None and st_dir is not None and int(st_dir) == 1
+        and ema9 > ema21 > ema50
+        and low <= ema21 + 0.5 * atr
+        and preco >= ema21 - 0.3 * atr
+        and clv is not None and clv >= 0.20
+        and preco > open_
+        and 40.0 <= rsi <= 65.0
+    ):
+        sinais_alta.append(f"📈 Pullback na tendência de alta (EMA21 R${ema21:.2f}, RSI {rsi:.0f})")
+        ids_alta.append("G25")
+        score_alta += 3
+
+    if squeeze_rel and preco > ema9 and macd_d > 0 and preco > open_:
+        sinais_alta.append("📈 Disparo TTM Squeeze altista (expansão de volatilidade)")
+        ids_alta.append("G26")
+        score_alta += 3
+
+    if (
+        vwap is not None and vwap > 0
+        and penult_vwap is not None and penult_vwap > 0
+        and cmf is not None
+        and preco > vwap
+        and penult_close <= penult_vwap * 1.005
+        and cmf > 0.03
+        and preco > open_
+    ):
+        sinais_alta.append(f"📈 Rompimento/defesa VWAP 20D (R${vwap:.2f}) com fluxo comprador")
+        ids_alta.append("G27")
+        score_alta += 2
+
     # ── GATILHOS DE BAIXA ────────────────────────────────────────────
     if (stoch_k > CONFIG["stoch_overbought"] - 10 and stoch_k < stoch_d and stoch_k_prev >= stoch_d_prev):
         sinais_baixa.append("📉 Estocástico: cruzamento baixista em sobrecompra")
@@ -286,7 +400,7 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
         ids_baixa.append("B2")
         score_baixa += 2
 
-    if preco >= res20 - tol_sr:
+    if not rompimento_alta and preco >= res20 - tol_sr:
         sinais_baixa.append(f"📉 Preço em resistência 20D: R${res20:.2f}")
         ids_baixa.append("B3")
         score_baixa += 2
@@ -324,16 +438,52 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
         ids_baixa.append("B9")
         score_baixa += 2
 
-    if vol_ratio >= CONFIG["volume_mult"]:
+    if vol_ratio >= CONFIG["volume_mult"] and preco <= open_:
         sinais_baixa.append(f"📉 Volume {vol_ratio:.1f}x acima da média")
         ids_baixa.append("B10")
         score_baixa += 1
 
     bb_hi = float(ultimo.get("bb_upper", 0))
-    if bb_hi > 0 and preco >= bb_hi * 0.99:
+    if not rompimento_alta and bb_hi > 0 and preco >= bb_hi * 0.99:
         sinais_baixa.append(f"📉 Preço na Bollinger superior: R${bb_hi:.2f}")
         ids_baixa.append("B11")
         score_baixa += 1
+
+    if rompimento_baixa:
+        sinais_baixa.append(f"📉 Rompimento baixista Donchian 20D: R${donchian_lo:.2f} (vol {vol_ratio:.1f}x)")
+        ids_baixa.append("B24")
+        score_baixa += 4
+
+    if (
+        ema50 is not None and st_dir is not None and int(st_dir) == -1
+        and ema9 < ema21 < ema50
+        and high >= ema21 - 0.5 * atr
+        and preco <= ema21 + 0.3 * atr
+        and clv is not None and clv <= -0.20
+        and preco < open_
+        and 35.0 <= rsi <= 60.0
+    ):
+        sinais_baixa.append(f"📉 Pullback na tendência de baixa (EMA21 R${ema21:.2f}, RSI {rsi:.0f})")
+        ids_baixa.append("B25")
+        score_baixa += 3
+
+    if squeeze_rel and preco < ema9 and macd_d < 0 and preco < open_:
+        sinais_baixa.append("📉 Disparo TTM Squeeze baixista (expansão de volatilidade)")
+        ids_baixa.append("B26")
+        score_baixa += 3
+
+    if (
+        vwap is not None and vwap > 0
+        and penult_vwap is not None and penult_vwap > 0
+        and cmf is not None
+        and preco < vwap
+        and penult_close >= penult_vwap * 0.995
+        and cmf < -0.03
+        and preco < open_
+    ):
+        sinais_baixa.append(f"📉 Perda da VWAP 20D (R${vwap:.2f}) com fluxo vendedor")
+        ids_baixa.append("B27")
+        score_baixa += 2
 
     # ── GATILHOS MATRIZ v2 (G12-G19/B12-B19) + REDUTORES ────────────────
     # Em modo "shadow" (default) só reportam nos campos *_v2; em "ativo"
@@ -792,6 +942,10 @@ def _montar_sinal(ticker_base: str, nome: str, tipo_sinal: str, direcao_label: s
         "breakeven_preco":      estrutura.get("breakeven_preco"),
         "breakeven_dist_pct":   estrutura.get("breakeven_dist_pct"),
         "breakeven_em_sigmas":  estrutura.get("breakeven_em_sigmas"),
+        # Cobertura & Contexto de Mercado: ROC 10d e Força Relativa vs IBOV (20d)
+        "roc_10":               estrutura.get("roc_10"),
+        "rs_ibov_20d":          estrutura.get("rs_ibov_20d"),
+        "rs_ibov_alinhado":     estrutura.get("rs_ibov_alinhado"),
     }
 
 
@@ -983,6 +1137,12 @@ def _analisar_ativo_modos(
             ker_val = _num_safe(ultimo.get("ker"), 2)
             chop_val = _num_safe(ultimo.get("chop"), 1)
             atr_stretch_val = _num_safe(ultimo.get("atr_stretch"), 2)
+            roc_10_val = _num_safe(ultimo.get("roc_10"), 1)
+            ret_20_val = _num_safe(ultimo.get("ret_20"), 2)
+            ret_ibov_20d = None if is_backtest else obter_retorno_ibov_20d()
+            rs_ibov_20d, rs_ibov_alinhado = classificar_rs_ibov(
+                ret_20_val, ret_ibov_20d, tipo_sinal
+            )
             squeeze_on_val = bool(ultimo.get("squeeze_on", False))
             squeeze_release_val = bool(ultimo.get("squeeze_release", False))
             mtf_info = calcular_tendencia_semanal(df)
@@ -1023,6 +1183,9 @@ def _analisar_ativo_modos(
                 "ker": ker_val,
                 "chop": chop_val,
                 "atr_stretch": atr_stretch_val,
+                "roc_10": roc_10_val,
+                "rs_ibov_20d": rs_ibov_20d,
+                "rs_ibov_alinhado": rs_ibov_alinhado,
                 "squeeze_on": squeeze_on_val,
                 "squeeze_release": squeeze_release_val,
                 "mtf_tendencia": mtf_tendencia,

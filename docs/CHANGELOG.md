@@ -44,11 +44,19 @@ All notable changes to this project will be documented in this file.
   (`Sem ruído`, `Sem vetos`, `Semanal ✓`, `Squeeze ⚡`).
 - **Vencimento mensal com rolagem automática, Presets de Estratégia e universo ampliado**:
   `_proximo_vencimento_b3` prioriza a 3ª sexta mensal com `DTE ≥ 15` (rolando para o mês seguinte
-  para evitar o penhasco de Theta); sinais passam a carregar `setup_operacional` (`Reversão de
-  Exaustão`, `Momentum / Continuação`, `Explosão Squeeze`), `premio_pct_spot`, `plano_gestao` e
-  `alerta_rolagem`; adicionados presets instantâneos **Tendência (ATM/ITM)** e **Explosão
-  (OTM)** em `/scanner` e incluídos `ASAI3`, `VBBR3`, `UGPA3`, `SIMH3`, `BOVA11` e `SMAL11`
-  no universo do scanner.
+  para evitar o penhasco de Theta); sinais passam a carregar `setup_operacional` (`Rompimento 20D`,
+  `Pullback Tendência`, `Explosão Squeeze`, `Reversão de Exaustão`, `Momentum / Continuação`),
+  `premio_pct_spot`, `plano_gestao` e `alerta_rolagem`; adicionados presets instantâneos
+  **Tendência (ATM/ITM)** e **Explosão (OTM)** em `/scanner` e incluídos `ASAI3`, `VBBR3`,
+  `UGPA3`, `SIMH3`, `BOVA11` e `SMAL11` no universo do scanner.
+- **Pacote Cobertura & Qualidade v2** ([indicators.py](../backend/domain/indicators.py), [scoring.py](../backend/domain/scoring.py), [signal_quality.py](../backend/domain/signal_quality.py), [core_engine.py](../backend/services/core_engine.py)):
+  adicionados 4 pares de gatilhos direcionais (`G24`/`B24` Rompimento Donchian 20D confirmado +
+  supressão de contra-sinais `B3`/`B11` e `G3`/`G8` em rompimentos válidos, `G25`/`B25` Pullback
+  na Tendência na EMA21, `G26`/`B26` Disparo TTM Squeeze direcional e `G27`/`B27` VWAP 20D + CMF),
+  correção de volume direcional (`G5`/`B10` respeitando a direção do candle), `ROC 10d` e **Força
+  Relativa 20d vs IBOV** (`BOVA11` cacheado por 15 min) integrados à `qualidade_sinal`, ao
+  [SignalCard.tsx](../src/components/SignalCard.tsx) e aos filtros instantâneos de **Setup** e
+  **RS vs IBOV ✓** em `/scanner`.
 
 ### Added (Scanner — Etapa 1: perfis de risco, informativo)
 - **Perfis Conservador/Moderado/Agressivo** ([backend/domain/risk_profiles.py](../backend/domain/risk_profiles.py)):

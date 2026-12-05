@@ -110,7 +110,7 @@ export default function SignalCard({ signal }: { signal: Signal }) {
 
     const hasRealOptionTicker = Boolean(signal.ticker_opcao && !signal.ticker_opcao.startsWith('N/A'))
     const hasBadges = Boolean(
-        qualidade || signal.mtf_alinhado != null || signal.squeeze_release || signal.squeeze_on
+        qualidade || signal.mtf_alinhado != null || signal.rs_ibov_20d != null || signal.squeeze_release || signal.squeeze_on
         || vetos.length > 0 || signal.setup_operacional_label || signal.alerta_rolagem
         || signal.evento_label || volInfo || classe || liquidez || signal.absorcao
     )
@@ -224,6 +224,21 @@ export default function SignalCard({ signal }: { signal: Signal }) {
                                 title={`Tendência semanal (MTF): ${signal.mtf_tendencia ?? '—'} — ${signal.mtf_alinhado ? 'a favor do sinal' : 'contra o sinal'}`}
                             >
                                 Semanal {signal.mtf_alinhado ? '✓' : '✗'}
+                            </span>
+                        )}
+                        {signal.rs_ibov_20d != null && (
+                            <span
+                                className="text-[10px] font-semibold px-2 py-0.5 rounded-full uppercase tracking-wide"
+                                style={
+                                    signal.rs_ibov_alinhado === true
+                                        ? { background: '#ECFDF5', color: '#047857', border: '1px solid #A7F3D0' }
+                                        : signal.rs_ibov_alinhado === false
+                                            ? { background: '#FEF2F2', color: '#B91C1C', border: '1px solid #FECACA' }
+                                            : { background: '#F8FAFC', color: '#475569', border: '1px solid #E2E8F0' }
+                                }
+                                title={`Força Relativa 20 pregões vs IBOV (BOVA11): ${signal.rs_ibov_20d > 0 ? '+' : ''}${signal.rs_ibov_20d.toFixed(1)} p.p.${signal.rs_ibov_alinhado === true ? ' — a favor do sinal' : signal.rs_ibov_alinhado === false ? ' — contra o sinal' : ' — neutro'}`}
+                            >
+                                RS {signal.rs_ibov_20d > 0 ? '+' : ''}{signal.rs_ibov_20d.toFixed(1)}% IBOV
                             </span>
                         )}
                         {(signal.squeeze_release || signal.squeeze_on) && (
@@ -591,8 +606,8 @@ export default function SignalCard({ signal }: { signal: Signal }) {
                             </div>
                         </div>
 
-                        {(signal.ker != null || signal.chop != null || signal.atr_stretch != null) && (
-                            <div className="pt-2 border-t border-dw-rule-soft grid grid-cols-3 gap-2 text-xs">
+                        {(signal.ker != null || signal.chop != null || signal.atr_stretch != null || signal.roc_10 != null) && (
+                            <div className="pt-2 border-t border-dw-rule-soft grid grid-cols-4 gap-2 text-xs">
                                 <div title="Kaufman Efficiency Ratio (0-1): <0.25 ruidoso, >0.50 direcional limpo">
                                     <p className="text-[9px] uppercase text-dw-ink-muted">KER</p>
                                     <p className="font-mono font-bold text-dw-ink">{fmtNum(signal.ker, 2)}</p>
@@ -606,6 +621,14 @@ export default function SignalCard({ signal }: { signal: Signal }) {
                                     <p className="font-mono font-bold text-dw-ink">
                                         {signal.atr_stretch != null
                                             ? `${signal.atr_stretch > 0 ? '+' : ''}${fmtNum(signal.atr_stretch, 1)}×`
+                                            : '—'}
+                                    </p>
+                                </div>
+                                <div title="Rate of Change: variação percentual acumulada nos últimos 10 pregões">
+                                    <p className="text-[9px] uppercase text-dw-ink-muted">ROC 10d</p>
+                                    <p className="font-mono font-bold text-dw-ink">
+                                        {signal.roc_10 != null
+                                            ? `${signal.roc_10 > 0 ? '+' : ''}${fmtNum(signal.roc_10, 1)}%`
                                             : '—'}
                                     </p>
                                 </div>

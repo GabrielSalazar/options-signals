@@ -86,6 +86,8 @@ def avaliar_qualidade_sinal(sinal: dict) -> dict:
     squeeze_on = bool(sinal.get("squeeze_on"))
     squeeze_release = bool(sinal.get("squeeze_release"))
     iv_premium = sinal.get("iv_premium")
+    rs_ibov_20d = sinal.get("rs_ibov_20d")
+    rs_ibov_alinhado = sinal.get("rs_ibov_alinhado")
     vetos_v2 = sinal.get("vetos_v2") or []
 
     # 1. Ruído / Lateralidade (CHOP + KER)
@@ -120,6 +122,12 @@ def avaliar_qualidade_sinal(sinal: dict) -> dict:
     if vetos_v2:
         alertas.append(f"{len(vetos_v2)} veto(s) técnico(s) em alerta")
 
+    # 6. Força Relativa vs IBOV (BOVA11, 20 pregões)
+    if rs_ibov_alinhado is False and rs_ibov_20d is not None:
+        alertas.append(f"contra força relativa do IBOV (RS {rs_ibov_20d:+.1f}%)")
+    elif rs_ibov_alinhado is True and rs_ibov_20d is not None:
+        confirmacoes.append(f"força relativa a favor vs IBOV (RS {rs_ibov_20d:+.1f}%)")
+
     # Confirmações extras: TTM Squeeze e IV descontada
     if squeeze_release:
         confirmacoes.append("TTM Squeeze disparado")
@@ -146,6 +154,8 @@ def avaliar_qualidade_sinal(sinal: dict) -> dict:
 
 
 SETUP_LABELS: dict[str, str] = {
+    "ROMPIMENTO_DONCHIAN": "Rompimento 20D",
+    "PULLBACK_TENDENCIA": "Pullback Tendência",
     "EXPLOSAO_SQUEEZE": "Explosão Squeeze",
     "REVERSAO_EXAUSTAO": "Reversão de Exaustão",
     "MOMENTUM_CONTINUACAO": "Momentum / Continuação",
@@ -154,11 +164,36 @@ SETUP_LABELS: dict[str, str] = {
 DTE_ALERTA_ROLAGEM = 12
 
 
+def classificar_rs_ibov(
+    ret_20_ativo: float | None,
+    ret_20_ibov: float | None,
+    tipo_sinal: str,
+) -> tuple[float | None, bool | None]:
+    """Retorna (rs_ibov_20d em p.p., rs_alinhado).
+    CALL: >= +2.0% = líder (True), <= -3.0% = fraco contra o índice (False).
+    PUT: <= -2.0% = fraco a favor da queda (True), >= +3.0% = líder contra PUT (False)."""
+    if ret_20_ativo is None or ret_20_ibov is None:
+        return None, None
+    rs = round(float(ret_20_ativo) - float(ret_20_ibov), 1)
+    if tipo_sinal.upper() == "PUT":
+        if rs <= -2.0:
+            return rs, True
+        if rs >= 3.0:
+            return rs, False
+        return rs, None
+    if rs >= 2.0:
+        return rs, True
+    if rs <= -3.0:
+        return rs, False
+    return rs, None
+
+
 def classificar_setup_e_gestao(sinal: dict) -> dict:
-    """Identifica o racional operacional do sinal (Reversão, Momentum ou Squeeze),
-    calcula o prêmio em % do preço da ação e sugere o plano de parciais/rolagem."""
+    """Identifica o racional operacional do sinal (Rompimento, Pullback, Squeeze,
+    Reversão ou Momentum), calcula o prêmio em % do preço da ação e sugere gestão."""
     tipo = (sinal.get("tipo_sinal") or "CALL").upper()
     moneyness = (sinal.get("moneyness") or "OTM").upper()
+    ids = set(sinal.get("gatilhos_ids") or [])
     rsi = sinal.get("rsi")
     stoch_k = sinal.get("stoch_k")
     atr_stretch = sinal.get("atr_stretch")
@@ -166,8 +201,12 @@ def classificar_setup_e_gestao(sinal: dict) -> dict:
     squeeze_on = bool(sinal.get("squeeze_on"))
     squeeze_release = bool(sinal.get("squeeze_release"))
 
-    if squeeze_release or (squeeze_on and vol_ratio >= 1.3):
+    if "G24" in ids or "B24" in ids:
+        setup_id = "ROMPIMENTO_DONCHIAN"
+    elif "G26" in ids or "B26" in ids or squeeze_release or (squeeze_on and vol_ratio >= 1.3):
         setup_id = "EXPLOSAO_SQUEEZE"
+    elif "G25" in ids or "B25" in ids:
+        setup_id = "PULLBACK_TENDENCIA"
     elif (
         (tipo == "CALL" and (
             (rsi is not None and rsi <= 35)

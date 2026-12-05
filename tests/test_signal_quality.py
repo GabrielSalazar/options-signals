@@ -134,8 +134,10 @@ def test_core_engine_anexa_metricas_anti_ruido_e_expected_move(monkeypatch):
     assert sinal["qualidade_sinal"]["nivel"] in ("ALTA", "MEDIA", "BAIXA")
     assert isinstance(sinal["qualidade_sinal"]["sem_vetos"], bool)
     assert sinal["setup_operacional"] in (
-        "EXPLOSAO_SQUEEZE", "REVERSAO_EXAUSTAO", "MOMENTUM_CONTINUACAO"
+        "ROMPIMENTO_DONCHIAN", "PULLBACK_TENDENCIA", "EXPLOSAO_SQUEEZE",
+        "REVERSAO_EXAUSTAO", "MOMENTUM_CONTINUACAO",
     )
+    assert sinal["roc_10"] is not None
     assert sinal["plano_gestao"]
 
 
@@ -184,3 +186,162 @@ def test_classificar_setup_e_gestao_por_racional_e_moneyness():
         "preco_acao": 31.21, "preco_tela": 2.14, "dte": 30,
     })
     assert mom["setup_operacional"] == "MOMENTUM_CONTINUACAO"
+
+    # Rompimento Donchian 20D e Pullback na Tendência
+    romp = classificar_setup_e_gestao({
+        "tipo_sinal": "CALL", "moneyness": "ATM", "gatilhos_ids": ["G24", "G5"],
+        "preco_acao": 40.0, "preco_tela": 2.40, "dte": 25,
+    })
+    assert romp["setup_operacional"] == "ROMPIMENTO_DONCHIAN"
+    assert romp["setup_operacional_label"] == "Rompimento 20D"
+
+    pb = classificar_setup_e_gestao({
+        "tipo_sinal": "PUT", "moneyness": "ITM", "gatilhos_ids": ["B25", "B10"],
+        "preco_acao": 30.0, "preco_tela": 2.50, "dte": 25,
+    })
+    assert pb["setup_operacional"] == "PULLBACK_TENDENCIA"
+    assert pb["setup_operacional_label"] == "Pullback Tendência"
+
+
+def test_indicadores_cobertura_roc_ret20_donchian_nan_safe():
+    df_flat = calcular_indicadores(_df_diario(np.full(60, 40.0), spread_hl=0.0))
+    for col in ("roc_10", "ret_20", "donchian_high_20", "donchian_low_20"):
+        assert col in df_flat.columns
+        assert not df_flat[col].isna().any()
+
+    df_up = calcular_indicadores(_df_diario(np.linspace(20.0, 40.0, 60), spread_hl=0.3))
+    assert df_up["roc_10"].iloc[-1] > 0
+    assert df_up["ret_20"].iloc[-1] > 0
+    # donchian_high_20 é shiftado (exclui o candle atual)
+    assert df_up["donchian_high_20"].iloc[-1] < df_up["High"].iloc[-1]
+
+
+def test_classificar_rs_ibov_e_impacto_na_qualidade():
+    from backend.domain.signal_quality import classificar_rs_ibov
+
+    # CALL: ativo +10% vs IBOV +2% -> RS +8.0 (alinhado)
+    rs, aligned = classificar_rs_ibov(10.0, 2.0, "CALL")
+    assert rs == 8.0 and aligned is True
+
+    # CALL: ativo -5% vs IBOV +2% -> RS -7.0 (contra)
+    rs_bad, aligned_bad = classificar_rs_ibov(-5.0, 2.0, "CALL")
+    assert rs_bad == -7.0 and aligned_bad is False
+
+    # PUT: ativo -8% vs IBOV +1% -> RS -9.0 (alinhado à queda)
+    rs_put, aligned_put = classificar_rs_ibov(-8.0, 1.0, "PUT")
+    assert rs_put == -9.0 and aligned_put is True
+
+    # Neutro
+    rs_neu, aligned_neu = classificar_rs_ibov(3.0, 2.0, "CALL")
+    assert rs_neu == 1.0 and aligned_neu is None
+
+    q_ok = avaliar_qualidade_sinal({"tipo_sinal": "CALL", "rs_ibov_20d": 8.0, "rs_ibov_alinhado": True})
+    assert any("força relativa a favor" in c for c in q_ok["confirmacoes"])
+
+    q_contra = avaliar_qualidade_sinal({"tipo_sinal": "CALL", "rs_ibov_20d": -7.0, "rs_ibov_alinhado": False})
+    assert any("contra força relativa" in a for a in q_contra["alertas"])
+
+
+def test_gatilho_g24_rompimento_donchian_suprime_b3_b11_e_espelho_b24():
+    from backend.services.core_engine import _avaliar_gatilhos
+
+    df = calcular_indicadores(_df_diario(np.full(50, 30.0), spread_hl=0.2))
+    # Rompimento altista confirmado: fecha bem acima do Donchian 20D, volume 2x, ADX 30, CLV 0.8, ROC > 0
+    ultimo = df.iloc[-1].copy()
+    penult = df.iloc[-2].copy()
+    penult["resistencia_20"] = 30.2
+    ultimo["Open"] = 30.3
+    ultimo["High"] = 32.0
+    ultimo["Low"] = 30.2
+    ultimo["Close"] = 31.8
+    ultimo["donchian_high_20"] = 30.2
+    ultimo["bb_upper"] = 31.0
+    ultimo["clv"] = 0.78
+    ultimo["adx"] = 30.0
+    ultimo["roc_10"] = 6.0
+
+    gat = _avaliar_gatilhos(df, ultimo, penult, preco=31.8, vol_med=10_000_000.0, volume=20_000_000.0)
+    assert "G24" in gat["ids_alta"]
+    assert "B3" not in gat["ids_baixa"]
+    assert "B11" not in gat["ids_baixa"]
+    assert "G5" in gat["ids_alta"]
+    assert "B10" not in gat["ids_baixa"]
+
+    # Espelho baixista: B24 suprime G3 e G8, e volume vermelho só dispara B10 (não G5)
+    ultimo_b = df.iloc[-1].copy()
+    penult_b = df.iloc[-2].copy()
+    penult_b["suporte_20"] = 29.8
+    ultimo_b["Open"] = 29.7
+    ultimo_b["High"] = 29.8
+    ultimo_b["Low"] = 28.0
+    ultimo_b["Close"] = 28.2
+    ultimo_b["donchian_low_20"] = 29.8
+    ultimo_b["bb_lower"] = 29.0
+    ultimo_b["clv"] = -0.78
+    ultimo_b["adx"] = 30.0
+    ultimo_b["roc_10"] = -6.0
+
+    gat_b = _avaliar_gatilhos(df, ultimo_b, penult_b, preco=28.2, vol_med=10_000_000.0, volume=20_000_000.0)
+    assert "B24" in gat_b["ids_baixa"]
+    assert "G3" not in gat_b["ids_alta"]
+    assert "G8" not in gat_b["ids_alta"]
+    assert "B10" in gat_b["ids_baixa"]
+    assert "G5" not in gat_b["ids_alta"]
+
+
+def test_gatilhos_g25_g26_g27_e_espelhos_baixa():
+    from backend.services.core_engine import _avaliar_gatilhos
+
+    df = calcular_indicadores(_df_diario(np.full(50, 30.0), spread_hl=0.2))
+    ultimo = df.iloc[-1].copy()
+    penult = df.iloc[-2].copy()
+
+    # Alta: Pullback EMA21 (G25) + Squeeze Release (G26) + VWAP+CMF (G27)
+    ultimo["Open"] = 30.2
+    ultimo["High"] = 31.2
+    ultimo["Low"] = 29.9
+    ultimo["Close"] = 31.0
+    ultimo["ema9"] = 30.8
+    ultimo["ema21"] = 30.0
+    ultimo["ema50"] = 28.5
+    ultimo["supertrend_dir"] = 1
+    ultimo["atr"] = 0.6
+    ultimo["clv"] = 0.69
+    ultimo["rsi"] = 52.0
+    ultimo["squeeze_release"] = True
+    ultimo["macd_diff"] = 0.15
+    ultimo["vwap"] = 30.5
+    ultimo["cmf"] = 0.12
+    penult["Close"] = 30.3
+    penult["vwap"] = 30.4
+
+    gat = _avaliar_gatilhos(df, ultimo, penult, preco=31.0, vol_med=10_000_000.0, volume=10_000_000.0)
+    assert "G25" in gat["ids_alta"]
+    assert "G26" in gat["ids_alta"]
+    assert "G27" in gat["ids_alta"]
+
+    # Baixa: Pullback EMA21 (B25) + Squeeze Release (B26) + VWAP+CMF (B27)
+    ultimo_b = df.iloc[-1].copy()
+    penult_b = df.iloc[-2].copy()
+    ultimo_b["Open"] = 29.8
+    ultimo_b["High"] = 30.1
+    ultimo_b["Low"] = 28.8
+    ultimo_b["Close"] = 29.0
+    ultimo_b["ema9"] = 29.2
+    ultimo_b["ema21"] = 30.0
+    ultimo_b["ema50"] = 31.5
+    ultimo_b["supertrend_dir"] = -1
+    ultimo_b["atr"] = 0.6
+    ultimo_b["clv"] = -0.69
+    ultimo_b["rsi"] = 48.0
+    ultimo_b["squeeze_release"] = True
+    ultimo_b["macd_diff"] = -0.15
+    ultimo_b["vwap"] = 29.5
+    ultimo_b["cmf"] = -0.12
+    penult_b["Close"] = 29.7
+    penult_b["vwap"] = 29.6
+
+    gat_b = _avaliar_gatilhos(df, ultimo_b, penult_b, preco=29.0, vol_med=10_000_000.0, volume=10_000_000.0)
+    assert "B25" in gat_b["ids_baixa"]
+    assert "B26" in gat_b["ids_baixa"]
+    assert "B27" in gat_b["ids_baixa"]
