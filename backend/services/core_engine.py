@@ -734,6 +734,15 @@ def _montar_sinal(ticker_base: str, nome: str, tipo_sinal: str, direcao_label: s
         "fluxo_persistencia_dias": estrutura.get("fluxo_persistencia_dias"),
         "cmf_z":         estrutura.get("cmf_z"),
         "cmf_norm":      estrutura.get("cmf_norm"),
+        # Executabilidade (Fase 3 — shadow): lidos por persist_signals, SignalCard e Telegram
+        "oi":            estrutura.get("oi"),
+        "bid":           estrutura.get("bid"),
+        "ask":           estrutura.get("ask"),
+        "spread_pct":    estrutura.get("spread_pct"),
+        "vxbr":          estrutura.get("vxbr"),
+        "evento_label":  estrutura.get("evento_label"),
+        "filtro_liquidez_decisao": estrutura.get("filtro_liquidez_decisao"),
+        "filtro_liquidez_motivo":  estrutura.get("filtro_liquidez_motivo"),
     }
 
 

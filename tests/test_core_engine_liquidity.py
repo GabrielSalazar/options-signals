@@ -2,6 +2,8 @@
 from datetime import date
 from unittest.mock import MagicMock
 
+import pandas as pd
+
 import backend.services.core_engine as ce
 from backend.domain.scoring import avaliar_filtro_liquidez_shadow
 from backend.services.core_engine import obter_option_liquidity
@@ -101,3 +103,53 @@ def test_avaliar_filtro_liquidez_shadow_evento():
 
     assert resultado["decisao"] == "atencao"
     assert "evento COPOM" in resultado["motivo"]
+
+
+def _estrutura_minima(**extra) -> dict:
+    """Estrutura no formato que _montar_estrutura_opcao + analisar_ativo produzem."""
+    base = {
+        "ticker_opcao": "PETRA30", "strike_ref": 30.0, "dist_otm": 0.05, "hv_20d": 0.30,
+        "iv_mercado": None, "iv_impl": 0.30, "iv_source": "hv", "dte": 20,
+        "mes_v": 1, "ano_v": 2027, "premio_est": 1.0, "preco_tela": None,
+        "entrada_min": 0.95, "entrada_max": 1.05, "alvo1": 1.5, "alvo2": 2.0,
+        "alvo_final": 3.0, "stop": 0.57, "book_until": "12/12",
+        "greeks": {"delta": 0.4}, "rr_alvo1": 1, "rr_alvo2": 2, "rr_final": 3,
+        "preco_base_calculo": 1.0,
+    }
+    return {**base, **extra}
+
+
+def test_montar_sinal_propaga_campos_de_liquidez(monkeypatch):
+    """Regressão: os campos de executabilidade da estrutura precisam chegar ao sinal,
+    senão persist_signals/SignalCard/Telegram recebem None."""
+    monkeypatch.setitem(ce.CONFIG, "scoring_mode", "classico")
+    estrutura = _estrutura_minima(
+        oi=1234, bid=0.90, ask=1.10, spread_pct=20.0, vxbr=25.0, evento_label="COPOM",
+        filtro_liquidez_decisao="bloquear", filtro_liquidez_motivo="spread inviável 20.0%",
+    )
+    linha = pd.Series({"vol_media_20": 1.0})
+
+    sinal = ce._montar_sinal("PETR4", "Petrobras", "CALL", "COMPRA DE CALL", "🟢", 6, [],
+                             30.0, linha, linha, 50.0, 50.0, 1.0, estrutura, False)
+
+    assert sinal["oi"] == 1234
+    assert sinal["bid"] == 0.90
+    assert sinal["ask"] == 1.10
+    assert sinal["spread_pct"] == 20.0
+    assert sinal["vxbr"] == 25.0
+    assert sinal["evento_label"] == "COPOM"
+    assert sinal["filtro_liquidez_decisao"] == "bloquear"
+    assert sinal["filtro_liquidez_motivo"] == "spread inviável 20.0%"
+
+
+def test_montar_sinal_sem_dados_de_liquidez_devolve_none(monkeypatch):
+    """Backtest/fail-safe: estrutura sem as chaves de liquidez gera None, sem KeyError."""
+    monkeypatch.setitem(ce.CONFIG, "scoring_mode", "classico")
+    linha = pd.Series({"vol_media_20": 1.0})
+
+    sinal = ce._montar_sinal("PETR4", "Petrobras", "CALL", "COMPRA DE CALL", "🟢", 6, [],
+                             30.0, linha, linha, 50.0, 50.0, 1.0, _estrutura_minima(), False)
+
+    assert sinal["oi"] is None
+    assert sinal["spread_pct"] is None
+    assert sinal["filtro_liquidez_decisao"] is None
