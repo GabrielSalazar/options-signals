@@ -1,11 +1,50 @@
 """Tests para MCP agents pipeline.
 
-Testa Data Collector (Agent 1) com dados reais de B3.
+Testa Data Collector (Agent 1) com dados OHLC sintéticos determinísticos
+(sem depender de chamadas de rede ao Yahoo Finance no CI).
 """
+import numpy as np
+import pandas as pd
 import pytest
 
+from backend.agents.mcp_agents import data_collector as dc_module
 from backend.agents.mcp_agents.data_collector import DataCollectorAgent
 from backend.domain.mcp_models import DataCollectorInput
+
+_VALID_SYMBOLS = {"PETR4.SA", "VALE3.SA", "ITUB4.SA"}
+
+
+def _make_ohlc_df(start: str, end: str) -> pd.DataFrame:
+    dates = pd.bdate_range(start=start, end=end)
+    if len(dates) == 0:
+        return pd.DataFrame()
+    n = len(dates)
+    t = np.linspace(0, 4 * np.pi, n)
+    close = 35.0 + np.linspace(0, 3.0, n) + np.sin(t) * 1.2
+    open_ = close - 0.2
+    high = np.maximum(open_, close) + 0.5
+    low = np.minimum(open_, close) - 0.5
+    volume = np.full(n, 25_000_000, dtype=int)
+    df = pd.DataFrame(
+        {"Open": open_, "High": high, "Low": low, "Close": close, "Volume": volume},
+        index=dates,
+    )
+    df.index.name = "Date"
+    return df
+
+
+@pytest.fixture(autouse=True)
+def _mock_yfinance_ticker(monkeypatch):
+    class _FakeTicker:
+        def __init__(self, symbol: str):
+            self.symbol = symbol
+
+        def history(self, start: str, end: str) -> pd.DataFrame:
+            if self.symbol not in _VALID_SYMBOLS:
+                return pd.DataFrame()
+            return _make_ohlc_df(start, end)
+
+    monkeypatch.setattr(dc_module.yf, "Ticker", _FakeTicker)
 
 
 class TestDataCollectorAgent:
