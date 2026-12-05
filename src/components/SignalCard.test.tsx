@@ -238,4 +238,16 @@ describe('SignalCard — perfis de risco e liquidez sem dados', () => {
     expect(screen.getByText('Strike (ATM)')).toBeInTheDocument();
     expect(screen.getByText('-30%')).toBeInTheDocument();
   });
+
+  it('exibe badge de volatilidade (Baixíssima, Baixa, Alta, Altíssima) com tooltip', () => {
+    const { rerender } = render(<SignalCard signal={{ ...baseSignal, iv_rank: 12, hv_20d: 19.4 }} />);
+    const baixissima = screen.getByText('Vol: Baixíssima (19%)');
+    expect(baixissima).toBeInTheDocument();
+    expect(baixissima.getAttribute('title')).toContain('IV Rank 12');
+
+    rerender(<SignalCard signal={{ ...baseSignal, hv_20d: 64.2 }} />);
+    const altissima = screen.getByText('Vol: Altíssima (64%)');
+    expect(altissima).toBeInTheDocument();
+    expect(altissima.getAttribute('title')).toContain('HV 20d 64.2%');
+  });
 });

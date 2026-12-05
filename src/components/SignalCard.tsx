@@ -1,8 +1,9 @@
 'use client'
 
 import { useState } from 'react'
-import { Moneyness, Signal } from '@/types/signals'
+import { Moneyness, NivelVolatilidade, Signal } from '@/types/signals'
 import { FILTRO_LABEL, PERFIS, descreverAvaliacao } from '@/lib/risk-profile'
+import { classificarVolatilidade } from '@/lib/volatility-filter'
 
 const fmtNum = (v: number | null | undefined, digits = 2): string =>
     v != null && Number.isFinite(v) ? v.toFixed(digits) : '—'
@@ -28,6 +29,13 @@ const MONEYNESS_BADGE: Record<Moneyness, { bg: string; color: string; title: str
     ITM: { bg: 'var(--dw-blue-soft)', color: 'var(--dw-blue)', title: 'Série dentro do dinheiro (ITM)' },
     ATM: { bg: '#FFFBEB', color: '#92400E', title: 'Série no dinheiro (ATM)' },
     OTM: { bg: 'var(--dw-bg-soft)', color: 'var(--dw-ink-muted)', title: 'Série fora do dinheiro (OTM)' },
+}
+
+const VOL_BADGE: Record<NivelVolatilidade, { bg: string; color: string }> = {
+    BAIXISSIMA: { bg: '#ECFEFF', color: '#0E7490' },
+    BAIXA: { bg: 'var(--dw-green-soft)', color: 'var(--dw-green)' },
+    ALTA: { bg: '#FFFBEB', color: '#B45309' },
+    ALTISSIMA: { bg: 'var(--dw-red-soft)', color: 'var(--dw-red)' },
 }
 
 function formatStrikeLabel(signal: Signal): string {
@@ -70,6 +78,7 @@ export default function SignalCard({ signal }: { signal: Signal }) {
         ? LIQUIDEZ_BADGE[signal.filtro_liquidez_decisao]
         : null
     const classe = signal.classe_v2 ? CLASSE_BADGE[signal.classe_v2] : null
+    const volInfo = classificarVolatilidade(signal)
     const vxbrColor = signal.vxbr == null
         ? 'var(--dw-ink-mid)'
         : signal.vxbr > 30 ? 'var(--dw-red)' : signal.vxbr > 25 ? 'var(--dw-yellow)' : 'var(--dw-ink-mid)'
@@ -123,8 +132,8 @@ export default function SignalCard({ signal }: { signal: Signal }) {
                 </div>
             </div>
 
-            {/* Badges: evento, classe v2, filtro de liquidez, perfis (informativos) */}
-            {(signal.evento_label || classe || liquidez || signal.absorcao || signal.perfis_risco) && (
+            {/* Badges: evento, classe v2, volatilidade, filtro de liquidez, perfis (informativos) */}
+            {(signal.evento_label || classe || volInfo || liquidez || signal.absorcao || signal.perfis_risco) && (
                 <div className="flex flex-wrap items-center gap-2">
                     {signal.evento_label && (
                         <span
@@ -133,6 +142,15 @@ export default function SignalCard({ signal }: { signal: Signal }) {
                             title={`Evento no dia: ${signal.evento_label}`}
                         >
                             ⚠ {signal.evento_label}
+                        </span>
+                    )}
+                    {volInfo && (
+                        <span
+                            className="text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider"
+                            style={{ background: VOL_BADGE[volInfo.nivel].bg, color: VOL_BADGE[volInfo.nivel].color }}
+                            title={volInfo.tooltip}
+                        >
+                            Vol: {volInfo.label}{volInfo.volPct != null ? ` (${volInfo.volPct.toFixed(0)}%)` : ''}
                         </span>
                     )}
                     {classe && signal.classe_v2 && (

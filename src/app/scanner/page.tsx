@@ -8,7 +8,13 @@ import { Moneyness, Signal } from '@/types/signals';
 import SignalCard from '@/components/SignalCard';
 import PerfilSelector from '@/components/PerfilSelector';
 import MoneynessSelector from '@/components/MoneynessSelector';
+import VolatilidadeSelector from '@/components/VolatilidadeSelector';
 import { FILTRO_LABEL, passaNoPerfil, type FiltroPerfil } from '@/lib/risk-profile';
+import {
+    VOLATILIDADE_LABEL,
+    passaNaVolatilidade,
+    type FiltroVolatilidade,
+} from '@/lib/volatility-filter';
 import { AlertCircle, Search, Activity, ArrowRight, ChevronDown, ChevronUp, SlidersHorizontal, Wifi, WifiOff, Zap } from 'lucide-react';
 import { Slider } from '@/components/ui/slider';
 
@@ -63,6 +69,7 @@ export default function ScannerPage() {
     const [moneyness, setMoneyness] = useState<Moneyness>('OTM');
     const [scannedMoneyness, setScannedMoneyness] = useState<Moneyness>('OTM');
     const [perfil, setPerfil] = useState<FiltroPerfil>('TODOS');
+    const [volatilidade, setVolatilidade] = useState<FiltroVolatilidade>('TODAS');
 
     const [backendStatus, setBackendStatus] = useState<BackendStatus>('checking');
     const [wakeElapsed, setWakeElapsed] = useState(0);
@@ -252,8 +259,10 @@ export default function ScannerPage() {
 
     const progressPct = Math.min((wakeElapsed / WAKE_TIMEOUT_S) * 100, 100);
     const ssePct = sseProgress.total > 0 ? Math.round((sseProgress.completed / sseProgress.total) * 100) : 0;
-    const visiveis = results.filter((s) => passaNoPerfil(s, perfil));
-    const ocultosPerfil = results.length - visiveis.length;
+    const visiveis = results.filter(
+        (s) => passaNoPerfil(s, perfil) && passaNaVolatilidade(s, volatilidade),
+    );
+    const ocultosFiltros = results.length - visiveis.length;
     const isDisabled = loading || backendStatus === 'checking' || backendStatus === 'waking' || backendStatus === 'offline';
 
     return (
@@ -517,12 +526,17 @@ export default function ScannerPage() {
                             {searchedTicker ? ` em ${searchedTicker}` : ''}
                             {loading && isBatchScan && ' · scan em andamento...'}
                         </div>
-                        <PerfilSelector valor={perfil} onChange={setPerfil} />
+                        <div className="flex flex-wrap items-center gap-2">
+                            <VolatilidadeSelector valor={volatilidade} onChange={setVolatilidade} />
+                            <PerfilSelector valor={perfil} onChange={setPerfil} />
+                        </div>
                     </div>
-                    {ocultosPerfil > 0 && (
+                    {ocultosFiltros > 0 && (
                         <p className="text-xs text-dw-ink-muted">
-                            {ocultosPerfil} {ocultosPerfil === 1 ? 'sinal fora' : 'sinais fora'} do perfil {FILTRO_LABEL[perfil]}.
-                            Escolha &quot;Todos&quot; para vê-los com os motivos.
+                            {ocultosFiltros} {ocultosFiltros === 1 ? 'sinal oculto' : 'sinais ocultos'} pelos filtros ativos
+                            {perfil !== 'TODOS' ? ` (perfil ${FILTRO_LABEL[perfil]})` : ''}
+                            {volatilidade !== 'TODAS' ? ` (volatilidade ${VOLATILIDADE_LABEL[volatilidade]})` : ''}.
+                            Selecione &quot;Todos/Todas&quot; para ver todos.
                         </p>
                     )}
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">

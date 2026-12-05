@@ -1,6 +1,7 @@
 // Matches exactly the dict returned by core_engine.analisar_ativo()
 export type PerfilRisco = 'CONSERVADOR' | 'MODERADO' | 'AGRESSIVO'
 export type Moneyness = 'ITM' | 'ATM' | 'OTM'
+export type NivelVolatilidade = 'BAIXISSIMA' | 'BAIXA' | 'ALTA' | 'ALTISSIMA'
 
 export interface AvaliacaoPerfil {
   elegivel: boolean
@@ -20,6 +21,12 @@ export interface Signal {
   strike_ref: number
   dist_otm_pct: number
   hv_20d: number
+  iv_mercado?: number | null
+  iv_impl?: number | null
+  iv_source?: string | null
+  iv_rank?: number | null
+  iv_premium?: number | null
+  iv_filter_decisao?: string | null
   dte: number
   mes_venc: number
   ano_venc: number

@@ -26,6 +26,10 @@ All notable changes to this project will be documented in this file.
   (único, batch e SSE); scans manuais `ITM`/`ATM` não poluem o cooldown nem a telemetria OTM.
 - **Frontend**: seletor prévio `ITM · ATM · OTM` em `/scanner` ([MoneynessSelector.tsx](../src/components/MoneynessSelector.tsx))
   e badge/rótulo de strike e stop calibrado no [SignalCard.tsx](../src/components/SignalCard.tsx).
+- **Filtro e selo de volatilidade**: classificação em 4 regimes (`Baixíssima`, `Baixa`, `Alta`,
+  `Altíssima` por `iv_rank` com fallback para IV/HV anualizada em [volatility-filter.ts](../src/lib/volatility-filter.ts)),
+  selo `Vol: ...` com tooltip detalhado no [SignalCard.tsx](../src/components/SignalCard.tsx) e
+  filtro instantâneo [VolatilidadeSelector.tsx](../src/components/VolatilidadeSelector.tsx) em `/scanner`.
 
 ### Added (Scanner — Etapa 1: perfis de risco, informativo)
 - **Perfis Conservador/Moderado/Agressivo** ([backend/domain/risk_profiles.py](../backend/domain/risk_profiles.py)):
