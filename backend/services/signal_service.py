@@ -181,6 +181,8 @@ def persist_signals(sinais: list[dict]):
             "divergencia_premio_pct": s.get("divergencia_premio_pct"),
             "cmf_z":         s.get("cmf_z"),
             "cmf_norm":      s.get("cmf_norm"),
+            # Perfis de risco do scanner (Etapa 1) — migração 019
+            "perfis_risco":  s.get("perfis_risco"),
             "timestamp":     datetime.now(timezone.utc).isoformat(),
         })
 

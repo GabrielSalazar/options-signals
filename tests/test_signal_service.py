@@ -99,6 +99,56 @@ def test_persist_signals_propaga_campos_da_camada_2(monkeypatch):
     assert row["filtro_liquidez_motivo"] == "evento COPOM no DTE"
 
 
+def test_persist_signals_grava_perfis_risco(monkeypatch):
+    capturado = {}
+
+    class _FakeTable:
+        def insert(self, rows):
+            capturado["rows"] = rows
+            return self
+
+        def execute(self):
+            return type("R", (), {"data": capturado["rows"]})()
+
+    class _FakeSupabase:
+        def table(self, nome):
+            return _FakeTable()
+
+    monkeypatch.setattr(ss, "get_supabase", lambda: _FakeSupabase())
+    perfis = {
+        "CONSERVADOR": {"elegivel": False, "motivos": ["evento COPOM"], "ressalvas": []},
+        "MODERADO": {"elegivel": True, "motivos": [], "ressalvas": ["evento COPOM"]},
+        "AGRESSIVO": {"elegivel": True, "motivos": [], "ressalvas": ["evento COPOM"]},
+    }
+
+    ss.persist_signals([{"ticker": "TESTE3", "tipo_sinal": "CALL", "score": 9,
+                         "perfis_risco": perfis}])
+
+    assert capturado["rows"][0]["perfis_risco"] == perfis
+
+
+def test_persist_signals_sem_perfis_grava_none(monkeypatch):
+    capturado = {}
+
+    class _FakeTable:
+        def insert(self, rows):
+            capturado["rows"] = rows
+            return self
+
+        def execute(self):
+            return type("R", (), {"data": capturado["rows"]})()
+
+    class _FakeSupabase:
+        def table(self, nome):
+            return _FakeTable()
+
+    monkeypatch.setattr(ss, "get_supabase", lambda: _FakeSupabase())
+
+    ss.persist_signals([{"ticker": "TESTE3", "tipo_sinal": "CALL", "score": 9}])
+
+    assert capturado["rows"][0]["perfis_risco"] is None
+
+
 # ── Estado em memória ───────────────────────────────────────────────────────────
 
 def test_update_last_scan_atualiza_lista_e_timestamp():
