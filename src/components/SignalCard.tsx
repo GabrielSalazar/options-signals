@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { Signal } from '@/types/signals'
+import { FILTRO_LABEL, PERFIS, descreverAvaliacao } from '@/lib/risk-profile'
 
 const fmtNum = (v: number | null | undefined, digits = 2): string =>
     v != null && Number.isFinite(v) ? v.toFixed(digits) : '—'
@@ -18,10 +19,39 @@ const CLASSE_BADGE: Record<'A' | 'B' | 'C', { bg: string; color: string }> = {
     C: { bg: 'var(--dw-bg-soft)', color: 'var(--dw-ink-muted)' },
 }
 
+const PERFIL_CHIP = {
+    dentro: { background: 'var(--dw-green-soft)', color: 'var(--dw-green)' },
+    fora: { background: 'var(--dw-bg-soft)', color: 'var(--dw-ink-muted)' },
+}
+
+function PerfilChips({ signal }: { signal: Signal }) {
+    return (
+        <>
+            {PERFIS.map((perfil) => {
+                const elegivel = signal.perfis_risco?.[perfil]?.elegivel === true
+                const texto = `${FILTRO_LABEL[perfil]} ${elegivel ? '✓' : '✗'}`
+                return (
+                    <span
+                        key={perfil}
+                        className="text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider"
+                        style={elegivel ? PERFIL_CHIP.dentro : PERFIL_CHIP.fora}
+                        title={descreverAvaliacao(signal, perfil)}
+                    >
+                        {texto}
+                    </span>
+                )
+            })}
+        </>
+    )
+}
+
 export default function SignalCard({ signal }: { signal: Signal }) {
     const [expanded, setExpanded] = useState(false)
     const isCall = signal.tipo_sinal === 'CALL'
-    const liquidez = signal.filtro_liquidez_decisao ? LIQUIDEZ_BADGE[signal.filtro_liquidez_decisao] : null
+    const temDadosLiquidez = signal.oi != null || signal.spread_pct != null
+    const liquidez = signal.filtro_liquidez_decisao && (signal.filtro_liquidez_decisao !== 'normal' || temDadosLiquidez)
+        ? LIQUIDEZ_BADGE[signal.filtro_liquidez_decisao]
+        : null
     const classe = signal.classe_v2 ? CLASSE_BADGE[signal.classe_v2] : null
     const vxbrColor = signal.vxbr == null
         ? 'var(--dw-ink-mid)'
@@ -64,8 +94,8 @@ export default function SignalCard({ signal }: { signal: Signal }) {
                 </div>
             </div>
 
-            {/* Badges: evento, classe v2, filtro de liquidez (informativos) */}
-            {(signal.evento_label || classe || liquidez || signal.absorcao) && (
+            {/* Badges: evento, classe v2, filtro de liquidez, perfis (informativos) */}
+            {(signal.evento_label || classe || liquidez || signal.absorcao || signal.perfis_risco) && (
                 <div className="flex flex-wrap items-center gap-2">
                     {signal.evento_label && (
                         <span
@@ -105,6 +135,7 @@ export default function SignalCard({ signal }: { signal: Signal }) {
                             Absorção HC
                         </span>
                     )}
+                    {signal.perfis_risco && <PerfilChips signal={signal} />}
                 </div>
             )}
 

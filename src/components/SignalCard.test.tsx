@@ -170,3 +170,52 @@ describe('SignalCard — Matriz v2 (executabilidade, classe, evento)', () => {
     expect(screen.getByText(/Rompimento do HC institucional/i)).toBeInTheDocument()
   })
 });
+
+describe('SignalCard — perfis de risco e liquidez sem dados', () => {
+  const comPerfis: Signal = {
+    ...baseSignal,
+    perfis_risco: {
+      CONSERVADOR: { elegivel: false, motivos: ['spread 8.0% acima de 5.0%'], ressalvas: [] },
+      MODERADO: { elegivel: true, motivos: [], ressalvas: [] },
+      AGRESSIVO: { elegivel: true, motivos: [], ressalvas: [] },
+    },
+  };
+
+  it('mostra um selo por perfil com ✓ ou ✗', () => {
+    render(<SignalCard signal={comPerfis} />);
+    expect(screen.getByText('Conservador ✗')).toBeInTheDocument();
+    expect(screen.getByText('Moderado ✓')).toBeInTheDocument();
+    expect(screen.getByText('Agressivo ✓')).toBeInTheDocument();
+  });
+
+  it('explica a reprovação no title do selo', () => {
+    render(<SignalCard signal={comPerfis} />);
+    expect(screen.getByText('Conservador ✗')).toHaveAttribute(
+      'title',
+      'Não enquadra: spread 8.0% acima de 5.0%',
+    );
+  });
+
+  it('não mostra selos de perfil quando o sinal não foi avaliado', () => {
+    render(<SignalCard signal={baseSignal} />);
+    expect(screen.queryByText(/Conservador/)).not.toBeInTheDocument();
+  });
+
+  it('omite selo "Liquidez normal" quando não há dados de OI nem spread', () => {
+    render(
+      <SignalCard
+        signal={{ ...baseSignal, filtro_liquidez_decisao: 'normal', oi: null, spread_pct: null }}
+      />
+    );
+    expect(screen.queryByText('Liquidez normal')).not.toBeInTheDocument();
+  });
+
+  it('exibe selo "Liquidez normal" quando há dados de OI ou spread', () => {
+    render(
+      <SignalCard
+        signal={{ ...baseSignal, filtro_liquidez_decisao: 'normal', oi: 12000, spread_pct: 3.5 }}
+      />
+    );
+    expect(screen.getByText('Liquidez normal')).toBeInTheDocument();
+  });
+});
