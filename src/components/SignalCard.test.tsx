@@ -280,4 +280,23 @@ describe('SignalCard — perfis de risco e liquidez sem dados', () => {
     expect(screen.getByText(/R\$ 41\.20/)).toBeInTheDocument();
     expect(screen.getByText(/EM ±9\.5% · 0\.7σ/)).toBeInTheDocument();
   });
+
+  it('exibe setup operacional, prêmio % da ação, plano de gestão e alerta de rolagem', () => {
+    render(
+      <SignalCard
+        signal={{
+          ...baseSignal,
+          setup_operacional: 'REVERSAO_EXAUSTAO',
+          setup_operacional_label: 'Reversão de Exaustão',
+          premio_pct_spot: 9.5,
+          plano_gestao: 'Parcial 25–50% no Alvo 1 · Escada 75% → 50% · Rolar se DTE < 12',
+          alerta_rolagem: true,
+        }}
+      />
+    );
+    expect(screen.getByText('Reversão de Exaustão')).toBeInTheDocument();
+    expect(screen.getByText('9.5%')).toBeInTheDocument();
+    expect(screen.getByText(/Escada 75% → 50%/)).toBeInTheDocument();
+    expect(screen.getByText(/Rolar \(DTE < 12\)/)).toBeInTheDocument();
+  });
 });

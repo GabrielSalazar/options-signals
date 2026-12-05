@@ -60,10 +60,13 @@ def decodificar_opcao_b3(codigo: str) -> dict:
         "strike":     round(strike, 2),
     }
 
-def _proximo_vencimento_b3(hoje: date | None = None) -> tuple:
+def _proximo_vencimento_b3(hoje: date | None = None, dte_min_mensal: int = 15) -> tuple:
     """Retorna (mes, ano, dte, tipo_venc) do próximo vencimento B3 no range [dte_min, dte_max].
-    Busca sextas semanais (toda sexta-feira, exceto 3ª sexta) e mensais (3ª sexta).
-    Retorna primeiro match dentro do range. Se hoje é sexta, pula para próxima sexta."""
+
+    Prioriza o vencimento MENSAL líquido (3ª sexta-feira) com pelo menos `dte_min_mensal`
+    dias úteis (padrão 15 — evita o penhasco de Theta dos últimos ~10-12 pregões,
+    rolando automaticamente para o mês seguinte). Se nenhum mensal atender no range,
+    faz fallback para o primeiro vencimento válido (mensal ou semanal) em [dte_min, dte_max]."""
     if hoje is None:
         hoje = datetime.now(timezone.utc).date()
     dte_min = CONFIG["dte_minimo"]
@@ -71,8 +74,10 @@ def _proximo_vencimento_b3(hoje: date | None = None) -> tuple:
 
     # Se hoje é sexta, começa a procurar a partir de amanhã; senão, a partir de hoje
     dias_adiante_inicio = 1 if hoje.weekday() == 4 else 0
+    fallback_valido: tuple | None = None
+    piso_mensal = max(dte_min, dte_min_mensal)
 
-    # Procura próximas 12 sextas (3 meses de cobertura)
+    # Procura próximas sextas (até 365 dias corridos)
     for dias_adiante in range(dias_adiante_inicio, 365):
         candidato = hoje + pd.Timedelta(days=dias_adiante)
         if candidato.weekday() != 4:  # 4 = sexta
@@ -81,7 +86,9 @@ def _proximo_vencimento_b3(hoje: date | None = None) -> tuple:
         dias_corridos = (candidato - hoje).days
         dte = round(dias_corridos * 5 / 7)  # DTE em dias úteis
 
-        if not (dte_min <= dte <= dte_max):
+        if dte > dte_max:
+            break
+        if dte < dte_min:
             continue
 
         # É a 3ª sexta do mês? (mensal)
@@ -90,7 +97,14 @@ def _proximo_vencimento_b3(hoje: date | None = None) -> tuple:
         eh_terceira_sexta = len(sextas) >= 3 and candidato.day == sextas[2]
         tipo = "mensal" if eh_terceira_sexta else "semanal"
 
-        return candidato.month, candidato.year, dte, tipo
+        if fallback_valido is None:
+            fallback_valido = (candidato.month, candidato.year, dte, tipo)
+
+        if eh_terceira_sexta and dte >= piso_mensal:
+            return candidato.month, candidato.year, dte, tipo
+
+    if fallback_valido is not None:
+        return fallback_valido
 
     # Fallback: não encontrou nada no range
     return hoje.month, hoje.year, 0, "nenhum"

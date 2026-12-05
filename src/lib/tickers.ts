@@ -15,6 +15,8 @@ export const SECTORS: Record<string, Acao[]> = {
         { ticker: 'BRAV3', nome: 'Brava Energia' },
         { ticker: 'RECV3', nome: 'PetroReconcavo' },
         { ticker: 'CSAN3', nome: 'Cosan' },
+        { ticker: 'VBBR3', nome: 'Vibra Energia' },
+        { ticker: 'UGPA3', nome: 'Ultrapar' },
     ],
     'Mineração & Siderurgia': [
         { ticker: 'VALE3', nome: 'Vale' },
@@ -42,6 +44,7 @@ export const SECTORS: Record<string, Acao[]> = {
     'Varejo': [
         { ticker: 'MGLU3', nome: 'Magazine Luiza' },
         { ticker: 'LREN3', nome: 'Lojas Renner' },
+        { ticker: 'ASAI3', nome: 'Assaí Atacadista' },
         { ticker: 'AZZA3', nome: 'Azzas 2154' },
         { ticker: 'ALPA4', nome: 'Alpargatas' },
         { ticker: 'LWSA3', nome: 'Locaweb' },
@@ -110,6 +113,11 @@ export const SECTORS: Record<string, Acao[]> = {
         { ticker: 'AZUL4', nome: 'Azul' },
         { ticker: 'GOLL4', nome: 'Gol' },
         { ticker: 'ECOR3', nome: 'EcoRodovias' },
+        { ticker: 'SIMH3', nome: 'Simpar' },
+    ],
+    'ETFs': [
+        { ticker: 'BOVA11', nome: 'ETF IBOVESPA' },
+        { ticker: 'SMAL11', nome: 'ETF Small Caps' },
     ],
     'Tech & Serviços': [
         { ticker: 'TOTVS3', nome: 'Totvs' },

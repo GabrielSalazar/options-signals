@@ -133,3 +133,54 @@ def test_core_engine_anexa_metricas_anti_ruido_e_expected_move(monkeypatch):
     assert sinal["breakeven_preco"] is not None
     assert sinal["qualidade_sinal"]["nivel"] in ("ALTA", "MEDIA", "BAIXA")
     assert isinstance(sinal["qualidade_sinal"]["sem_vetos"], bool)
+    assert sinal["setup_operacional"] in (
+        "EXPLOSAO_SQUEEZE", "REVERSAO_EXAUSTAO", "MOMENTUM_CONTINUACAO"
+    )
+    assert sinal["plano_gestao"]
+
+
+def test_vencimento_mensal_rola_automaticamente_quando_dte_menor_que_15():
+    from datetime import date
+
+    from backend.domain.options_math import _proximo_vencimento_b3
+
+    # Em 03/12/2026, a 3ª sexta de dez (18/12) tem DTE=11 (< 15) → rola para 15/01/2027 (mensal)
+    mes, ano, dte, tipo = _proximo_vencimento_b3(hoje=date(2026, 12, 3))
+    assert (mes, ano, tipo) == (1, 2027, "mensal")
+    assert 25 <= dte <= 35
+
+    # Em 04/11/2026, a 3ª sexta de nov (20/11) tem DTE=11 (< 15) → rola para 18/12/2026 (mensal)
+    mes2, ano2, dte2, tipo2 = _proximo_vencimento_b3(hoje=date(2026, 11, 4))
+    assert (mes2, ano2, tipo2) == (12, 2026, "mensal")
+    assert 25 <= dte2 <= 35
+
+
+def test_classificar_setup_e_gestao_por_racional_e_moneyness():
+    from backend.domain.signal_quality import classificar_setup_e_gestao
+
+    # Reversão estilo TAB ATM
+    rev = classificar_setup_e_gestao({
+        "tipo_sinal": "CALL", "moneyness": "ATM", "rsi": 22.0, "stoch_k": 15.0,
+        "preco_acao": 14.30, "preco_tela": 1.36, "dte": 30,
+    })
+    assert rev["setup_operacional"] == "REVERSAO_EXAUSTAO"
+    assert rev["premio_pct_spot"] == pytest.approx(9.5, abs=0.1)
+    assert "Escada" in rev["plano_gestao"]
+    assert rev["alerta_rolagem"] is False
+
+    # Explosão Squeeze OTM com DTE curto (alerta de rolagem)
+    sq = classificar_setup_e_gestao({
+        "tipo_sinal": "CALL", "moneyness": "OTM", "squeeze_release": True,
+        "preco_acao": 40.0, "preco_tela": 0.80, "dte": 9,
+    })
+    assert sq["setup_operacional"] == "EXPLOSAO_SQUEEZE"
+    assert sq["premio_pct_spot"] == 2.0
+    assert "Alvo 1 (+25%)" in sq["plano_gestao"]
+    assert sq["alerta_rolagem"] is True
+
+    # Momentum / Continuação PUT
+    mom = classificar_setup_e_gestao({
+        "tipo_sinal": "PUT", "moneyness": "ITM", "rsi": 42.0, "stoch_k": 30.0,
+        "preco_acao": 31.21, "preco_tela": 2.14, "dte": 30,
+    })
+    assert mom["setup_operacional"] == "MOMENTUM_CONTINUACAO"

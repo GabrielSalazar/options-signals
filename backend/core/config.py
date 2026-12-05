@@ -66,6 +66,11 @@ ATIVOS_B3 = {
     "MRFG3.SA":  "Marfrig",
     "BBDC3.SA":  "Bradesco ON",
     "ITUB3.SA":  "Itaú Unibanco ON",
+    "CXSE3.SA":  "Caixa Seguridade",
+    "CMIG4.SA":  "Cemig PN",
+    "UGPA3.SA":  "Ultrapar",
+    "SIMH3.SA":  "Simpar",
+    "SMAL11.SA": "ETF Small Caps",
 }
 
 OTM_POR_ATIVO = {
@@ -76,13 +81,14 @@ OTM_POR_ATIVO = {
     "ITUB4":  0.05,  "BBDC4": 0.05,  "ABEV3":  0.05,  "BBSE3": 0.05,
     "BBAS3":  0.05,  "SANB11":0.05,  "B3SA3":  0.06,  "BPAC11":0.05,
     "WEGE3":  0.06,  "EGIE3": 0.05,  "KLBN11": 0.07,
-    "BOVA11": 0.04,  "RANI3": 0.08,
-    "COGN3": 0.10,  "EMBR3": 0.07,  "RENT3": 0.06,  "PRIO3": 0.07,
-    "RAIL3": 0.07,  "ENEV3": 0.08,  "EQTL3": 0.06,  "CSAN3": 0.08,
-    "HAPV3": 0.09,  "HYPE3": 0.07,  "RDOR3": 0.06,  "NTCO3": 0.09,
-    "CPLE6": 0.06,  "CYRE3": 0.08,  "TIMS3": 0.06,  "VBBR3": 0.07,
-    "VIVT3": 0.05,  "YDUQ3": 0.09,  "MULT3": 0.07,  "PCAR3": 0.10,
-    "MRFG3": 0.10,  "BBDC3": 0.06,  "ITUB3": 0.06,
+    "BOVA11": 0.04,  "RANI3": 0.08,  "SMAL11": 0.05,
+    "COGN3":  0.10,  "EMBR3": 0.07,  "RENT3":  0.06,  "PRIO3": 0.07,
+    "RAIL3":  0.07,  "ENEV3": 0.08,  "EQTL3":  0.06,  "CSAN3": 0.08,
+    "HAPV3":  0.09,  "HYPE3": 0.07,  "RDOR3":  0.06,  "NTCO3": 0.09,
+    "CPLE6":  0.06,  "CYRE3": 0.08,  "TIMS3":  0.06,  "VBBR3": 0.07,
+    "VIVT3":  0.05,  "YDUQ3": 0.09,  "MULT3":  0.07,  "PCAR3": 0.10,
+    "MRFG3":  0.10,  "BBDC3": 0.06,  "ITUB3":  0.06,
+    "CXSE3":  0.06,  "CMIG4": 0.06,  "UGPA3":  0.07,  "SIMH3": 0.10,
 }
 
 OTM_DEFAULT = 0.08  # distância OTM default para tickers fora do dicionário curado

@@ -55,6 +55,7 @@ from backend.domain.scoring import (
 from backend.domain.signal_quality import (
     avaliar_qualidade_sinal,
     calcular_expected_move_e_breakeven,
+    classificar_setup_e_gestao,
 )
 from backend.services.data_providers import (
     fetch_brapi_historical,
@@ -1062,6 +1063,10 @@ def _analisar_ativo_modos(
                     except Exception as e:
                         logger.warning(f"Falha ao avaliar qualidade anti-ruído de {ticker_base}: {e}")
                         sinal["qualidade_sinal"] = None
+                    try:
+                        sinal.update(classificar_setup_e_gestao(sinal))
+                    except Exception as e:
+                        logger.warning(f"Falha ao classificar setup/gestão de {ticker_base}: {e}")
                     sinais_emitidos.append(sinal)
             return sinais_emitidos
 

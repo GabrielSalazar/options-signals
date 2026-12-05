@@ -3,6 +3,7 @@ export type PerfilRisco = 'CONSERVADOR' | 'MODERADO' | 'AGRESSIVO'
 export type Moneyness = 'ITM' | 'ATM' | 'OTM'
 export type NivelVolatilidade = 'BAIXISSIMA' | 'BAIXA' | 'ALTA' | 'ALTISSIMA'
 export type NivelQualidade = 'ALTA' | 'MEDIA' | 'BAIXA'
+export type SetupOperacional = 'EXPLOSAO_SQUEEZE' | 'REVERSAO_EXAUSTAO' | 'MOMENTUM_CONTINUACAO'
 
 export interface VetoTecnico {
   id: string
@@ -116,6 +117,11 @@ export interface Signal {
   breakeven_dist_pct?: number | null
   breakeven_em_sigmas?: number | null
   qualidade_sinal?: QualidadeSinal | null
+  setup_operacional?: SetupOperacional | null
+  setup_operacional_label?: string | null
+  premio_pct_spot?: number | null
+  plano_gestao?: string | null
+  alerta_rolagem?: boolean | null
   // From Supabase rows
   id?: string
   timestamp?: string

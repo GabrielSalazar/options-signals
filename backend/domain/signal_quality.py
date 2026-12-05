@@ -143,3 +143,63 @@ def avaliar_qualidade_sinal(sinal: dict) -> dict:
         "confirmacoes": confirmacoes,
         "sem_vetos": len(vetos_v2) == 0,
     }
+
+
+SETUP_LABELS: dict[str, str] = {
+    "EXPLOSAO_SQUEEZE": "Explosão Squeeze",
+    "REVERSAO_EXAUSTAO": "Reversão de Exaustão",
+    "MOMENTUM_CONTINUACAO": "Momentum / Continuação",
+}
+
+DTE_ALERTA_ROLAGEM = 12
+
+
+def classificar_setup_e_gestao(sinal: dict) -> dict:
+    """Identifica o racional operacional do sinal (Reversão, Momentum ou Squeeze),
+    calcula o prêmio em % do preço da ação e sugere o plano de parciais/rolagem."""
+    tipo = (sinal.get("tipo_sinal") or "CALL").upper()
+    moneyness = (sinal.get("moneyness") or "OTM").upper()
+    rsi = sinal.get("rsi")
+    stoch_k = sinal.get("stoch_k")
+    atr_stretch = sinal.get("atr_stretch")
+    vol_ratio = sinal.get("vol_ratio") or 0.0
+    squeeze_on = bool(sinal.get("squeeze_on"))
+    squeeze_release = bool(sinal.get("squeeze_release"))
+
+    if squeeze_release or (squeeze_on and vol_ratio >= 1.3):
+        setup_id = "EXPLOSAO_SQUEEZE"
+    elif (
+        (tipo == "CALL" and (
+            (rsi is not None and rsi <= 35)
+            or (stoch_k is not None and stoch_k <= 25)
+            or (atr_stretch is not None and atr_stretch <= -1.8)
+        ))
+        or (tipo == "PUT" and (
+            (rsi is not None and rsi >= 65)
+            or (stoch_k is not None and stoch_k >= 75)
+            or (atr_stretch is not None and atr_stretch >= 1.8)
+        ))
+    ):
+        setup_id = "REVERSAO_EXAUSTAO"
+    else:
+        setup_id = "MOMENTUM_CONTINUACAO"
+
+    preco = sinal.get("preco_acao") or 0.0
+    premio = sinal.get("preco_tela") or sinal.get("premio_est") or 0.0
+    premio_pct_spot = round((premio / preco) * 100.0, 1) if preco > 0 and premio > 0 else None
+
+    dte = sinal.get("dte")
+    alerta_rolagem = dte is not None and dte < DTE_ALERTA_ROLAGEM
+
+    if moneyness in ("ATM", "ITM"):
+        plano = "Parcial 25–50% no Alvo 1 · Escada 75% → 50% · Rolar se DTE < 12"
+    else:
+        plano = "Parcial 50% no Alvo 1 (+25%) · Deixar saldo correr no Alvo 2 · Stop rigoroso"
+
+    return {
+        "setup_operacional": setup_id,
+        "setup_operacional_label": SETUP_LABELS[setup_id],
+        "premio_pct_spot": premio_pct_spot,
+        "plano_gestao": plano,
+        "alerta_rolagem": alerta_rolagem,
+    }

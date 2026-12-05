@@ -15,6 +15,11 @@ import {
     passaNaVolatilidade,
     type FiltroVolatilidade,
 } from '@/lib/volatility-filter';
+import {
+    PRESETS_ESTRATEGIA,
+    passaNoPreset,
+    type PresetEstrategia,
+} from '@/lib/scanner-presets';
 import { AlertCircle, Search, Activity, ArrowRight, ChevronDown, ChevronUp, SlidersHorizontal, Wifi, WifiOff, Zap, RotateCcw } from 'lucide-react';
 import { Slider } from '@/components/ui/slider';
 
@@ -100,6 +105,7 @@ export default function ScannerPage() {
     const [direcao, setDirecao] = useState<FiltroDirecao>('TODAS');
     const [perfil, setPerfil] = useState<FiltroPerfil>('TODOS');
     const [volatilidade, setVolatilidade] = useState<FiltroVolatilidade>('TODAS');
+    const [preset, setPreset] = useState<PresetEstrategia>('TODOS');
     const [apenasSemRuido, setApenasSemRuido] = useState(false);
     const [apenasSemVetos, setApenasSemVetos] = useState(false);
     const [apenasSemanalAlinhado, setApenasSemanalAlinhado] = useState(false);
@@ -212,6 +218,7 @@ export default function ScannerPage() {
         setDirecao('TODAS');
         setPerfil('TODOS');
         setVolatilidade('TODAS');
+        setPreset('TODOS');
         setApenasSemRuido(false);
         setApenasSemVetos(false);
         setApenasSemanalAlinhado(false);
@@ -220,6 +227,7 @@ export default function ScannerPage() {
     };
 
     const isMatchesFilters = (signal: Signal): boolean => {
+        if (!passaNoPreset(signal, preset)) return false;
         if (moneyness !== 'TODAS' && (signal.moneyness ?? 'OTM') !== moneyness) return false;
         if (direcao !== 'TODAS' && signal.tipo_sinal !== direcao) return false;
         if (apenasSemRuido && signal.qualidade_sinal?.nivel === 'BAIXA') return false;
@@ -655,6 +663,32 @@ export default function ScannerPage() {
                                 })}
                             </div>
                         </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Presets de estratégia">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-dw-ink-muted">
+                            Estratégia:
+                        </span>
+                        {PRESETS_ESTRATEGIA.map((p) => {
+                            const ativo = preset === p.id;
+                            return (
+                                <button
+                                    key={p.id}
+                                    type="button"
+                                    aria-pressed={ativo}
+                                    title={p.descricao}
+                                    onClick={() => setPreset(p.id)}
+                                    className="text-xs font-semibold px-3 py-1 rounded-full border transition-colors"
+                                    style={
+                                        ativo
+                                            ? { background: 'var(--dw-blue)', color: '#fff', borderColor: 'var(--dw-blue)' }
+                                            : { background: 'var(--dw-bg-soft)', color: 'var(--dw-ink-mid)', borderColor: 'var(--dw-rule)' }
+                                    }
+                                >
+                                    {p.label}
+                                </button>
+                            );
+                        })}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">

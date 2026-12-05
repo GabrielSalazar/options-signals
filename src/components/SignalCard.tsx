@@ -192,6 +192,24 @@ export default function SignalCard({ signal }: { signal: Signal }) {
                             ⚠ {vetos.length} {vetos.length === 1 ? 'veto' : 'vetos'}
                         </span>
                     )}
+                    {signal.setup_operacional_label && (
+                        <span
+                            className="text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider"
+                            style={{ background: 'var(--dw-bg-soft)', color: 'var(--dw-ink-mid)', border: '1px solid var(--dw-rule)' }}
+                            title={`Racional do sinal: ${signal.setup_operacional_label}`}
+                        >
+                            {signal.setup_operacional_label}
+                        </span>
+                    )}
+                    {signal.alerta_rolagem && (
+                        <span
+                            className="text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider"
+                            style={{ background: '#FFFBEB', color: '#92400E', border: '1px solid var(--dw-yellow)' }}
+                            title="DTE abaixo de 12 pregões — aceleração de Theta; avaliar rolagem para o próximo vencimento mensal"
+                        >
+                            ⏳ Rolar (DTE &lt; 12)
+                        </span>
+                    )}
                     {signal.evento_label && (
                         <span
                             className="text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider"
@@ -257,11 +275,19 @@ export default function SignalCard({ signal }: { signal: Signal }) {
 
             {/* Entrada / Alvos */}
             <div className="bg-dw-bg-soft rounded-lg p-3 space-y-2">
-                <div>
-                    <p className="label">Zona de Entrada</p>
-                    <p className="font-mono font-semibold text-dw-ink">
-                        R$ {signal.entrada_min?.toFixed(2)} – {signal.entrada_max?.toFixed(2)}
-                    </p>
+                <div className="flex items-start justify-between gap-2">
+                    <div>
+                        <p className="label">Zona de Entrada</p>
+                        <p className="font-mono font-semibold text-dw-ink">
+                            R$ {signal.entrada_min?.toFixed(2)} – {signal.entrada_max?.toFixed(2)}
+                        </p>
+                    </div>
+                    {signal.premio_pct_spot != null && (
+                        <div className="text-right" title="Custo do prêmio em relação ao preço da ação (ATM/ITM costuma ficar entre 6% e 12%)">
+                            <p className="label">Prêmio / Ação</p>
+                            <p className="font-mono text-xs font-bold text-dw-ink-mid">{signal.premio_pct_spot.toFixed(1)}%</p>
+                        </div>
+                    )}
                 </div>
                 <div className="grid grid-cols-3 gap-2 text-xs pt-1 border-t border-dw-rule-soft">
                     <div>
@@ -282,6 +308,11 @@ export default function SignalCard({ signal }: { signal: Signal }) {
                         </p>
                     </div>
                 </div>
+                {signal.plano_gestao && (
+                    <p className="text-[10px] text-dw-ink-muted pt-1 border-t border-dw-rule-soft">
+                        {signal.plano_gestao}
+                    </p>
+                )}
             </div>
 
             {/* Níveis no ativo subjacente (PUCK — gestão pela tese, não pela opção) */}
