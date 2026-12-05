@@ -120,8 +120,21 @@ async def scan_stream(
         await asyncio.gather(*tasks, return_exceptions=True)
 
         if moneyness in ("OTM", "ALL"):
-            otm_sinais = [s for s in sinais if s.get("moneyness", "OTM") == "OTM"]
-            novos = signal_service.sinais_novos(otm_sinais)
+            # Com multi-vencimentos, seleciona apenas 1 OTM canônico por ticker
+            # (preferindo MENSAL com DTE >= 15) para persistência/Telegram sem duplicatas.
+            otm_por_ticker: dict[str, dict] = {}
+            for s in sinais:
+                if s.get("moneyness", "OTM") != "OTM":
+                    continue
+                tk = s.get("ticker", "")
+                atual = otm_por_ticker.get(tk)
+                eh_canonico = s.get("tipo_vencimento", "MENSAL") == "MENSAL" and (s.get("dte") or 0) >= 15
+                if atual is None or (
+                    eh_canonico
+                    and not (atual.get("tipo_vencimento", "MENSAL") == "MENSAL" and (atual.get("dte") or 0) >= 15)
+                ):
+                    otm_por_ticker[tk] = s
+            novos = signal_service.sinais_novos(list(otm_por_ticker.values()))
             if novos:
                 persist_signals(novos)
                 notificar_lote(novos)

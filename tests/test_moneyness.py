@@ -250,10 +250,20 @@ def test_analisar_ativo_todas_series_e_api_moneyness_all(monkeypatch):
     monkeypatch.setattr(core_engine, "estimar_iv_historica", lambda *a, **k: 0.35)
     df = _make_df(0)
 
-    series = core_engine.analisar_ativo_todas_series(
+    # Default (multi_vencimentos=True) cobre 3 mensais em backtest × OTM/ATM/ITM
+    series_multi = core_engine.analisar_ativo_todas_series(
         "TESTE3", "Teste SA", df_provided=df, indicators_calculated=True
     )
-    assert [s["moneyness"] for s in series] == ["OTM", "ATM", "ITM"]
+    vencs_unicos = sorted({s["vencimento_data"] for s in series_multi})
+    assert len(vencs_unicos) == 3
+    assert all(s["tipo_vencimento"] == "MENSAL" for s in series_multi)
+    assert {s["moneyness"] for s in series_multi} == {"OTM", "ATM", "ITM"}
+
+    # Modo single-expiration mantém exatamente [OTM, ATM, ITM]
+    series_single = core_engine.analisar_ativo_todas_series(
+        "TESTE3", "Teste SA", df_provided=df, indicators_calculated=True, multi_vencimentos=False
+    )
+    assert [s["moneyness"] for s in series_single] == ["OTM", "ATM", "ITM"]
 
     client = TestClient(app)
     monkeypatch.setattr(
@@ -267,14 +277,15 @@ def test_analisar_ativo_todas_series_e_api_moneyness_all(monkeypatch):
     assert len(body["sinais"]) == 3
     assert body["sinal"]["moneyness"] == "OTM"
 
-    # SSE com moneyness=ALL emite todas as séries em event["signals"] e persiste só OTM
+    # SSE com moneyness=ALL emite todas as séries/vencimentos e persiste apenas 1 OTM canônico por ticker
     persisted = []
     monkeypatch.setattr(
         "backend.api.routers.scan.analyse_ticker_all_series",
         lambda t_sa, nome, incluir_em_cooldown=False: [
-            {"ticker": t_sa, "moneyness": "OTM"},
-            {"ticker": t_sa, "moneyness": "ATM"},
-            {"ticker": t_sa, "moneyness": "ITM"},
+            {"ticker": t_sa, "moneyness": "OTM", "tipo_vencimento": "SEMANAL", "dte": 4},
+            {"ticker": t_sa, "moneyness": "OTM", "tipo_vencimento": "MENSAL", "dte": 25},
+            {"ticker": t_sa, "moneyness": "ATM", "tipo_vencimento": "MENSAL", "dte": 25},
+            {"ticker": t_sa, "moneyness": "ITM", "tipo_vencimento": "MENSAL", "dte": 25},
         ],
     )
     monkeypatch.setattr("backend.api.routers.scan.persist_signals", lambda s: persisted.append(s))
@@ -290,7 +301,39 @@ def test_analisar_ativo_todas_series_e_api_moneyness_all(monkeypatch):
     ]
     progress = [e for e in eventos if e["type"] == "progress"]
     assert len(progress) == 1
-    assert [s["moneyness"] for s in progress[0]["signals"]] == ["OTM", "ATM", "ITM"]
-    # Apenas o sinal OTM vai para o Supabase/Telegram
+    assert len(progress[0]["signals"]) == 4
+    # Apenas 1 OTM canônico (mensal com DTE >= 15) vai para Supabase/Telegram
     assert len(persisted) == 1
-    assert [s["moneyness"] for s in persisted[0]] == ["OTM"]
+    assert len(persisted[0]) == 1
+    assert persisted[0][0]["tipo_vencimento"] == "MENSAL"
+    assert persisted[0][0]["dte"] == 25
+
+
+def test_listar_vencimentos_alvo_semanais_reais_e_3_mensais(monkeypatch):
+    from datetime import date
+
+    from backend.services import data_providers as dp
+
+    # Ativo com séries semanais reais na B3 -> 2 semanais + 3 mensais = 5 vencimentos
+    reais_com_semanal = [
+        {"data": "2026-12-11", "mes": 12, "ano": 2026, "dte": 4, "tipo": "SEMANAL", "codigo_semana": "W2", "origem": "b3"},
+        {"data": "2026-12-18", "mes": 12, "ano": 2026, "dte": 9, "tipo": "MENSAL", "codigo_semana": "", "origem": "b3"},
+        {"data": "2026-12-23", "mes": 12, "ano": 2026, "dte": 12, "tipo": "SEMANAL", "codigo_semana": "W4", "origem": "b3"},
+        {"data": "2026-12-30", "mes": 12, "ano": 2026, "dte": 15, "tipo": "SEMANAL", "codigo_semana": "W5", "origem": "b3"},
+        {"data": "2027-01-15", "mes": 1, "ano": 2027, "dte": 25, "tipo": "MENSAL", "codigo_semana": "", "origem": "b3"},
+        {"data": "2027-02-19", "mes": 2, "ano": 2027, "dte": 48, "tipo": "MENSAL", "codigo_semana": "", "origem": "b3"},
+    ]
+    monkeypatch.setattr(dp, "obter_vencimentos_reais", lambda t: reais_com_semanal)
+    alvo = dp.listar_vencimentos_alvo("PETR4", hoje=date(2026, 12, 5))
+    assert [v["tipo"] for v in alvo].count("SEMANAL") == 2
+    assert [v["tipo"] for v in alvo].count("MENSAL") == 3
+    assert [v["data"] for v in alvo] == [
+        "2026-12-11", "2026-12-18", "2026-12-23", "2027-01-15", "2027-02-19",
+    ]
+
+    # Ativo sem opções semanais na B3 -> 0 semanais + 3 mensais (calendário preenche faltantes)
+    monkeypatch.setattr(dp, "obter_vencimentos_reais", lambda t: [])
+    alvo_sem = dp.listar_vencimentos_alvo("SMALL3", hoje=date(2026, 12, 5))
+    assert [v["tipo"] for v in alvo_sem].count("SEMANAL") == 0
+    assert len(alvo_sem) == 3
+    assert all(v["tipo"] == "MENSAL" for v in alvo_sem)

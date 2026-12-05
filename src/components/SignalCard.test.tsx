@@ -323,4 +323,33 @@ describe('SignalCard — perfis de risco e liquidez sem dados', () => {
     expect(screen.getByText('ROC 10d')).toBeInTheDocument();
     expect(screen.getByText('+8.2%')).toBeInTheDocument();
   });
+
+  it('exibe selo de vencimento Semanal e Mensal com data formatada', () => {
+    const { rerender } = render(
+      <SignalCard
+        signal={{
+          ...baseSignal,
+          vencimento_data: '2026-12-11',
+          tipo_vencimento: 'SEMANAL',
+          codigo_semana: 'W2',
+          dte: 4,
+        }}
+      />
+    );
+    expect(screen.getByText('Semanal W2 · 11/Dez')).toBeInTheDocument();
+    expect(screen.getByText('11/Dez')).toBeInTheDocument();
+
+    rerender(
+      <SignalCard
+        signal={{
+          ...baseSignal,
+          vencimento_data: '2027-01-15',
+          tipo_vencimento: 'MENSAL',
+          dte: 25,
+        }}
+      />
+    );
+    expect(screen.getByText('Mensal · 15/Jan')).toBeInTheDocument();
+    expect(screen.getByText('15/Jan')).toBeInTheDocument();
+  });
 });

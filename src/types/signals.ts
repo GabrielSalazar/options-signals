@@ -1,6 +1,7 @@
 // Matches exactly the dict returned by core_engine.analisar_ativo()
 export type PerfilRisco = 'CONSERVADOR' | 'MODERADO' | 'AGRESSIVO'
 export type Moneyness = 'ITM' | 'ATM' | 'OTM'
+export type TipoVencimento = 'SEMANAL' | 'MENSAL'
 export type NivelVolatilidade = 'BAIXISSIMA' | 'BAIXA' | 'ALTA' | 'ALTISSIMA'
 export type NivelQualidade = 'ALTA' | 'MEDIA' | 'BAIXA'
 export type SetupOperacional =
@@ -50,6 +51,9 @@ export interface Signal {
   dte: number
   mes_venc: number
   ano_venc: number
+  vencimento_data?: string | null
+  tipo_vencimento?: TipoVencimento | null
+  codigo_semana?: string | null
   premio_est: number
   preco_tela: number | null
   entrada_min: number

@@ -190,30 +190,147 @@ def filtrar_por_volume(
     return aprovados
 
 
-def _fetch_chain(ticker: str) -> List[list]:
+def _limpar_ticker_opcao(op_ticker: str) -> str:
+    """Remove sufixo de ano do opcoes.net.br (ex: PETRA599_2027 -> PETRA599)."""
+    return str(op_ticker).split("_")[0].strip().upper()
+
+
+def _parse_vencimentos_opcoes_net(raw_vencs: list) -> List[Dict]:
+    """Converte a lista `vencimentos` da API opcoes.net.br em dicts normalizados."""
+    parsed: List[Dict] = []
+    for item in raw_vencs or []:
+        if not isinstance(item, dict) or item.get("disabled"):
+            continue
+        val = str(item.get("value") or "").strip()
+        if len(val) != 10 or val[4] != "-" or val[7] != "-":
+            continue
+        try:
+            ano, mes, _dia = (int(p) for p in val.split("-"))
+        except ValueError:
+            continue
+        attrs = item.get("dataAttributes") or {}
+        try:
+            dte = int(attrs.get("du", 0))
+        except (TypeError, ValueError):
+            dte = 0
+        is_mensal = str(attrs.get("m", "1")) == "1"
+        cod_sem = str(attrs.get("w") or "").strip().upper()
+        parsed.append({
+            "data": val,
+            "mes": mes,
+            "ano": ano,
+            "dte": dte,
+            "tipo": "MENSAL" if is_mensal else "SEMANAL",
+            "codigo_semana": "" if is_mensal else cod_sem,
+            "selected": bool(item.get("selected")),
+            "origem": "b3",
+        })
+    parsed.sort(key=lambda v: v["data"])
+    return parsed
+
+
+def _fetch_chain(ticker: str, vencimento_data: Optional[str] = None) -> List[list]:
     """
-    Busca a chain bruta de opções para um ticker. Cache de 3 min.
-    Retorna lista vazia se a API falhar — chamadores devem tratar.
+    Busca a chain bruta de opções para um ticker (opcionalmente filtrada por
+    `vencimento_data` no formato 'YYYY-MM-DD'). Cache de 3 min.
+    Quando `vencimento_data` é None, também aproveita a resposta para cachear a
+    lista de vencimentos reais (`opcoes_vencs:{ticker}`) e a chain do vencimento
+    selecionado por padrão (evitando chamadas duplicadas).
     """
-    cache_key = f"opcoes_chain:{ticker}"
+    cache_key = (
+        f"opcoes_chain:{ticker}:{vencimento_data}"
+        if vencimento_data
+        else f"opcoes_chain:{ticker}"
+    )
     cached = cache_get(cache_key)
     if cached is not None:
         return cached
 
     try:
-        url = f"{_OPCOES_NET_BASE}?idAcao={ticker}&listarVencimentos=true&cotacoes=true"
+        if vencimento_data:
+            url = (
+                f"{_OPCOES_NET_BASE}?idAcao={ticker}"
+                f"&listarVencimentos=false&cotacoes=true&vencimentos={vencimento_data}"
+            )
+        else:
+            url = f"{_OPCOES_NET_BASE}?idAcao={ticker}&listarVencimentos=true&cotacoes=true"
         response = get_with_retry(url, timeout=10)
         data = response.json()
         if data.get("success") != "data":
             cache_set(cache_key, [], ttl=180)
             return []
-        chain = data.get("data", {}).get("cotacoesOpcoes", []) or []
+        payload = data.get("data", {}) or {}
+        chain = payload.get("cotacoesOpcoes", []) or []
         cache_set(cache_key, chain, ttl=180)
+
+        if not vencimento_data:
+            vencs = _parse_vencimentos_opcoes_net(payload.get("vencimentos", []))
+            cache_set(f"opcoes_vencs:{ticker}", vencs, ttl=900)
+            for v in vencs:
+                if v.get("selected"):
+                    cache_set(f"opcoes_chain:{ticker}:{v['data']}", chain, ttl=180)
+                    break
         return chain
     except Exception as e:
-        logger.warning(f"Erro ao buscar chain de {ticker}: {e}")
+        logger.warning(f"Erro ao buscar chain de {ticker} ({vencimento_data or 'default'}): {e}")
         cache_set(cache_key, [], ttl=60)  # cache curto em caso de erro
         return []
+
+
+def obter_vencimentos_reais(ticker: str) -> List[Dict]:
+    """Retorna os vencimentos reais (semanais e mensais) disponíveis na B3 para `ticker`.
+    Reaproveita o cache preenchido por `_fetch_chain(ticker)` (TTL 15 min)."""
+    cache_key = f"opcoes_vencs:{ticker}"
+    cached = cache_get(cache_key)
+    if cached is not None:
+        return cached
+    _fetch_chain(ticker)
+    return cache_get(cache_key) or []
+
+
+def listar_vencimentos_alvo(
+    ticker: str,
+    hoje=None,
+    max_semanais: int = 2,
+    max_mensais: int = 3,
+    dte_min_semanal: int = 2,
+    dte_min_mensal: int = 3,
+    dte_max: int = 85,
+    incluir_reais: bool = True,
+) -> List[Dict]:
+    """Seleciona os vencimentos-alvo para scan multi-vencimento:
+    - Até `max_semanais` vencimentos SEMANAIS **apenas** quando o ativo tem série semanal real na B3.
+    - Até `max_mensais` vencimentos MENSAIS (priorizando grade real B3; preenche faltantes com calendário B3).
+    Ordenados cronologicamente por data."""
+    from backend.domain.options_math import proximos_vencimentos_mensais_b3
+
+    reais = obter_vencimentos_reais(ticker) if incluir_reais else []
+    semanais = [
+        {k: v for k, v in item.items() if k != "selected"}
+        for item in reais
+        if item.get("tipo") == "SEMANAL" and dte_min_semanal <= item.get("dte", 0) <= dte_max
+    ][:max_semanais]
+
+    mensais = [
+        {k: v for k, v in item.items() if k != "selected"}
+        for item in reais
+        if item.get("tipo") == "MENSAL" and dte_min_mensal <= item.get("dte", 0) <= dte_max
+    ][:max_mensais]
+
+    if len(mensais) < max_mensais:
+        existentes = {(m["ano"], m["mes"]) for m in mensais}
+        for cal_m in proximos_vencimentos_mensais_b3(
+            hoje=hoje, n=max_mensais + 1, dte_min=dte_min_mensal, dte_max=dte_max
+        ):
+            if (cal_m["ano"], cal_m["mes"]) not in existentes:
+                mensais.append(cal_m)
+                existentes.add((cal_m["ano"], cal_m["mes"]))
+                if len(mensais) >= max_mensais:
+                    break
+
+    combinados = semanais + mensais
+    combinados.sort(key=lambda v: v["data"])
+    return combinados
 
 def get_real_options_from_opcoes_net(ticker: str, tipo_alvo: str, strike_alvo: float) -> Optional[Dict]:
     """
@@ -248,7 +365,7 @@ def get_real_options_from_opcoes_net(ticker: str, tipo_alvo: str, strike_alvo: f
         if distancia < menor_distancia:
             menor_distancia = distancia
             result = {
-                "ticker_opcao": op_ticker,
+                "ticker_opcao": _limpar_ticker_opcao(op_ticker),
                 "strike_real":  op_strike,
                 "preco_tela":   op_preco,
                 "num_negocios": op_negocios,
@@ -260,7 +377,7 @@ def get_real_options_from_opcoes_net(ticker: str, tipo_alvo: str, strike_alvo: f
 
 def obter_opcoes_vizinhas(ticker: str, tipo_alvo: str, strike_alvo: float,
                            mes_v: int, ano_v: int, excluir_strike: float,
-                           n: int = 4) -> List[Dict]:
+                           n: int = 4, vencimento_data: Optional[str] = None) -> List[Dict]:
     """
     Busca até `n` opções líquidas do mesmo tipo e vencimento, mais próximas de
     strike_alvo (excluindo o próprio strike). Usado no fallback chain de IV
@@ -269,7 +386,7 @@ def obter_opcoes_vizinhas(ticker: str, tipo_alvo: str, strike_alvo: float,
     from backend.core.config import CONFIG
     min_neg = CONFIG.get("min_negocios_opcao", 0)
 
-    chain = _fetch_chain(ticker)
+    chain = _fetch_chain(ticker, vencimento_data=vencimento_data) if vencimento_data else _fetch_chain(ticker)
     candidatos = []
 
     for op in chain:
@@ -286,12 +403,14 @@ def obter_opcoes_vizinhas(ticker: str, tipo_alvo: str, strike_alvo: float,
         if abs(op_strike - excluir_strike) < 0.001:
             continue
 
-        decoded = decodificar_opcao_b3(op_ticker)
-        if not decoded or decoded.get("mes_venc") != mes_v or decoded.get("ano_venc") != ano_v:
-            continue
+        clean_tk = _limpar_ticker_opcao(op_ticker)
+        if not vencimento_data:
+            decoded = decodificar_opcao_b3(clean_tk)
+            if not decoded or decoded.get("mes_venc") != mes_v or decoded.get("ano_venc") != ano_v:
+                continue
 
         candidatos.append({
-            "ticker_opcao": op_ticker,
+            "ticker_opcao": clean_tk,
             "strike_real":  op_strike,
             "preco_tela":   op_preco,
         })
@@ -301,16 +420,40 @@ def obter_opcoes_vizinhas(ticker: str, tipo_alvo: str, strike_alvo: float,
 
 
 def listar_opcoes_vencimento(
-    ticker: str, tipo_alvo: str, mes_v: int, ano_v: int
+    ticker: str,
+    tipo_alvo: str,
+    mes_v: int,
+    ano_v: int,
+    vencimento_data: Optional[str] = None,
 ) -> List[Dict]:
     """Lista todas as opções válidas do `tipo_alvo` (CALL/PUT) no vencimento dado.
 
-    Se não houver contratos casando exatamente (mes_v, ano_v), faz fallback para
-    todas as opções válidas do mesmo tipo na chain (mesma tolerância de
-    `get_real_options_from_opcoes_net`). Usado na seleção híbrida ITM/ATM/OTM.
-    """
+    Quando `vencimento_data` ('YYYY-MM-DD') é informado, consulta a chain exata daquele
+    vencimento (semanal ou mensal) sem misturar contratos de outras datas.
+    Sem `vencimento_data`, mantém o comportamento legado com fallback para a chain padrão."""
     from backend.core.config import CONFIG
     min_neg = CONFIG.get("min_negocios_opcao", 0)
+
+    if vencimento_data:
+        chain = _fetch_chain(ticker, vencimento_data=vencimento_data)
+        resultado: List[Dict] = []
+        for op in chain:
+            if len(op) < 10:
+                continue
+            op_ticker, _, op_tipo, _, _, op_strike, _, _, op_preco, op_negocios = op[:10]
+            if op_tipo != tipo_alvo:
+                continue
+            if op_negocios is None or op_preco is None or op_preco <= 0.01:
+                continue
+            if op_negocios < min_neg:
+                continue
+            resultado.append({
+                "ticker_opcao": _limpar_ticker_opcao(op_ticker),
+                "strike_real": op_strike,
+                "preco_tela": op_preco,
+                "num_negocios": op_negocios,
+            })
+        return resultado
 
     chain = _fetch_chain(ticker)
     no_vencimento: List[Dict] = []
@@ -328,15 +471,16 @@ def listar_opcoes_vencimento(
         if op_negocios < min_neg:
             continue
 
+        clean_tk = _limpar_ticker_opcao(op_ticker)
         item = {
-            "ticker_opcao": op_ticker,
+            "ticker_opcao": clean_tk,
             "strike_real": op_strike,
             "preco_tela": op_preco,
             "num_negocios": op_negocios,
         }
         todas_do_tipo.append(item)
 
-        decoded = decodificar_opcao_b3(op_ticker)
+        decoded = decodificar_opcao_b3(clean_tk)
         if decoded and decoded.get("mes_venc") == mes_v and decoded.get("ano_venc") == ano_v:
             no_vencimento.append(item)
 

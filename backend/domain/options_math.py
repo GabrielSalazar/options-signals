@@ -109,10 +109,69 @@ def _proximo_vencimento_b3(hoje: date | None = None, dte_min_mensal: int = 15) -
     # Fallback: não encontrou nada no range
     return hoje.month, hoje.year, 0, "nenhum"
 
+def _data_terceira_sexta(ano: int, mes: int) -> date:
+    """Retorna a data da 3ª sexta-feira (vencimento mensal padrão B3) de (ano, mes)."""
+    cal = calendar.monthcalendar(ano, mes)
+    sextas = [semana[4] for semana in cal if semana[4] != 0]
+    return date(ano, mes, sextas[2])
+
+
+def proximos_vencimentos_mensais_b3(
+    hoje: date | None = None,
+    n: int = 3,
+    dte_min: int = 3,
+    dte_max: int = 90,
+) -> list[dict]:
+    """Retorna os próximos `n` vencimentos MENSAIS (3ª sexta-feira) da B3 no range [dte_min, dte_max].
+
+    Cada item: {"data": "YYYY-MM-DD", "mes": int, "ano": int, "dte": int,
+                "tipo": "MENSAL", "codigo_semana": "", "origem": "calendario"}."""
+    if hoje is None:
+        hoje = datetime.now(timezone.utc).date()
+    resultado: list[dict] = []
+    ano, mes = hoje.year, hoje.month
+    for _ in range(12):
+        dt = _data_terceira_sexta(ano, mes)
+        dias_corridos = (dt - hoje).days
+        dte = round(dias_corridos * 5 / 7)
+        if dias_corridos > 0 and dte_min <= dte <= dte_max:
+            resultado.append({
+                "data": dt.isoformat(),
+                "mes": dt.month,
+                "ano": dt.year,
+                "dte": int(dte),
+                "tipo": "MENSAL",
+                "codigo_semana": "",
+                "origem": "calendario",
+            })
+            if len(resultado) >= n:
+                break
+        if mes == 12:
+            ano, mes = ano + 1, 1
+        else:
+            mes += 1
+    return resultado
+
+
 def mes_vencimento_ideal(hoje: date | None = None) -> tuple:
     """Retorna (mes, ano, dte) do próximo vencimento B3 no range [dte_min, dte_max]."""
     mes, ano, dte, _ = _proximo_vencimento_b3(hoje=hoje)
     return mes, ano, dte
+
+
+def vencimento_ideal_detalhado(hoje: date | None = None) -> dict:
+    """Retorna metadados completos do vencimento padrão (mensal com auto-roll DTE >= 15)."""
+    mes, ano, dte, tipo = _proximo_vencimento_b3(hoje=hoje)
+    dt = _data_terceira_sexta(ano, mes) if tipo == "mensal" else None
+    return {
+        "data": dt.isoformat() if dt else None,
+        "mes": mes,
+        "ano": ano,
+        "dte": int(dte),
+        "tipo": "MENSAL" if tipo == "mensal" else "SEMANAL",
+        "codigo_semana": "",
+        "origem": "calendario",
+    }
 
 def estimar_iv_historica(df: pd.DataFrame, janela: int = 20, interval: str = "1d") -> float:
     retornos = compute_log_returns(df["Close"])

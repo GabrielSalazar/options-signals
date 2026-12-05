@@ -46,6 +46,16 @@ const QUALIDADE_BADGE: Record<NivelQualidade, { label: string; bg: string; color
 
 const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']
 
+function formatVencimentoCurto(signal: Signal): string {
+    if (signal.vencimento_data && /^\d{4}-\d{2}-\d{2}$/.test(signal.vencimento_data)) {
+        const [, mStr, dStr] = signal.vencimento_data.split('-')
+        const mesIdx = parseInt(mStr, 10) - 1
+        const mesLabel = MESES[mesIdx] ?? mStr
+        return `${dStr}/${mesLabel}`
+    }
+    return `${signal.mes_venc ? MESES[signal.mes_venc - 1] : '—'}/${signal.ano_venc ? String(signal.ano_venc).slice(-2) : '—'}`
+}
+
 function formatStrikeLabel(signal: Signal): string {
     const dist = signal.dist_otm_pct
     if (signal.moneyness === 'ATM' || (dist != null && Math.abs(dist) < 0.5)) {
@@ -110,7 +120,8 @@ export default function SignalCard({ signal }: { signal: Signal }) {
 
     const hasRealOptionTicker = Boolean(signal.ticker_opcao && !signal.ticker_opcao.startsWith('N/A'))
     const hasBadges = Boolean(
-        qualidade || signal.mtf_alinhado != null || signal.rs_ibov_20d != null || signal.squeeze_release || signal.squeeze_on
+        qualidade || signal.tipo_vencimento || signal.vencimento_data
+        || signal.mtf_alinhado != null || signal.rs_ibov_20d != null || signal.squeeze_release || signal.squeeze_on
         || vetos.length > 0 || signal.setup_operacional_label || signal.alerta_rolagem
         || signal.evento_label || volInfo || classe || liquidez || signal.absorcao
     )
@@ -188,6 +199,21 @@ export default function SignalCard({ signal }: { signal: Signal }) {
                 {/* ── 2. SINAIS & CONTEXTO (pills refinados com borda sutil) ── */}
                 {hasBadges && (
                     <div className="flex flex-wrap items-center gap-1.5">
+                        {(signal.tipo_vencimento || signal.vencimento_data) && (
+                            <span
+                                className="text-[10px] font-semibold px-2 py-0.5 rounded-full uppercase tracking-wide"
+                                style={
+                                    signal.tipo_vencimento === 'SEMANAL'
+                                        ? { background: '#F5F3FF', color: '#6D28D9', border: '1px solid #DDD6FE' }
+                                        : { background: '#F0F9FF', color: '#0369A1', border: '1px solid #BAE6FD' }
+                                }
+                                title={`Vencimento ${signal.tipo_vencimento === 'SEMANAL' ? `semanal${signal.codigo_semana ? ` (${signal.codigo_semana})` : ''}` : 'mensal (3ª sexta B3)'}: ${formatVencimentoCurto(signal)} · ${signal.dte} pregões`}
+                            >
+                                {signal.tipo_vencimento === 'SEMANAL'
+                                    ? `Semanal${signal.codigo_semana ? ` ${signal.codigo_semana}` : ''} · ${formatVencimentoCurto(signal)}`
+                                    : `Mensal · ${formatVencimentoCurto(signal)}`}
+                            </span>
+                        )}
                         {qualidade && (
                             <span
                                 className="text-[10px] font-semibold px-2 py-0.5 rounded-full uppercase tracking-wide"
@@ -471,7 +497,7 @@ export default function SignalCard({ signal }: { signal: Signal }) {
                         <div className="px-1">
                             <p className="text-[9px] font-semibold uppercase tracking-wider text-dw-ink-muted">Venc.</p>
                             <p className="font-mono font-bold text-dw-ink-mid mt-0.5">
-                                {signal.mes_venc ? MESES[signal.mes_venc - 1] : '—'}/{signal.ano_venc ? String(signal.ano_venc).slice(-2) : '—'}
+                                {formatVencimentoCurto(signal)}
                             </p>
                         </div>
                     </div>

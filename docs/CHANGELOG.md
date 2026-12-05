@@ -57,6 +57,17 @@ All notable changes to this project will be documented in this file.
   Relativa 20d vs IBOV** (`BOVA11` cacheado por 15 min) integrados à `qualidade_sinal`, ao
   [SignalCard.tsx](../src/components/SignalCard.tsx) e aos filtros instantâneos de **Setup** e
   **RS vs IBOV ✓** em `/scanner`.
+- **Multi-vencimentos (Semanais + Mensais) e Painel de Filtros Unificado** ([options_math.py](../backend/domain/options_math.py), [data_providers.py](../backend/services/data_providers.py), [core_engine.py](../backend/services/core_engine.py), [ScannerFilterPanel.tsx](../src/components/ScannerFilterPanel.tsx)):
+  `analisar_ativo_todas_series` passa a gerar oportunidades para os próximos 2 vencimentos semanais
+  reais da B3 (apenas onde o ativo possui série semanal negociada) + 3 vencimentos mensais (até
+  ~2,5 meses à frente) na mesma passada, com `vencimento_data`, `tipo_vencimento` (`SEMANAL`/`MENSAL`)
+  e `codigo_semana` exibidos no [SignalCard.tsx](../src/components/SignalCard.tsx) e deduplicação
+  canônica na persistência/Telegram ([scan.py](../backend/api/routers/scan.py)). Novo
+  [ScannerFilterPanel.tsx](../src/components/ScannerFilterPanel.tsx) unifica todos os filtros em
+  card próprio com títulos destacados (`Vencimento`, `Estratégia`, `Direção (CALL / PUT)`,
+  `Moneyness`, `Volatilidade`, `Tendência & Setup`, `Perfil do Investidor`, `Anti-Ruído & Confirmações`)
+  e revisa os `Filtros Avançados (Numéricos)` (`Score Mínimo`, `DTE` sem bug de `NaN`, `Faixa de Delta`,
+  `Volume Médio da Ação` com unidade explícita e `Prêmio Máximo R$`).
 
 ### Added (Scanner — Etapa 1: perfis de risco, informativo)
 - **Perfis Conservador/Moderado/Agressivo** ([backend/domain/risk_profiles.py](../backend/domain/risk_profiles.py)):

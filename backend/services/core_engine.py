@@ -35,6 +35,7 @@ from backend.domain.moneyness import (
     validar_moneyness,
 )
 from backend.domain.options_math import (
+    _data_terceira_sexta,
     estimar_iv_historica,
     estimar_premio_otm,
     mes_vencimento_ideal,
@@ -63,6 +64,7 @@ from backend.services.data_providers import (
     fetch_brapi_historical,
     get_real_options_from_opcoes_net,
     listar_opcoes_vencimento,
+    listar_vencimentos_alvo,
     obter_opcoes_vizinhas,
 )
 from backend.services.event_service import obter_evento_na_data
@@ -705,23 +707,44 @@ def _niveis_ativo_atr(preco: float, atr: float, tipo_sinal: str) -> dict:
 def _montar_estrutura_opcao(ticker_base: str, preco: float, tipo_sinal: str,
                             df: pd.DataFrame, interval: str, verbose: bool,
                             is_backtest: bool = False,
-                            moneyness: str = "OTM") -> dict | None:
+                            moneyness: str = "OTM",
+                            vencimento: dict | None = None) -> dict | None:
     """Monta a estrutura da opção (strike, vencimento, IV, prêmio, opção real,
-    greeks, entradas/alvos/stop, R/R) para o moneyness pedido (ITM, ATM ou OTM).
+    greeks, entradas/alvos/stop, R/R) para o moneyness pedido (ITM, ATM ou OTM)
+    e opcionalmente para um vencimento específico (semanal ou mensal).
     Retorna o dict da estrutura ou None se rejeitado pelo filtro de delta."""
     modo = validar_moneyness(moneyness)
     cfg_m = CONFIG_MONEYNESS[modo]
     dist_otm_ativo = OTM_POR_ATIVO.get(ticker_base, OTM_DEFAULT)
-    strike_ref, dist_otm = calcular_strike_teorico(preco, tipo_sinal, modo, dist_otm_ativo)
 
-    if is_backtest:
-        # No backtest, calcula vencimento a partir da data do próprio sinal
-        data_ref = df.index[-1].to_pydatetime().date() if hasattr(df.index[-1], "to_pydatetime") else df.index[-1]
-        if hasattr(data_ref, "date"):
-            data_ref = data_ref.date()
-        mes_v, ano_v, dte = mes_vencimento_ideal(hoje=data_ref)
+    if vencimento is not None:
+        mes_v = int(vencimento["mes"])
+        ano_v = int(vencimento["ano"])
+        dte = int(vencimento["dte"])
+        venc_data = vencimento.get("data")
+        tipo_venc = str(vencimento.get("tipo") or "MENSAL").upper()
+        cod_semana = str(vencimento.get("codigo_semana") or "")
     else:
-        mes_v, ano_v, dte = mes_vencimento_ideal()
+        if is_backtest:
+            # No backtest, calcula vencimento a partir da data do próprio sinal
+            data_ref = df.index[-1].to_pydatetime().date() if hasattr(df.index[-1], "to_pydatetime") else df.index[-1]
+            if hasattr(data_ref, "date"):
+                data_ref = data_ref.date()
+            mes_v, ano_v, dte = mes_vencimento_ideal(hoje=data_ref)
+        else:
+            mes_v, ano_v, dte = mes_vencimento_ideal()
+        venc_data = _data_terceira_sexta(ano_v, mes_v).isoformat() if mes_v and ano_v else None
+        tipo_venc = "MENSAL"
+        cod_semana = ""
+
+    # Para vencimentos curtos (semanais / <15 DTE), reduz a distância OTM teórica
+    # proporcionalmente a sqrt(DTE/21) para manter o delta teórico na faixa operável.
+    dist_efetiva = (
+        round(dist_otm_ativo * max(0.4, (max(dte, 1) / 21.0) ** 0.5), 4)
+        if vencimento is not None and dte < 15
+        else dist_otm_ativo
+    )
+    strike_ref, dist_otm = calcular_strike_teorico(preco, tipo_sinal, modo, dist_efetiva)
 
     hv_20d       = estimar_iv_historica(df, interval=interval)
     premio_est   = estimar_premio_otm(preco, strike_ref, dte, hv_20d, tipo_sinal)
@@ -729,6 +752,17 @@ def _montar_estrutura_opcao(ticker_base: str, preco: float, tipo_sinal: str,
     # --- INTEGRAÇÃO COM DADOS REAIS (opcoes.net.br) ---
     if is_backtest:
         opcao_real = None
+    elif vencimento is not None and venc_data:
+        candidatos = listar_opcoes_vencimento(
+            ticker_base, tipo_sinal, mes_v, ano_v, vencimento_data=venc_data
+        )
+        opcao_real = selecionar_melhor_opcao_por_moneyness(
+            candidatos, preco=preco, tipo_sinal=tipo_sinal, moneyness=modo,
+            dte=dte, hv_20d=hv_20d, r=get_selic_anual(), strike_teorico=strike_ref,
+        )
+        # Semanais só são emitidos quando há contrato real negociado na B3 naquela data.
+        if tipo_venc == "SEMANAL" and opcao_real is None:
+            return None
     elif modo == "OTM":
         opcao_real = get_real_options_from_opcoes_net(ticker_base, tipo_sinal, strike_ref)
     else:
@@ -744,7 +778,7 @@ def _montar_estrutura_opcao(ticker_base: str, preco: float, tipo_sinal: str,
         strike_ref = opcao_real["strike_real"]
         preco_tela = opcao_real["preco_tela"]
         ticker_opcao = opcao_real["ticker_opcao"]
-        if modo != "OTM":
+        if modo != "OTM" or vencimento is not None:
             _, dist_otm = classificar_moneyness_real(preco, strike_ref, tipo_sinal)
     else:
         preco_tela = None
@@ -755,7 +789,10 @@ def _montar_estrutura_opcao(ticker_base: str, preco: float, tipo_sinal: str,
     # Fallback chain de IV implícita (Camada 1.1): tela -> strikes vizinhos -> HV proxy -> default
     ivs_vizinhos = []
     if preco_tela:
-        for vizinho in obter_opcoes_vizinhas(ticker_base, tipo_sinal, strike_ref, mes_v, ano_v, strike_ref):
+        viz_kwargs = {"vencimento_data": venc_data} if vencimento is not None and venc_data else {}
+        for vizinho in obter_opcoes_vizinhas(
+            ticker_base, tipo_sinal, strike_ref, mes_v, ano_v, strike_ref, **viz_kwargs
+        ):
             intrinsico = (max(preco - vizinho["strike_real"], 0.0) if tipo_sinal == "CALL"
                          else max(vizinho["strike_real"] - preco, 0.0))
             if vizinho["preco_tela"] > intrinsico:
@@ -813,7 +850,9 @@ def _montar_estrutura_opcao(ticker_base: str, preco: float, tipo_sinal: str,
         "moneyness": modo, "stop_pct": round(stop_pct * 100, 1),
         "dist_otm": dist_otm, "strike_ref": strike_ref, "hv_20d": hv_20d,
         "iv_impl": iv_impl, "iv_source": iv_source, "iv_mercado": iv_mercado,
-        "dte": dte, "mes_v": mes_v, "ano_v": ano_v, "premio_est": premio_est,
+        "dte": dte, "mes_v": mes_v, "ano_v": ano_v,
+        "vencimento_data": venc_data, "tipo_vencimento": tipo_venc, "codigo_semana": cod_semana,
+        "premio_est": premio_est,
         "preco_tela": preco_tela, "ticker_opcao": ticker_opcao,
         "entrada_min": entrada_min, "entrada_max": entrada_max,
         "alvo1": alvo1, "alvo2": alvo2, "alvo_final": alvo_final, "stop": stop,
@@ -874,6 +913,9 @@ def _montar_sinal(ticker_base: str, nome: str, tipo_sinal: str, direcao_label: s
         "dte":          estrutura["dte"],
         "mes_venc":     estrutura["mes_v"],
         "ano_venc":     estrutura["ano_v"],
+        "vencimento_data": estrutura.get("vencimento_data"),
+        "tipo_vencimento": estrutura.get("tipo_vencimento", "MENSAL"),
+        "codigo_semana":   estrutura.get("codigo_semana", ""),
         "premio_est":   estrutura["premio_est"],
         "preco_tela":   estrutura["preco_tela"],
         "entrada_min":  estrutura["entrada_min"],
@@ -958,6 +1000,7 @@ def _analisar_ativo_modos(
     df_provided: pd.DataFrame = None,
     indicators_calculated: bool = False,
     incluir_em_cooldown: bool = False,
+    multi_vencimentos: bool = False,
 ) -> list[dict]:
     """Executa análise técnica, liquidez e contexto UMA única vez e monta os
     sinais para todos os `modos` de moneyness solicitados (ex.: ('OTM','ATM','ITM'))."""
@@ -1034,16 +1077,29 @@ def _analisar_ativo_modos(
                     logger.info(f"↩ {ticker_base}: reentrada bloqueada ({tipo_sinal}, score {score})")
                 return []
 
-            # ── ESTRUTURAS POR MONEYNESS (reaproveitam o cache da chain) ────
+            # ── ESTRUTURAS POR VENCIMENTO × MONEYNESS (reaproveitam o cache da chain) ────
             is_backtest = df_provided is not None
+            if multi_vencimentos:
+                data_ref_bt = None
+                if is_backtest and len(df) > 0:
+                    data_ref_bt = df.index[-1].to_pydatetime().date() if hasattr(df.index[-1], "to_pydatetime") else df.index[-1]
+                    if hasattr(data_ref_bt, "date"):
+                        data_ref_bt = data_ref_bt.date()
+                vencimentos_alvo: list[dict | None] = listar_vencimentos_alvo(
+                    ticker_base, hoje=data_ref_bt, incluir_reais=not is_backtest
+                ) or [None]
+            else:
+                vencimentos_alvo = [None]
+
             estruturas_por_modo: list[tuple[str, dict]] = []
-            for modo in modos_validos:
-                est = _montar_estrutura_opcao(
-                    ticker_base, preco, tipo_sinal, df, interval, verbose,
-                    is_backtest=is_backtest, moneyness=modo,
-                )
-                if est is not None:
-                    estruturas_por_modo.append((modo, est))
+            for venc in vencimentos_alvo:
+                for modo in modos_validos:
+                    est = _montar_estrutura_opcao(
+                        ticker_base, preco, tipo_sinal, df, interval, verbose,
+                        is_backtest=is_backtest, moneyness=modo, vencimento=venc,
+                    )
+                    if est is not None:
+                        estruturas_por_modo.append((modo, est))
             if not estruturas_por_modo:
                 return []
 
@@ -1268,12 +1324,15 @@ def analisar_ativo_todas_series(
     df_provided: pd.DataFrame = None,
     indicators_calculated: bool = False,
     incluir_em_cooldown: bool = False,
+    multi_vencimentos: bool = True,
 ) -> list[dict]:
     """Analisa o ativo uma única vez e devolve todas as séries elegíveis
-    (OTM, ATM e ITM) para filtragem instantânea no frontend sem re-scan."""
+    (OTM, ATM e ITM) nos vencimentos-alvo (próximos 2 semanais reais + 3 mensais)
+    para filtragem instantânea no frontend sem re-scan."""
     return _analisar_ativo_modos(
         ticker, nome, ("OTM", "ATM", "ITM"),
         interval=interval, verbose=verbose, df_provided=df_provided,
         indicators_calculated=indicators_calculated,
         incluir_em_cooldown=incluir_em_cooldown,
+        multi_vencimentos=multi_vencimentos,
     )
