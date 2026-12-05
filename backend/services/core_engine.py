@@ -24,6 +24,13 @@ from backend.domain.indicators import (
     encontrar_zonas_demanda_oferta,
     ultimos_pivots_confirmados,
 )
+from backend.domain.moneyness import (
+    CONFIG_MONEYNESS,
+    calcular_strike_teorico,
+    classificar_moneyness_real,
+    selecionar_melhor_opcao_por_moneyness,
+    validar_moneyness,
+)
 from backend.domain.options_math import (
     estimar_iv_historica,
     estimar_premio_otm,
@@ -46,6 +53,7 @@ from backend.domain.scoring import (
 from backend.services.data_providers import (
     fetch_brapi_historical,
     get_real_options_from_opcoes_net,
+    listar_opcoes_vencimento,
     obter_opcoes_vizinhas,
 )
 from backend.services.event_service import obter_evento_na_data
@@ -539,14 +547,15 @@ def _niveis_ativo_atr(preco: float, atr: float, tipo_sinal: str) -> dict:
 
 def _montar_estrutura_opcao(ticker_base: str, preco: float, tipo_sinal: str,
                             df: pd.DataFrame, interval: str, verbose: bool,
-                            is_backtest: bool = False) -> dict | None:
+                            is_backtest: bool = False,
+                            moneyness: str = "OTM") -> dict | None:
     """Monta a estrutura da opção (strike, vencimento, IV, prêmio, opção real,
-    greeks, entradas/alvos/stop, R/R). Retorna o dict da estrutura ou None se
-    rejeitado pelos filtros de delta ou R/R."""
-    dist_otm   = OTM_POR_ATIVO.get(ticker_base, OTM_DEFAULT)
-    strike_ref = round(
-        preco * (1 - dist_otm) if tipo_sinal == "PUT" else preco * (1 + dist_otm), 2
-    )
+    greeks, entradas/alvos/stop, R/R) para o moneyness pedido (ITM, ATM ou OTM).
+    Retorna o dict da estrutura ou None se rejeitado pelo filtro de delta."""
+    modo = validar_moneyness(moneyness)
+    cfg_m = CONFIG_MONEYNESS[modo]
+    dist_otm_ativo = OTM_POR_ATIVO.get(ticker_base, OTM_DEFAULT)
+    strike_ref, dist_otm = calcular_strike_teorico(preco, tipo_sinal, modo, dist_otm_ativo)
 
     if is_backtest:
         # No backtest, calcula vencimento a partir da data do próprio sinal
@@ -563,13 +572,23 @@ def _montar_estrutura_opcao(ticker_base: str, preco: float, tipo_sinal: str,
     # --- INTEGRAÇÃO COM DADOS REAIS (opcoes.net.br) ---
     if is_backtest:
         opcao_real = None
-    else:
+    elif modo == "OTM":
         opcao_real = get_real_options_from_opcoes_net(ticker_base, tipo_sinal, strike_ref)
+    else:
+        candidatos = listar_opcoes_vencimento(ticker_base, tipo_sinal, mes_v, ano_v)
+        opcao_real = selecionar_melhor_opcao_por_moneyness(
+            candidatos, preco=preco, tipo_sinal=tipo_sinal, moneyness=modo,
+            dte=dte, hv_20d=hv_20d, r=get_selic_anual(), strike_teorico=strike_ref,
+        )
+        if opcao_real is None:
+            opcao_real = get_real_options_from_opcoes_net(ticker_base, tipo_sinal, strike_ref)
 
     if opcao_real:
         strike_ref = opcao_real["strike_real"]
         preco_tela = opcao_real["preco_tela"]
         ticker_opcao = opcao_real["ticker_opcao"]
+        if modo != "OTM":
+            _, dist_otm = classificar_moneyness_real(preco, strike_ref, tipo_sinal)
     else:
         preco_tela = None
         ticker_opcao = "N/A (S/ Liquidez)"
@@ -595,10 +614,12 @@ def _montar_estrutura_opcao(ticker_base: str, preco: float, tipo_sinal: str,
     iv_mercado = iv_impl if iv_source == "tela" else None
     greeks = calculate_greeks(preco, strike_ref, T, iv_impl, tipo_sinal, r=get_selic_anual())
 
+    delta_min = cfg_m.delta_min if cfg_m.delta_min is not None else CONFIG.get("delta_min", 0.0)
+    delta_max = cfg_m.delta_max if cfg_m.delta_max is not None else CONFIG.get("delta_max", 1.0)
     delta_abs = abs(greeks["delta"])
-    if delta_abs and not (CONFIG.get("delta_min", 0.0) <= delta_abs <= CONFIG.get("delta_max", 1.0)):
+    if delta_abs and not (delta_min <= delta_abs <= delta_max):
         if verbose:
-            logger.info(f"⚠ {ticker_base}: |delta|={delta_abs:.2f} fora da faixa OTM ideal")
+            logger.info(f"⚠ {ticker_base}: |delta|={delta_abs:.2f} fora da faixa {modo} ideal ({delta_min:.2f}-{delta_max:.2f})")
         return None
 
     # O preço de tela vira a nossa entrada principal, se existir
@@ -607,12 +628,17 @@ def _montar_estrutura_opcao(ticker_base: str, preco: float, tipo_sinal: str,
     # Calcula o spread da banda de entrada (ex: 3.5%, mas com mínimo de R$ 0.02 para cada lado)
     band_pct = CONFIG.get("buy_band_pct", 0.035)
     margem = max(preco_base_calculo * band_pct, 0.02)
+    alvo1_pct      = cfg_m.alvo1_pct if cfg_m.alvo1_pct is not None else CONFIG["alvo1_pct"]
+    alvo2_pct      = cfg_m.alvo2_pct if cfg_m.alvo2_pct is not None else CONFIG["alvo2_pct"]
+    alvo_final_pct = cfg_m.alvo_final_pct if cfg_m.alvo_final_pct is not None else CONFIG["alvo_final_pct"]
+    stop_pct       = cfg_m.stop_pct if cfg_m.stop_pct is not None else CONFIG["stop_pct"]
+
     entrada_min  = max(0.01, round(preco_base_calculo - margem, 2))
     entrada_max  = round(preco_base_calculo + margem, 2)
-    alvo1        = round(preco_base_calculo * (1 + CONFIG["alvo1_pct"]),     2)
-    alvo2        = round(preco_base_calculo * (1 + CONFIG["alvo2_pct"]),     2)
-    alvo_final   = round(preco_base_calculo * (1 + CONFIG["alvo_final_pct"]),2)
-    stop         = round(preco_base_calculo * (1 + CONFIG["stop_pct"]),      2)
+    alvo1        = round(preco_base_calculo * (1 + alvo1_pct),      2)
+    alvo2        = round(preco_base_calculo * (1 + alvo2_pct),      2)
+    alvo_final   = round(preco_base_calculo * (1 + alvo_final_pct), 2)
+    stop         = round(preco_base_calculo * (1 + stop_pct),       2)
 
     book_until   = (datetime.now() + timedelta(days=CONFIG.get("book_days", 7))).strftime("%d/%m")
     risco        = preco_base_calculo - stop
@@ -627,6 +653,7 @@ def _montar_estrutura_opcao(ticker_base: str, preco: float, tipo_sinal: str,
 
     return {
         **niveis_ativo,
+        "moneyness": modo, "stop_pct": round(stop_pct * 100, 1),
         "dist_otm": dist_otm, "strike_ref": strike_ref, "hv_20d": hv_20d,
         "iv_impl": iv_impl, "iv_source": iv_source, "iv_mercado": iv_mercado,
         "dte": dte, "mes_v": mes_v, "ano_v": ano_v, "premio_est": premio_est,
@@ -676,8 +703,10 @@ def _montar_sinal(ticker_base: str, nome: str, tipo_sinal: str, direcao_label: s
         "direcao":      direcao_label,
         "preco_acao":   preco,
         "ticker_opcao": estrutura["ticker_opcao"],
+        "moneyness":    estrutura.get("moneyness", "OTM"),
+        "stop_pct":     estrutura.get("stop_pct"),
         "strike_ref":   estrutura["strike_ref"],
-        "dist_otm_pct": estrutura["dist_otm"] * 100,
+        "dist_otm_pct": round(estrutura["dist_otm"] * 100, 1),
         "hv_20d":       round(hv_20d * 100, 1),
         "iv_mercado":   round(iv_mercado * 100, 1) if iv_mercado else None,
         "iv_impl":      round(estrutura["iv_impl"] * 100, 1),
@@ -747,7 +776,7 @@ def _montar_sinal(ticker_base: str, nome: str, tipo_sinal: str, direcao_label: s
     }
 
 
-def analisar_ativo(ticker: str, nome: str, interval: str = "1d", verbose: bool = False, df_provided: pd.DataFrame = None, indicators_calculated: bool = False, incluir_em_cooldown: bool = False) -> dict | None:
+def analisar_ativo(ticker: str, nome: str, interval: str = "1d", verbose: bool = False, df_provided: pd.DataFrame = None, indicators_calculated: bool = False, incluir_em_cooldown: bool = False, moneyness: str = "OTM") -> dict | None:
     """
     Analisa um ativo e retorna sinal de opção se critérios forem atendidos.
     Pode receber df_provided para testes e backtest, ou baixar direto via yfinance.
@@ -756,8 +785,11 @@ def analisar_ativo(ticker: str, nome: str, interval: str = "1d", verbose: bool =
     pela regra de reentrada ainda é retornado, marcado com em_cooldown=True e
     SEM re-registrar o cooldown — o chamador decide exibi-lo, mas não deve
     persistir nem notificar (o dedup continua valendo para esses caminhos).
+    moneyness: 'ITM', 'ATM' ou 'OTM' (padrão). Séries ITM/ATM não registram
+    cooldown para não interferir no fluxo OTM em produção.
     """
     try:
+        modo_moneyness = validar_moneyness(moneyness)
         ticker_base = ticker.replace(".SA", "")
 
         df = _carregar_ohlcv(ticker, interval, df_provided, indicators_calculated, verbose)
@@ -831,7 +863,8 @@ def analisar_ativo(ticker: str, nome: str, interval: str = "1d", verbose: bool =
 
             # ── ESTRUTURA DA OPÇÃO ────────────────────────────────────────────
             estrutura = _montar_estrutura_opcao(
-                ticker_base, preco, tipo_sinal, df, interval, verbose, is_backtest=(df_provided is not None)
+                ticker_base, preco, tipo_sinal, df, interval, verbose,
+                is_backtest=(df_provided is not None), moneyness=modo_moneyness,
             )
             if estrutura is None:
                 return None
@@ -952,8 +985,8 @@ def analisar_ativo(ticker: str, nome: str, interval: str = "1d", verbose: bool =
             sizing_sugerido = sizing_sugerido_pct(preco, ultimo.get("atr", 0.0), risco_pct=1.0)
             estrutura["sizing_sugerido_pct"] = sizing_sugerido
 
-            # Sinal em cooldown não re-registra (não estende a janela de reentrada).
-            if df_provided is None and not em_cooldown:
+            # Sinal em cooldown (ou exploração manual ITM/ATM) não re-registra cooldown OTM.
+            if df_provided is None and not em_cooldown and modo_moneyness == "OTM":
                 registrar_sinal(ticker_base, tipo_sinal, score)
 
             sinal = _montar_sinal(ticker_base, nome, tipo_sinal, direcao_label, emoji, score,

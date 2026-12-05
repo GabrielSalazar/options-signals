@@ -10,7 +10,7 @@ do motor. OI e spread vêm de option_liquidity e são agregados por raiz da opç
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 VXBR_ELEVADO = 30.0
 
@@ -51,6 +51,20 @@ PERFIS_RISCO: dict[str, RegrasPerfil] = {
         evento_bloqueia=False, vxbr_bloqueia=False, exige_cotacao_real=False,
         exige_dados_liquidez=False,
     ),
+}
+
+# Faixas de |delta| calibradas para ATM e ITM (OTM mantém exatamente os limites de PERFIS_RISCO)
+FAIXA_DELTA_POR_MONEYNESS: dict[str, dict[str, tuple[float, float]]] = {
+    "ATM": {
+        "CONSERVADOR": (0.45, 0.58),
+        "MODERADO": (0.40, 0.62),
+        "AGRESSIVO": (0.35, 0.68),
+    },
+    "ITM": {
+        "CONSERVADOR": (0.65, 0.82),
+        "MODERADO": (0.60, 0.88),
+        "AGRESSIVO": (0.55, 0.95),
+    },
 }
 
 Checagem = Callable[[dict, RegrasPerfil], tuple[list[str], list[str]]]
@@ -112,6 +126,10 @@ def avaliar_perfil(sinal: dict, perfil: str) -> dict:
     regras = PERFIS_RISCO.get(perfil)
     if regras is None:
         raise ValueError(f"perfil desconhecido: {perfil}")
+    moneyness = (sinal.get("moneyness") or "OTM").upper()
+    faixa_m = FAIXA_DELTA_POR_MONEYNESS.get(moneyness, {}).get(perfil)
+    if faixa_m is not None:
+        regras = replace(regras, delta_min=faixa_m[0], delta_max=faixa_m[1])
     resultados = [checar(sinal, regras) for checar in _CHECAGENS]
     motivos = [m for ms, _ in resultados for m in ms]
     ressalvas = [r for _, rs in resultados for r in rs]

@@ -249,11 +249,14 @@ def _normalize_ticker(ticker: str) -> str:
 
 
 def analyse_ticker(ticker: str, nome: str, verbose: bool = False,
-                   incluir_em_cooldown: bool = False) -> dict | None:
+                   incluir_em_cooldown: bool = False,
+                   moneyness: str = "OTM") -> dict | None:
     """Analisa um único ativo — thread-safe (engana exceções por ativo)."""
     try:
-        return analisar_ativo(ticker, nome, verbose=verbose,
-                              incluir_em_cooldown=incluir_em_cooldown)
+        kwargs: dict = {"verbose": verbose, "incluir_em_cooldown": incluir_em_cooldown}
+        if moneyness != "OTM":
+            kwargs["moneyness"] = moneyness
+        return analisar_ativo(ticker, nome, **kwargs)
     except Exception as e:
         logger.warning(f"Erro ao analisar {ticker}: {e}")
         return None
@@ -266,31 +269,36 @@ def sinais_novos(sinais: list[dict]) -> list[dict]:
     return [s for s in sinais if not s.get("em_cooldown")]
 
 
-def scan_single(ticker: str) -> dict | None:
+def scan_single(ticker: str, moneyness: str = "OTM") -> dict | None:
     """Scan de um ticker: analisa, persiste, notifica e faz broadcast.
 
-    Sinal em cooldown de reentrada é retornado (exibição), mas não é
-    persistido nem notificado de novo."""
+    Sinal em cooldown de reentrada (ou em modo exploratório ITM/ATM) é retornado
+    para exibição, mas não é persistido nem notificado no fluxo OTM oficial."""
     ticker_sa = _normalize_ticker(ticker)
     nome = nome_ativo(ticker_sa)
-    sinal = analisar_ativo(ticker_sa, nome, verbose=True, incluir_em_cooldown=True)
+    kwargs: dict = {"verbose": True, "incluir_em_cooldown": True}
+    if moneyness != "OTM":
+        kwargs["moneyness"] = moneyness
+    sinal = analisar_ativo(ticker_sa, nome, **kwargs)
     if not sinal:
         return None
-    if not sinal.get("em_cooldown"):
+    if moneyness == "OTM" and not sinal.get("em_cooldown"):
         persist_signals([sinal])
         enviar_telegram(sinal)
         _maybe_broadcast(sinal)
     return sinal
 
 
-def scan_batch(tickers: list[str]) -> list[dict]:
+def scan_batch(tickers: list[str], moneyness: str = "OTM") -> list[dict]:
     """Scan em batch: paraleliza com 10 workers. Retorna todos os sinais
-    (inclusive em cooldown); persiste/notifica só os novos."""
+    (inclusive em cooldown); persiste/notifica só os novos em modo OTM."""
     sinais: list[dict] = []
     with ThreadPoolExecutor(max_workers=10) as pool:
         def do_scan(t: str):
             t_sa = _normalize_ticker(t)
             nome = nome_ativo(t_sa)
+            if moneyness != "OTM":
+                return analyse_ticker(t_sa, nome, incluir_em_cooldown=True, moneyness=moneyness)
             return analyse_ticker(t_sa, nome, incluir_em_cooldown=True)
 
         futures = {pool.submit(do_scan, t): t for t in tickers}
@@ -299,11 +307,12 @@ def scan_batch(tickers: list[str]) -> list[dict]:
             if result:
                 sinais.append(result)
 
-    novos = sinais_novos(sinais)
-    if novos:
-        persist_signals(novos)
-        notificar_lote(novos)
-        update_last_scan(novos)
+    if moneyness == "OTM":
+        novos = sinais_novos(sinais)
+        if novos:
+            persist_signals(novos)
+            notificar_lote(novos)
+            update_last_scan(novos)
 
     return sinais
 

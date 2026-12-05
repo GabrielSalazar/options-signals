@@ -300,6 +300,49 @@ def obter_opcoes_vizinhas(ticker: str, tipo_alvo: str, strike_alvo: float,
     return candidatos[:n]
 
 
+def listar_opcoes_vencimento(
+    ticker: str, tipo_alvo: str, mes_v: int, ano_v: int
+) -> List[Dict]:
+    """Lista todas as opções válidas do `tipo_alvo` (CALL/PUT) no vencimento dado.
+
+    Se não houver contratos casando exatamente (mes_v, ano_v), faz fallback para
+    todas as opções válidas do mesmo tipo na chain (mesma tolerância de
+    `get_real_options_from_opcoes_net`). Usado na seleção híbrida ITM/ATM/OTM.
+    """
+    from backend.core.config import CONFIG
+    min_neg = CONFIG.get("min_negocios_opcao", 0)
+
+    chain = _fetch_chain(ticker)
+    no_vencimento: List[Dict] = []
+    todas_do_tipo: List[Dict] = []
+
+    for op in chain:
+        if len(op) < 10:
+            continue
+        op_ticker, _, op_tipo, _, _, op_strike, _, _, op_preco, op_negocios = op[:10]
+
+        if op_tipo != tipo_alvo:
+            continue
+        if op_negocios is None or op_preco is None or op_preco <= 0.01:
+            continue
+        if op_negocios < min_neg:
+            continue
+
+        item = {
+            "ticker_opcao": op_ticker,
+            "strike_real": op_strike,
+            "preco_tela": op_preco,
+            "num_negocios": op_negocios,
+        }
+        todas_do_tipo.append(item)
+
+        decoded = decodificar_opcao_b3(op_ticker)
+        if decoded and decoded.get("mes_venc") == mes_v and decoded.get("ano_venc") == ano_v:
+            no_vencimento.append(item)
+
+    return no_vencimento if no_vencimento else todas_do_tipo
+
+
 def obter_opcao_atm(ticker: str, preco_spot: float, mes_v: int, ano_v: int,
                      tipo_alvo: str = "CALL") -> Optional[Dict]:
     """

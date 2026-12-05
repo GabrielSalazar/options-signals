@@ -135,3 +135,25 @@ def test_valor_no_limite_passa_e_mensagem_nao_arredonda_para_o_limite():
         "spread 5.04% acima de 5%",
         "|delta| 0.2496 fora de 0.25 a 0.5",
     ]
+
+
+def test_moneyness_itm_e_atm_calibram_faixa_de_delta():
+    # Delta 0.72 reprovaria no conservador OTM (0.25-0.50), mas passa em ITM (0.65-0.82)
+    itm_ok = avaliar_perfis_risco(_sinal(moneyness="ITM", greeks={"delta": 0.72}))
+    assert all(a["elegivel"] for a in itm_ok.values())
+
+    # Delta 0.62 em ITM reprova conservador (0.65-0.82) e passa moderado (0.60-0.88)
+    itm_mod = avaliar_perfis_risco(_sinal(moneyness="ITM", greeks={"delta": 0.62}))
+    assert itm_mod["CONSERVADOR"]["elegivel"] is False
+    assert "|delta| 0.62 fora de 0.65 a 0.82" in itm_mod["CONSERVADOR"]["motivos"]
+    assert itm_mod["MODERADO"]["elegivel"] is True
+
+    # Delta 0.52 em ATM passa todos os perfis
+    atm_ok = avaliar_perfis_risco(_sinal(moneyness="ATM", greeks={"delta": 0.52}))
+    assert all(a["elegivel"] for a in atm_ok.values())
+
+    # Delta 0.42 em ATM reprova conservador (0.45-0.58) e passa moderado (0.40-0.62)
+    atm_mod = avaliar_perfis_risco(_sinal(moneyness="ATM", greeks={"delta": 0.42}))
+    assert atm_mod["CONSERVADOR"]["elegivel"] is False
+    assert "|delta| 0.42 fora de 0.45 a 0.58" in atm_mod["CONSERVADOR"]["motivos"]
+    assert atm_mod["MODERADO"]["elegivel"] is True
