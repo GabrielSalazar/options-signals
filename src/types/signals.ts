@@ -96,6 +96,7 @@ export interface Signal {
 
 export interface ScanResponse {
   sinal?: Signal          // Single-ticker scan: POST /signals/scan/{ticker}
+  sinais?: Signal[]       // Single-ticker scan with moneyness=ALL (OTM, ATM, ITM)
   results?: Signal[]      // Batch scan legacy
   data?: Signal[]         // GET /signals (Supabase) and scan/all
   message?: string

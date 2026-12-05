@@ -14,13 +14,17 @@ from fastapi.responses import StreamingResponse
 
 from backend.core.config import ATIVOS_B3
 from backend.services import signal_service
-from backend.services.signal_service import analyse_ticker, persist_signals
+from backend.services.signal_service import (
+    analyse_ticker,
+    analyse_ticker_all_series,
+    persist_signals,
+)
 from backend.services.telegram_service import notificar_lote
 
 logger = logging.getLogger("b3_api")
 router = APIRouter(tags=["Scan"])
 
-MoneynessParam = Literal["ITM", "ATM", "OTM"]
+MoneynessParam = Literal["ALL", "ITM", "ATM", "OTM"]
 
 _SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 
@@ -28,6 +32,11 @@ _SSE_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 @router.post("/signals/scan")
 def scan_batch(tickers: list[str], moneyness: MoneynessParam = Query(default="OTM")):
     """Scan em batch: aceita lista de tickers, paraleliza com 10 workers."""
+    if moneyness == "ALL":
+        sinais: list[dict] = []
+        for t in tickers:
+            sinais.extend(signal_service.scan_single_all_series(t))
+        return {"data": sinais, "count": len(sinais), "message": f"{len(sinais)} sinal(is) encontrado(s)"}
     sinais = (
         signal_service.scan_batch(tickers)
         if moneyness == "OTM"
@@ -41,7 +50,10 @@ async def scan_stream(
     tickers: str = Query(default=""),
     moneyness: MoneynessParam = Query(default="OTM"),
 ):
-    """SSE: envia eventos de progresso conforme cada ticker é analisado."""
+    """SSE: envia eventos de progresso conforme cada ticker é analisado.
+
+    Quando `moneyness=ALL`, calcula OTM, ATM e ITM numa única passada por ativo
+    e envia todos em `event["signals"]` para filtragem instantânea no cliente."""
     ticker_list = (
         [t.strip() for t in tickers.split(",") if t.strip()]
         if tickers else list(ATIVOS_B3.keys())
@@ -55,7 +67,7 @@ async def scan_stream(
 
         async def scan_one_async(ticker: str):
             async with sem:
-                # Qualquer exceção aqui precisa virar (ticker, None) na queue:
+                # Qualquer exceção aqui precisa virar (ticker, []) na queue:
                 # o loop consumidor espera exatamente `total` eventos — um put
                 # perdido penduraria o stream SSE para sempre.
                 try:
@@ -63,44 +75,53 @@ async def scan_stream(
                     nome = ATIVOS_B3.get(t_sa, ticker.upper())
                     # incluir_em_cooldown=True: scan manual exibe sinais em cooldown
                     # de reentrada; persistência/notificação abaixo filtram os novos.
-                    if moneyness == "OTM":
+                    if moneyness == "ALL":
                         result = await loop.run_in_executor(
+                            None, lambda: analyse_ticker_all_series(t_sa, nome, incluir_em_cooldown=True)
+                        )
+                    elif moneyness == "OTM":
+                        one = await loop.run_in_executor(
                             None, lambda: analyse_ticker(t_sa, nome, incluir_em_cooldown=True)
                         )
+                        result = [one] if one else []
                     else:
-                        result = await loop.run_in_executor(
+                        one = await loop.run_in_executor(
                             None, lambda: analyse_ticker(
                                 t_sa, nome, incluir_em_cooldown=True, moneyness=moneyness
                             )
                         )
+                        result = [one] if one else []
                 except Exception as e:
                     logger.warning(f"Erro no scan de {ticker}: {e}")
-                    result = None
+                    result = []
                 await q.put((ticker, result))
 
         tasks = [asyncio.create_task(scan_one_async(t)) for t in ticker_list]
-        sinais = []
+        sinais: list[dict] = []
 
         for _ in range(total):
-            ticker, result = await q.get()
+            ticker, result_list = await q.get()
             completed = total - sum(1 for t in tasks if not t.done()) + 1
             event: dict = {
                 "type": "progress",
                 "ticker": ticker.replace(".SA", ""),
                 "completed": completed,
                 "total": total,
-                "has_signal": result is not None,
+                "has_signal": len(result_list) > 0,
             }
-            if result:
-                sinais.append(result)
-                event["signal"] = result
+            if result_list:
+                sinais.extend(result_list)
+                event["signal"] = result_list[0]
+                if moneyness == "ALL":
+                    event["signals"] = result_list
 
             yield f"data: {json.dumps(event, default=str)}\n\n"
 
         await asyncio.gather(*tasks, return_exceptions=True)
 
-        if moneyness == "OTM":
-            novos = signal_service.sinais_novos(sinais)
+        if moneyness in ("OTM", "ALL"):
+            otm_sinais = [s for s in sinais if s.get("moneyness", "OTM") == "OTM"]
+            novos = signal_service.sinais_novos(otm_sinais)
             if novos:
                 persist_signals(novos)
                 notificar_lote(novos)
@@ -151,6 +172,11 @@ def scan_ticker(
     ticker: str = Path(pattern=r"^[A-Za-z0-9]{4,8}$"),
     moneyness: MoneynessParam = Query(default="OTM"),
 ):
+    if moneyness == "ALL":
+        sinais = signal_service.scan_single_all_series(ticker)
+        if not sinais:
+            return {"sinal": None, "sinais": [], "message": "Nenhum sinal detectado"}
+        return {"sinal": sinais[0], "sinais": sinais}
     sinal = (
         signal_service.scan_single(ticker)
         if moneyness == "OTM"

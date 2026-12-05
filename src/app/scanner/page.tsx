@@ -4,10 +4,10 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { fetchScan, getBackendUrl } from '@/lib/api';
 import { BACKEND_URL } from '@/lib/config';
 import { ALL_B3_TICKERS } from '@/lib/tickers';
-import { Moneyness, Signal } from '@/types/signals';
+import { Signal } from '@/types/signals';
 import SignalCard from '@/components/SignalCard';
 import PerfilSelector from '@/components/PerfilSelector';
-import MoneynessSelector from '@/components/MoneynessSelector';
+import MoneynessSelector, { type FiltroMoneyness } from '@/components/MoneynessSelector';
 import VolatilidadeSelector from '@/components/VolatilidadeSelector';
 import { FILTRO_LABEL, passaNoPerfil, type FiltroPerfil } from '@/lib/risk-profile';
 import {
@@ -15,13 +15,43 @@ import {
     passaNaVolatilidade,
     type FiltroVolatilidade,
 } from '@/lib/volatility-filter';
-import { AlertCircle, Search, Activity, ArrowRight, ChevronDown, ChevronUp, SlidersHorizontal, Wifi, WifiOff, Zap } from 'lucide-react';
+import { AlertCircle, Search, Activity, ArrowRight, ChevronDown, ChevronUp, SlidersHorizontal, Wifi, WifiOff, Zap, RotateCcw } from 'lucide-react';
 import { Slider } from '@/components/ui/slider';
 
 type BackendStatus = 'checking' | 'waking' | 'online' | 'offline';
+type FiltroDirecao = 'TODAS' | 'CALL' | 'PUT';
 
 const WAKE_TIMEOUT_S = 90;
 const HEALTH_RETRY_INTERVAL_S = 6;
+const SCANNER_CACHE_KEY = 'options_signals_scanner_cache_v1';
+
+interface ScannerCachePayload {
+    results: Signal[];
+    searchedTicker: string;
+    savedAt: string;
+}
+
+function loadScannerCache(): ScannerCachePayload | null {
+    if (typeof window === 'undefined') return null;
+    try {
+        const raw = window.sessionStorage.getItem(SCANNER_CACHE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as ScannerCachePayload;
+        if (!Array.isArray(parsed.results) || parsed.results.length === 0) return null;
+        return parsed;
+    } catch {
+        return null;
+    }
+}
+
+function saveScannerCache(payload: ScannerCachePayload) {
+    if (typeof window === 'undefined') return;
+    try {
+        window.sessionStorage.setItem(SCANNER_CACHE_KEY, JSON.stringify(payload));
+    } catch {
+        // ignore storage quota errors
+    }
+}
 
 const DEMO_SIGNALS: Signal[] = [
     {
@@ -61,15 +91,17 @@ export default function ScannerPage() {
     const [sseProgress, setSseProgress] = useState({ completed: 0, total: 0, lastTicker: '' });
 
     const [minVolume, setMinVolume] = useState(0);
-    const [minDTE, setMinDTE] = useState(5);
-    const [maxDTE, setMaxDTE] = useState(60);
-    const [minConfidence, setMinConfidence] = useState(50);
-    const [minDelta, setMinDelta] = useState(0.05);
-    const [maxDelta, setMaxDelta] = useState(0.95);
-    const [moneyness, setMoneyness] = useState<Moneyness>('OTM');
-    const [scannedMoneyness, setScannedMoneyness] = useState<Moneyness>('OTM');
+    const [minDTE, setMinDTE] = useState(0);
+    const [maxDTE, setMaxDTE] = useState(90);
+    const [minConfidence, setMinConfidence] = useState(0);
+    const [minDelta, setMinDelta] = useState(0.0);
+    const [maxDelta, setMaxDelta] = useState(1.0);
+    const [moneyness, setMoneyness] = useState<FiltroMoneyness>('TODAS');
+    const [direcao, setDirecao] = useState<FiltroDirecao>('TODAS');
     const [perfil, setPerfil] = useState<FiltroPerfil>('TODOS');
     const [volatilidade, setVolatilidade] = useState<FiltroVolatilidade>('TODAS');
+    const [filtroTicker, setFiltroTicker] = useState('');
+    const [lastScanAt, setLastScanAt] = useState<string | null>(null);
 
     const [backendStatus, setBackendStatus] = useState<BackendStatus>('checking');
     const [wakeElapsed, setWakeElapsed] = useState(0);
@@ -135,6 +167,12 @@ export default function ScannerPage() {
 
     useEffect(() => {
         mountedRef.current = true;
+        const cached = loadScannerCache();
+        if (cached) {
+            setResults(cached.results);
+            setSearchedTicker(cached.searchedTicker);
+            setLastScanAt(cached.savedAt);
+        }
         checkHealth().then((alive) => {
             if (!mountedRef.current) return;
             if (alive) setBackendStatus('online');
@@ -159,17 +197,45 @@ export default function ScannerPage() {
         });
     };
 
+    const limparFiltros = () => {
+        setMinVolume(0);
+        setMinDTE(0);
+        setMaxDTE(90);
+        setMinConfidence(0);
+        setMinDelta(0.0);
+        setMaxDelta(1.0);
+        setMoneyness('TODAS');
+        setDirecao('TODAS');
+        setPerfil('TODOS');
+        setVolatilidade('TODAS');
+        setFiltroTicker('');
+    };
+
     const isMatchesFilters = (signal: Signal): boolean => {
+        if (moneyness !== 'TODAS' && (signal.moneyness ?? 'OTM') !== moneyness) return false;
+        if (direcao !== 'TODAS' && signal.tipo_sinal !== direcao) return false;
+        if (filtroTicker.trim()) {
+            const q = filtroTicker.trim().toUpperCase();
+            const matchTicker = signal.ticker.toUpperCase().includes(q);
+            const matchNome = signal.nome?.toUpperCase().includes(q) ?? false;
+            const matchOpcao = signal.ticker_opcao?.toUpperCase().includes(q) ?? false;
+            if (!matchTicker && !matchNome && !matchOpcao) return false;
+        }
+        if (!passaNoPerfil(signal, perfil)) return false;
+        if (!passaNaVolatilidade(signal, volatilidade)) return false;
+
         const confidenceScore = signal.score_ponderado ?? (signal.score * 10);
         if (confidenceScore < minConfidence) return false;
         if (minVolume > 0 && signal.vol_media_20 !== undefined) {
             const volInThousands = signal.vol_media_20 / 1000;
             if (volInThousands < minVolume) return false;
         }
-        if (signal.dte < minDTE || signal.dte > maxDTE) return false;
+        if (Number.isFinite(minDTE) && signal.dte < minDTE) return false;
+        if (Number.isFinite(maxDTE) && signal.dte > maxDTE) return false;
         if (signal.greeks?.delta !== undefined) {
             const deltaAbs = Math.abs(signal.greeks.delta);
-            if (deltaAbs < minDelta || deltaAbs > maxDelta) return false;
+            if (Number.isFinite(minDelta) && deltaAbs < minDelta) return false;
+            if (Number.isFinite(maxDelta) && deltaAbs > maxDelta) return false;
         }
         return true;
     };
@@ -185,16 +251,15 @@ export default function ScannerPage() {
         setError('');
         setResults([]);
         setSearchedTicker('');
-        setScannedMoneyness(moneyness);
         const isBatch = !ticker.trim();
         setIsBatchScan(isBatch);
 
         if (isBatch) {
-            // ── Batch scan via SSE stream ────────────────────────────────
+            // ── Batch scan via SSE stream (carrega todas as séries ITM/ATM/OTM de uma vez) ──
             setSseProgress({ completed: 0, total: ALL_B3_TICKERS.length, lastTicker: '' });
             const backendUrl = getBackendUrl();
             const tickersParam = ALL_B3_TICKERS.join(',');
-            const es = new EventSource(`${backendUrl}/signals/scan/stream?tickers=${tickersParam}&moneyness=${moneyness}`);
+            const es = new EventSource(`${backendUrl}/signals/scan/stream?tickers=${tickersParam}&moneyness=ALL`);
             esRef.current = es;
             const accumulated: Signal[] = [];
 
@@ -204,17 +269,28 @@ export default function ScannerPage() {
                     const data = JSON.parse(event.data);
                     if (data.type === 'progress') {
                         setSseProgress({ completed: data.completed, total: data.total, lastTicker: data.ticker });
-                        if (data.has_signal && data.signal && isMatchesFilters(data.signal)) {
-                            accumulated.push(data.signal);
+                        const batchSignals: Signal[] = Array.isArray(data.signals)
+                            ? data.signals
+                            : data.has_signal && data.signal
+                                ? [data.signal]
+                                : [];
+                        if (batchSignals.length > 0) {
+                            // Guarda TODOS os sinais brutos sem descartar — os filtros rodam instantaneamente no cliente
+                            accumulated.push(...batchSignals);
                             setResults([...accumulated]);
                         }
                     } else if (data.type === 'done') {
                         es.close();
                         esRef.current = null;
                         setLoading(false);
-                        setSearchedTicker(`${ALL_B3_TICKERS.length} ativos B3`);
+                        const label = `${ALL_B3_TICKERS.length} ativos B3`;
+                        setSearchedTicker(label);
                         if (accumulated.length === 0) {
-                            setError(`Nenhum sinal encontrado nos ${ALL_B3_TICKERS.length} tickers com os critérios atuais.`);
+                            setError(`Nenhum sinal encontrado nos ${ALL_B3_TICKERS.length} tickers com as estratégias atuais.`);
+                        } else {
+                            const savedAt = new Date().toISOString();
+                            setLastScanAt(savedAt);
+                            saveScannerCache({ results: accumulated, searchedTicker: label, savedAt });
                         }
                     }
                 } catch {
@@ -230,23 +306,24 @@ export default function ScannerPage() {
                 if (accumulated.length === 0) setError('Erro na conexão com o backend. Tente novamente.');
             };
         } else {
-            // ── Single ticker scan ────────────────────────────────────────
+            // ── Single ticker scan (carrega ITM/ATM/OTM de uma vez) ──────────
             try {
-                const data = await fetchScan(ticker.trim(), {
-                    min_dte: minDTE, max_dte: maxDTE, min_delta: minDelta, max_delta: maxDelta, moneyness,
-                });
-                const signal = data.sinal;
-                if (signal && isMatchesFilters(signal)) {
-                    setResults([signal]);
-                    setSearchedTicker(ticker.trim().toUpperCase());
+                const data = await fetchScan(ticker.trim(), { moneyness: 'ALL' });
+                const signals: Signal[] = Array.isArray(data.sinais)
+                    ? data.sinais
+                    : data.sinal
+                        ? [data.sinal]
+                        : [];
+                const tickerLabel = ticker.trim().toUpperCase();
+                setSearchedTicker(tickerLabel);
+                if (signals.length > 0) {
+                    setResults(signals);
+                    const savedAt = new Date().toISOString();
+                    setLastScanAt(savedAt);
+                    saveScannerCache({ results: signals, searchedTicker: tickerLabel, savedAt });
                 } else {
                     setResults([]);
-                    setSearchedTicker(ticker.trim().toUpperCase());
-                    if (!signal) {
-                        setError(`Nenhum sinal encontrado para ${ticker.trim().toUpperCase()} com as estratégias atuais.`);
-                    } else {
-                        setError(`O sinal para ${ticker.trim().toUpperCase()} foi filtrado pelas regras selecionadas.`);
-                    }
+                    setError(`Nenhum sinal encontrado para ${tickerLabel} com as estratégias atuais.`);
                 }
             } catch (err) {
                 const e = err as { response?: { data?: { detail?: string } }; message?: string };
@@ -259,10 +336,12 @@ export default function ScannerPage() {
 
     const progressPct = Math.min((wakeElapsed / WAKE_TIMEOUT_S) * 100, 100);
     const ssePct = sseProgress.total > 0 ? Math.round((sseProgress.completed / sseProgress.total) * 100) : 0;
-    const visiveis = results.filter(
-        (s) => passaNoPerfil(s, perfil) && passaNaVolatilidade(s, volatilidade),
-    );
+    const visiveis = results.filter(isMatchesFilters);
     const ocultosFiltros = results.length - visiveis.length;
+    const ativosUnicos = new Set(results.map((s) => s.ticker)).size;
+    const lastScanLabel = lastScanAt
+        ? new Date(lastScanAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+        : null;
     const isDisabled = loading || backendStatus === 'checking' || backendStatus === 'waking' || backendStatus === 'offline';
 
     return (
@@ -383,11 +462,11 @@ export default function ScannerPage() {
                 </div>
                 <form onSubmit={handleScan} className="space-y-6">
                     <div className="flex flex-col sm:flex-row gap-4 items-end">
-                        <div className="w-full sm:w-1/3">
+                        <div className="w-full sm:w-1/2">
                             <label className="block text-sm font-semibold text-dw-ink-mid mb-1">
                                 Ticker{' '}
                                 <span className="font-normal text-dw-ink-muted">
-                                    {ticker.trim() ? '— scan individual' : `— vazio = todos os ${ALL_B3_TICKERS.length} ativos B3`}
+                                    {ticker.trim() ? '— scan individual (carrega ITM, ATM e OTM)' : `— vazio = todos os ${ALL_B3_TICKERS.length} ativos B3 (ITM, ATM e OTM)`}
                                 </span>
                             </label>
                             <input
@@ -396,21 +475,15 @@ export default function ScannerPage() {
                                 placeholder={`Vazio = scan completo (${ALL_B3_TICKERS.length} ativos)`}
                                 className="w-full bg-dw-bg-soft border border-dw-rule rounded-md px-3 py-2 font-mono text-lg uppercase tracking-wider text-dw-ink focus:outline-none focus:border-dw-blue transition-colors"
                             />
-                            {!ticker.trim() && backendStatus === 'online' && (
+                            {backendStatus === 'online' && (
                                 <p className="text-[10px] text-dw-ink-muted mt-1">
-                                    Resultados aparecem em tempo real · estimativa 30–90s
+                                    Um único scan guarda todas as séries (ITM, ATM e OTM) — depois filtre à vontade sem recarregar.
                                 </p>
                             )}
                         </div>
-                        <div className="flex flex-col">
-                            <label className="block text-sm font-semibold text-dw-ink-mid mb-1">
-                                Série da opção
-                            </label>
-                            <MoneynessSelector valor={moneyness} onChange={setMoneyness} disabled={loading} />
-                        </div>
                         <button type="button" onClick={() => setShowFilters(!showFilters)} className="btn-secondary flex items-center gap-2">
                             <SlidersHorizontal className="w-4 h-4" />
-                            Filtros {showFilters ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                            Filtros avançados {showFilters ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                         </button>
                         <button
                             type="submit"
@@ -518,30 +591,89 @@ export default function ScannerPage() {
             )}
 
             {results.length > 0 && (
-                <div className="space-y-6">
+                <div className="space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex items-center gap-2 text-dw-green bg-emerald-50 w-fit px-4 py-1.5 rounded-full border border-emerald-100 text-sm font-semibold">
-                            <Activity className="w-4 h-4" />
-                            {visiveis.length} {visiveis.length === 1 ? 'oportunidade' : 'oportunidades'} · {scannedMoneyness}
-                            {searchedTicker ? ` em ${searchedTicker}` : ''}
-                            {loading && isBatchScan && ' · scan em andamento...'}
-                        </div>
                         <div className="flex flex-wrap items-center gap-2">
-                            <VolatilidadeSelector valor={volatilidade} onChange={setVolatilidade} />
-                            <PerfilSelector valor={perfil} onChange={setPerfil} />
+                            <div className="flex items-center gap-2 text-dw-green bg-emerald-50 w-fit px-4 py-1.5 rounded-full border border-emerald-100 text-sm font-semibold">
+                                <Activity className="w-4 h-4" />
+                                {visiveis.length} de {results.length} {results.length === 1 ? 'série' : 'séries'}
+                                {ativosUnicos > 0 ? ` (${ativosUnicos} ${ativosUnicos === 1 ? 'ativo' : 'ativos'})` : ''}
+                                {searchedTicker ? ` · ${searchedTicker}` : ''}
+                                {loading && isBatchScan && ' · scan em andamento...'}
+                            </div>
+                            {lastScanLabel && !loading && (
+                                <span className="text-xs text-dw-ink-muted">
+                                    Em memória desde {lastScanLabel} · filtros instantâneos
+                                </span>
+                            )}
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <input
+                                value={filtroTicker}
+                                onChange={(e) => setFiltroTicker(e.target.value.toUpperCase())}
+                                placeholder="Filtrar nos resultados (ex: PETR4)..."
+                                className="h-8 bg-dw-bg-soft border border-dw-rule rounded-md px-2.5 font-mono text-xs uppercase text-dw-ink focus:outline-none focus:border-dw-blue"
+                            />
+                            <div
+                                role="group"
+                                aria-label="Direção do sinal"
+                                className="inline-flex items-center gap-1 rounded-lg border border-dw-rule p-1"
+                            >
+                                {(['TODAS', 'CALL', 'PUT'] as const).map((op) => {
+                                    const ativo = direcao === op;
+                                    return (
+                                        <button
+                                            key={op}
+                                            type="button"
+                                            aria-pressed={ativo}
+                                            onClick={() => setDirecao(op)}
+                                            className="text-xs font-semibold px-2.5 py-1 rounded-md transition-colors"
+                                            style={
+                                                ativo
+                                                    ? {
+                                                        background: op === 'CALL' ? 'var(--dw-green)' : op === 'PUT' ? 'var(--dw-red)' : 'var(--dw-blue)',
+                                                        color: '#fff',
+                                                    }
+                                                    : { color: 'var(--dw-ink-mid)' }
+                                            }
+                                        >
+                                            {op === 'TODAS' ? 'CALL/PUT' : op}
+                                        </button>
+                                    );
+                                })}
+                            </div>
                         </div>
                     </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                        <MoneynessSelector valor={moneyness} onChange={setMoneyness} />
+                        <VolatilidadeSelector valor={volatilidade} onChange={setVolatilidade} />
+                        <PerfilSelector valor={perfil} onChange={setPerfil} />
+                    </div>
+
                     {ocultosFiltros > 0 && (
-                        <p className="text-xs text-dw-ink-muted">
-                            {ocultosFiltros} {ocultosFiltros === 1 ? 'sinal oculto' : 'sinais ocultos'} pelos filtros ativos
-                            {perfil !== 'TODOS' ? ` (perfil ${FILTRO_LABEL[perfil]})` : ''}
-                            {volatilidade !== 'TODAS' ? ` (volatilidade ${VOLATILIDADE_LABEL[volatilidade]})` : ''}.
-                            Selecione &quot;Todos/Todas&quot; para ver todos.
-                        </p>
+                        <div className="flex flex-wrap items-center gap-3 text-xs text-dw-ink-muted">
+                            <span>
+                                {ocultosFiltros} {ocultosFiltros === 1 ? 'sinal oculto' : 'sinais ocultos'} pelos filtros ativos
+                                {moneyness !== 'TODAS' ? ` · série ${moneyness}` : ''}
+                                {direcao !== 'TODAS' ? ` · ${direcao}` : ''}
+                                {volatilidade !== 'TODAS' ? ` · vol ${VOLATILIDADE_LABEL[volatilidade]}` : ''}
+                                {perfil !== 'TODOS' ? ` · perfil ${FILTRO_LABEL[perfil]}` : ''}.
+                            </span>
+                            <button
+                                type="button"
+                                onClick={limparFiltros}
+                                className="inline-flex items-center gap-1 font-semibold text-dw-blue hover:underline"
+                            >
+                                <RotateCcw className="w-3 h-3" />
+                                Limpar filtros
+                            </button>
+                        </div>
                     )}
+
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                         {visiveis.map((signal, idx) => (
-                            <SignalCard key={`${signal.ticker}-${idx}`} signal={signal} />
+                            <SignalCard key={`${signal.ticker}-${signal.moneyness ?? 'OTM'}-${idx}`} signal={signal} />
                         ))}
                     </div>
                 </div>

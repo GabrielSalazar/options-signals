@@ -776,25 +776,25 @@ def _montar_sinal(ticker_base: str, nome: str, tipo_sinal: str, direcao_label: s
     }
 
 
-def analisar_ativo(ticker: str, nome: str, interval: str = "1d", verbose: bool = False, df_provided: pd.DataFrame = None, indicators_calculated: bool = False, incluir_em_cooldown: bool = False, moneyness: str = "OTM") -> dict | None:
-    """
-    Analisa um ativo e retorna sinal de opção se critérios forem atendidos.
-    Pode receber df_provided para testes e backtest, ou baixar direto via yfinance.
-
-    incluir_em_cooldown: quando True (scan manual), um sinal bloqueado apenas
-    pela regra de reentrada ainda é retornado, marcado com em_cooldown=True e
-    SEM re-registrar o cooldown — o chamador decide exibi-lo, mas não deve
-    persistir nem notificar (o dedup continua valendo para esses caminhos).
-    moneyness: 'ITM', 'ATM' ou 'OTM' (padrão). Séries ITM/ATM não registram
-    cooldown para não interferir no fluxo OTM em produção.
-    """
+def _analisar_ativo_modos(
+    ticker: str,
+    nome: str,
+    modos: tuple[str, ...],
+    interval: str = "1d",
+    verbose: bool = False,
+    df_provided: pd.DataFrame = None,
+    indicators_calculated: bool = False,
+    incluir_em_cooldown: bool = False,
+) -> list[dict]:
+    """Executa análise técnica, liquidez e contexto UMA única vez e monta os
+    sinais para todos os `modos` de moneyness solicitados (ex.: ('OTM','ATM','ITM'))."""
     try:
-        modo_moneyness = validar_moneyness(moneyness)
+        modos_validos = tuple(validar_moneyness(m) for m in modos)
         ticker_base = ticker.replace(".SA", "")
 
         df = _carregar_ohlcv(ticker, interval, df_provided, indicators_calculated, verbose)
         if df is None:
-            return None
+            return []
 
         ultimo    = df.iloc[-1]
         penult    = df.iloc[-2]
@@ -804,7 +804,7 @@ def analisar_ativo(ticker: str, nome: str, interval: str = "1d", verbose: bool =
         vol_med   = float(ultimo.get("vol_media_20", volume))
 
         if vol_med < CONFIG["min_volume_acoes"]:
-            return None
+            return []
 
         gat = _avaliar_gatilhos(df, ultimo, penult, preco, vol_med, volume)
         sinais_alta  = gat["sinais_alta"]
@@ -821,14 +821,14 @@ def analisar_ativo(ticker: str, nome: str, interval: str = "1d", verbose: bool =
         # ── DECISÃO (apenas score técnico/direcional) ─────────────────────
         MIN_SCORE = CONFIG["min_score"]
         if score_alta < MIN_SCORE and score_baixa < MIN_SCORE:
-            return None
+            return []
 
         # Empate exato = evidências de alta e baixa igualmente fortes — sinal
         # ambíguo, não um viés a favor de CALL. Não emite.
         if score_alta == score_baixa:
             if verbose:
                 logger.info(f"⚖ {ticker_base}: empate alta×baixa (score={score_alta}) — sinal ambíguo, não emitido")
-            return None
+            return []
 
         if score_alta > score_baixa:
             tipo_sinal    = "CALL"
@@ -850,7 +850,7 @@ def analisar_ativo(ticker: str, nome: str, interval: str = "1d", verbose: bool =
             if verbose:
                 motivos = "; ".join(v["motivo"] for v in vetos_ativos)
                 logger.info(f"🚫 {ticker_base}: veto técnico bloqueou emissão ({motivos})")
-            return None
+            return []
 
         # ── REENTRADA por (ticker, direção, score) — só em produção ──────
         ticker_lock = get_ticker_lock(ticker_base)
@@ -859,33 +859,35 @@ def analisar_ativo(ticker: str, nome: str, interval: str = "1d", verbose: bool =
             if em_cooldown and not incluir_em_cooldown:
                 if verbose:
                     logger.info(f"↩ {ticker_base}: reentrada bloqueada ({tipo_sinal}, score {score})")
-                return None
+                return []
 
-            # ── ESTRUTURA DA OPÇÃO ────────────────────────────────────────────
-            estrutura = _montar_estrutura_opcao(
-                ticker_base, preco, tipo_sinal, df, interval, verbose,
-                is_backtest=(df_provided is not None), moneyness=modo_moneyness,
-            )
-            if estrutura is None:
-                return None
+            # ── ESTRUTURAS POR MONEYNESS (reaproveitam o cache da chain) ────
+            is_backtest = df_provided is not None
+            estruturas_por_modo: list[tuple[str, dict]] = []
+            for modo in modos_validos:
+                est = _montar_estrutura_opcao(
+                    ticker_base, preco, tipo_sinal, df, interval, verbose,
+                    is_backtest=is_backtest, moneyness=modo,
+                )
+                if est is not None:
+                    estruturas_por_modo.append((modo, est))
+            if not estruturas_por_modo:
+                return []
 
             # ── FILTRO DE VOLATILIDADE (Camada 1.3 — shadow mode por padrão) ──
             rank_info = obter_iv_rank(ticker_base)
             filtro = avaliar_filtro_iv(rank_info["iv_rank"], rank_info["iv_premium"],
                                        rank_info["confiavel"], score)
-            estrutura["iv_rank"] = rank_info["iv_rank"]
-            estrutura["iv_premium"] = rank_info["iv_premium"]
-            estrutura["iv_filter_decisao"] = filtro["decisao"]
 
             if CONFIG.get("iv_filter_mode") == "ativo":
                 if filtro["decisao"] == "bloquear":
                     if verbose:
                         logger.info(f"🚫 {ticker_base}: filtro IV bloqueou emissão ({filtro['motivo']})")
-                    return None
+                    return []
                 if filtro["decisao"] == "exige_score_7" and score < 7:
                     if verbose:
                         logger.info(f"🚫 {ticker_base}: filtro IV exige score>=7, atual={score} ({filtro['motivo']})")
-                    return None
+                    return []
             elif filtro["decisao"] != "normal" and verbose:
                 logger.info(f"ℹ {ticker_base}: filtro IV (shadow) indicaria '{filtro['decisao']}' — {filtro['motivo']}")
 
@@ -893,31 +895,24 @@ def analisar_ativo(ticker: str, nome: str, interval: str = "1d", verbose: bool =
             # Em backtest (df_provided) NÃO consultamos dados de hoje: option_liquidity
             # e calendar_events refletem o presente e contaminariam sinais históricos
             # com look-ahead. Campos ficam None ("desconhecido" — não penaliza).
-            is_backtest = df_provided is not None
             liquidity_info = None if is_backtest else obter_option_liquidity(
                 ticker_base, datetime.now(timezone.utc).date()
             )
-            estrutura["oi"] = liquidity_info.get("oi") if liquidity_info else None
-            estrutura["bid"] = liquidity_info.get("bid") if liquidity_info else None
-            estrutura["ask"] = liquidity_info.get("ask") if liquidity_info else None
-            estrutura["spread_pct"] = liquidity_info.get("spread_pct") if liquidity_info else None
-            estrutura["vxbr"] = liquidity_info.get("vxbr") if liquidity_info else None
-            estrutura["evento_label"] = liquidity_info.get("evento_label") if liquidity_info else None
+            oi = liquidity_info.get("oi") if liquidity_info else None
+            bid = liquidity_info.get("bid") if liquidity_info else None
+            ask = liquidity_info.get("ask") if liquidity_info else None
+            spread_pct = liquidity_info.get("spread_pct") if liquidity_info else None
+            vxbr = liquidity_info.get("vxbr") if liquidity_info else None
+            evento_label = liquidity_info.get("evento_label") if liquidity_info else None
 
             # Fallback: sem evento em option_liquidity, consulta calendar_events
             # ANTES do veto shadow, para que o evento entre na decisão (fail-safe).
-            if estrutura["evento_label"] is None and not is_backtest:
-                estrutura["evento_label"] = obter_evento_na_data(datetime.now(timezone.utc).date())
+            if evento_label is None and not is_backtest:
+                evento_label = obter_evento_na_data(datetime.now(timezone.utc).date())
 
             filtro_liq = avaliar_filtro_liquidez_shadow(
-                estrutura["oi"],
-                estrutura["spread_pct"],
-                estrutura["vxbr"],
-                estrutura["evento_label"],
-                score,
+                oi, spread_pct, vxbr, evento_label, score,
             )
-            estrutura["filtro_liquidez_decisao"] = filtro_liq["decisao"]
-            estrutura["filtro_liquidez_motivo"] = filtro_liq["motivo"]
             # Shadow: NÃO bloqueia emissão — apenas telemetria (ativação na Fase 4)
             if filtro_liq["decisao"] != "normal" and verbose:
                 logger.info(f"ℹ {ticker_base}: filtro liquidez (shadow) indicaria '{filtro_liq['decisao']}' — {filtro_liq['motivo']}")
@@ -928,12 +923,6 @@ def analisar_ativo(ticker: str, nome: str, interval: str = "1d", verbose: bool =
             consenso_decisao = ("passaria" if (score >= MIN_SCORE and familias["familias_ativas"] >= 2)
                                 else "bloquearia")
             setup = classificar_setup(familias["breakdown"])
-            estrutura["gatilhos_ids"] = gatilhos_ids
-            estrutura["familias_ativas"] = familias["familias_ativas"]
-            estrutura["score_familias_capped"] = familias["score_capped"]
-            estrutura["consenso_decisao"] = consenso_decisao
-            estrutura["setup"] = setup
-            estrutura["setup_params_shadow"] = parametros_setup_shadow(setup)
 
             # ── TELEMETRIA MATRIZ v2 — Fase 1 (shadow) ────────────────────────
             v2 = gat.get("v2", {})
@@ -945,16 +934,10 @@ def analisar_ativo(ticker: str, nome: str, interval: str = "1d", verbose: bool =
                 gatilhos_v2_ids = v2.get("ids_baixa_v2", [])
                 score_v2_extra = v2.get("score_baixa_v2", 0)
                 redutores_v2 = v2.get("redutores_baixa", [])
-            estrutura["gatilhos_v2_ids"] = gatilhos_v2_ids
-            estrutura["gatilhos_v2"] = (v2.get("sinais_alta_v2", []) if tipo_sinal == "CALL"
-                                        else v2.get("sinais_baixa_v2", []))
-            estrutura["score_v2_extra"] = score_v2_extra
-            estrutura["redutores_v2"] = redutores_v2
-            estrutura["vetos_v2"] = vetos_v2
             # Indicadores PUCK expostos na telemetria do sinal (NaN-safe -> None)
             _cmfz, _cmfn = ultimo.get("cmf_z"), ultimo.get("cmf_norm")
-            estrutura["cmf_z"] = float(_cmfz) if _cmfz is not None and _cmfz == _cmfz else None
-            estrutura["cmf_norm"] = float(_cmfn) if _cmfn is not None and _cmfn == _cmfn else None
+            cmf_z = float(_cmfz) if _cmfz is not None and _cmfz == _cmfz else None
+            cmf_norm = float(_cmfn) if _cmfn is not None and _cmfn == _cmfn else None
 
             # ── CLASSE v2 E CAMPOS INFORMATIVOS (matriz v2 Fase 2) ──────────────
             classe_v2, razoes_downgrade = calcular_classe_v2(
@@ -970,38 +953,108 @@ def analisar_ativo(ticker: str, nome: str, interval: str = "1d", verbose: bool =
             persist = int(persist_raw) if persist_raw == persist_raw else 0  # NaN-safe
             classe_v2, razoes_downgrade = _aplicar_modificadores_classe_puck(
                 classe_v2, razoes_downgrade, absorcao, persist, tipo_sinal)
-            estrutura["classe_v2"] = classe_v2
-            estrutura["razoes_downgrade_classe"] = razoes_downgrade
-            estrutura["absorcao"] = absorcao
-            estrutura["fluxo_persistencia_dias"] = persist
-
-            # Divergência prêmio real vs. modelado (Bloco 1 item 3 da matriz)
-            premio_real = estrutura.get("preco_opcao", 0.0)
-            premio_bs = estrutura.get("premio_bs", 0.0)
-            div_premio = divergencia_premio_pct(premio_real, premio_bs)
-            estrutura["divergencia_premio_pct"] = div_premio
 
             # Position sizing sugestivo (checklist §6.33 da matriz)
             sizing_sugerido = sizing_sugerido_pct(preco, ultimo.get("atr", 0.0), risco_pct=1.0)
-            estrutura["sizing_sugerido_pct"] = sizing_sugerido
+
+            telemetria_comum = {
+                "iv_rank": rank_info["iv_rank"],
+                "iv_premium": rank_info["iv_premium"],
+                "iv_filter_decisao": filtro["decisao"],
+                "oi": oi,
+                "bid": bid,
+                "ask": ask,
+                "spread_pct": spread_pct,
+                "vxbr": vxbr,
+                "evento_label": evento_label,
+                "filtro_liquidez_decisao": filtro_liq["decisao"],
+                "filtro_liquidez_motivo": filtro_liq["motivo"],
+                "gatilhos_ids": gatilhos_ids,
+                "familias_ativas": familias["familias_ativas"],
+                "score_familias_capped": familias["score_capped"],
+                "consenso_decisao": consenso_decisao,
+                "setup": setup,
+                "setup_params_shadow": parametros_setup_shadow(setup),
+                "gatilhos_v2_ids": gatilhos_v2_ids,
+                "gatilhos_v2": (v2.get("sinais_alta_v2", []) if tipo_sinal == "CALL"
+                                else v2.get("sinais_baixa_v2", [])),
+                "score_v2_extra": score_v2_extra,
+                "redutores_v2": redutores_v2,
+                "vetos_v2": vetos_v2,
+                "cmf_z": cmf_z,
+                "cmf_norm": cmf_norm,
+                "classe_v2": classe_v2,
+                "razoes_downgrade_classe": razoes_downgrade,
+                "absorcao": absorcao,
+                "fluxo_persistencia_dias": persist,
+                "sizing_sugerido_pct": sizing_sugerido,
+            }
 
             # Sinal em cooldown (ou exploração manual ITM/ATM) não re-registra cooldown OTM.
-            if df_provided is None and not em_cooldown and modo_moneyness == "OTM":
+            if df_provided is None and not em_cooldown and any(m == "OTM" for m, _ in estruturas_por_modo):
                 registrar_sinal(ticker_base, tipo_sinal, score)
 
-            sinal = _montar_sinal(ticker_base, nome, tipo_sinal, direcao_label, emoji, score,
-                                  gatilhos, preco, ultimo, penult, stoch_k, rsi, vol_ratio,
-                                  estrutura, verbose, bonus_sessao=bonus_sessao)
-            if sinal is not None:
-                sinal["em_cooldown"] = em_cooldown
-                try:
-                    sinal["perfis_risco"] = avaliar_perfis_risco(sinal)
-                except Exception as e:
-                    logger.warning(f"Falha ao avaliar perfis de risco de {ticker_base}: {e}")
-                    sinal["perfis_risco"] = None
-            return sinal
+            sinais_emitidos: list[dict] = []
+            for _modo, estrutura in estruturas_por_modo:
+                estrutura.update(telemetria_comum)
+                premio_real = estrutura.get("preco_opcao", 0.0)
+                premio_bs = estrutura.get("premio_bs", 0.0)
+                estrutura["divergencia_premio_pct"] = divergencia_premio_pct(premio_real, premio_bs)
+
+                sinal = _montar_sinal(ticker_base, nome, tipo_sinal, direcao_label, emoji, score,
+                                      gatilhos, preco, ultimo, penult, stoch_k, rsi, vol_ratio,
+                                      estrutura, verbose, bonus_sessao=bonus_sessao)
+                if sinal is not None:
+                    sinal["em_cooldown"] = em_cooldown
+                    try:
+                        sinal["perfis_risco"] = avaliar_perfis_risco(sinal)
+                    except Exception as e:
+                        logger.warning(f"Falha ao avaliar perfis de risco de {ticker_base}: {e}")
+                        sinal["perfis_risco"] = None
+                    sinais_emitidos.append(sinal)
+            return sinais_emitidos
 
     except Exception as e:
         if verbose:
             logger.error(f"✗ Erro {ticker}: {e}")
-        return None
+        return []
+
+
+def analisar_ativo(ticker: str, nome: str, interval: str = "1d", verbose: bool = False, df_provided: pd.DataFrame = None, indicators_calculated: bool = False, incluir_em_cooldown: bool = False, moneyness: str = "OTM") -> dict | None:
+    """
+    Analisa um ativo e retorna sinal de opção se critérios forem atendidos.
+    Pode receber df_provided para testes e backtest, ou baixar direto via yfinance.
+
+    incluir_em_cooldown: quando True (scan manual), um sinal bloqueado apenas
+    pela regra de reentrada ainda é retornado, marcado com em_cooldown=True e
+    SEM re-registrar o cooldown — o chamador decide exibi-lo, mas não deve
+    persistir nem notificar (o dedup continua valendo para esses caminhos).
+    moneyness: 'ITM', 'ATM' ou 'OTM' (padrão). Séries ITM/ATM não registram
+    cooldown para não interferir no fluxo OTM em produção.
+    """
+    res = _analisar_ativo_modos(
+        ticker, nome, (moneyness,),
+        interval=interval, verbose=verbose, df_provided=df_provided,
+        indicators_calculated=indicators_calculated,
+        incluir_em_cooldown=incluir_em_cooldown,
+    )
+    return res[0] if res else None
+
+
+def analisar_ativo_todas_series(
+    ticker: str,
+    nome: str,
+    interval: str = "1d",
+    verbose: bool = False,
+    df_provided: pd.DataFrame = None,
+    indicators_calculated: bool = False,
+    incluir_em_cooldown: bool = False,
+) -> list[dict]:
+    """Analisa o ativo uma única vez e devolve todas as séries elegíveis
+    (OTM, ATM e ITM) para filtragem instantânea no frontend sem re-scan."""
+    return _analisar_ativo_modos(
+        ticker, nome, ("OTM", "ATM", "ITM"),
+        interval=interval, verbose=verbose, df_provided=df_provided,
+        indicators_calculated=indicators_calculated,
+        incluir_em_cooldown=incluir_em_cooldown,
+    )

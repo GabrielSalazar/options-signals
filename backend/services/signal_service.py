@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 
 from backend.core.config import ATIVOS_B3, CONFIG
-from backend.services.core_engine import analisar_ativo
+from backend.services.core_engine import analisar_ativo, analisar_ativo_todas_series
 from backend.services.supabase_client import get_supabase
 from backend.services.telegram_service import enviar_telegram, notificar_lote
 from backend.services.ticker_loader import carregar_tickers_b3, nome_ativo
@@ -262,11 +262,39 @@ def analyse_ticker(ticker: str, nome: str, verbose: bool = False,
         return None
 
 
+def analyse_ticker_all_series(ticker: str, nome: str, verbose: bool = False,
+                              incluir_em_cooldown: bool = False) -> list[dict]:
+    """Analisa um ativo uma única vez e devolve todas as séries (OTM, ATM, ITM)."""
+    try:
+        return analisar_ativo_todas_series(
+            ticker, nome, verbose=verbose, incluir_em_cooldown=incluir_em_cooldown
+        )
+    except Exception as e:
+        logger.warning(f"Erro ao analisar {ticker} (todas séries): {e}")
+        return []
+
+
 def sinais_novos(sinais: list[dict]) -> list[dict]:
     """Filtra sinais em cooldown de reentrada: só os novos podem ser
     persistidos/notificados (o cooldown continua deduplicando esses caminhos;
     a exibição no scan manual mostra todos)."""
     return [s for s in sinais if not s.get("em_cooldown")]
+
+
+def scan_single_all_series(ticker: str) -> list[dict]:
+    """Scan único retornando todas as séries (OTM, ATM, ITM) de uma vez.
+
+    Apenas o sinal OTM novo (fora de cooldown) é persistido/notificado no fluxo
+    oficial, preservando a telemetria e evitando alertas duplicados."""
+    ticker_sa = _normalize_ticker(ticker)
+    nome = nome_ativo(ticker_sa)
+    sinais = analisar_ativo_todas_series(ticker_sa, nome, verbose=True, incluir_em_cooldown=True)
+    for sinal in sinais:
+        if sinal.get("moneyness", "OTM") == "OTM" and not sinal.get("em_cooldown"):
+            persist_signals([sinal])
+            enviar_telegram(sinal)
+            _maybe_broadcast(sinal)
+    return sinais
 
 
 def scan_single(ticker: str, moneyness: str = "OTM") -> dict | None:

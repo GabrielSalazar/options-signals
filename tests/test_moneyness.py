@@ -235,3 +235,62 @@ def test_api_scan_ticker_e_stream_aceitam_moneyness_e_rejeitam_invalido(monkeypa
     assert len(progress) == 1
     assert progress[0]["signal"]["moneyness"] == "ITM"
     assert persisted == []
+
+
+def test_analisar_ativo_todas_series_e_api_moneyness_all(monkeypatch):
+    import json
+
+    from fastapi.testclient import TestClient
+
+    from backend.api.main import app
+    from backend.services import core_engine, signal_service
+    from tests.test_core_engine import _make_df, _relax_and_mock
+
+    _relax_and_mock(monkeypatch)
+    monkeypatch.setattr(core_engine, "estimar_iv_historica", lambda *a, **k: 0.35)
+    df = _make_df(0)
+
+    series = core_engine.analisar_ativo_todas_series(
+        "TESTE3", "Teste SA", df_provided=df, indicators_calculated=True
+    )
+    assert [s["moneyness"] for s in series] == ["OTM", "ATM", "ITM"]
+
+    client = TestClient(app)
+    monkeypatch.setattr(
+        signal_service,
+        "scan_single_all_series",
+        lambda t: [{"ticker": t, "moneyness": m} for m in ("OTM", "ATM", "ITM")],
+    )
+    resp = client.post("/signals/scan/PETR4", params={"moneyness": "ALL"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body["sinais"]) == 3
+    assert body["sinal"]["moneyness"] == "OTM"
+
+    # SSE com moneyness=ALL emite todas as séries em event["signals"] e persiste só OTM
+    persisted = []
+    monkeypatch.setattr(
+        "backend.api.routers.scan.analyse_ticker_all_series",
+        lambda t_sa, nome, incluir_em_cooldown=False: [
+            {"ticker": t_sa, "moneyness": "OTM"},
+            {"ticker": t_sa, "moneyness": "ATM"},
+            {"ticker": t_sa, "moneyness": "ITM"},
+        ],
+    )
+    monkeypatch.setattr("backend.api.routers.scan.persist_signals", lambda s: persisted.append(s))
+    monkeypatch.setattr("backend.api.routers.scan.notificar_lote", lambda s: None)
+    monkeypatch.setattr(signal_service, "update_last_scan", lambda s: None)
+
+    resp_sse = client.get("/signals/scan/stream", params={"tickers": "PETR4", "moneyness": "ALL"})
+    assert resp_sse.status_code == 200
+    eventos = [
+        json.loads(line[len("data: "):])
+        for line in resp_sse.text.splitlines()
+        if line.startswith("data: ")
+    ]
+    progress = [e for e in eventos if e["type"] == "progress"]
+    assert len(progress) == 1
+    assert [s["moneyness"] for s in progress[0]["signals"]] == ["OTM", "ATM", "ITM"]
+    # Apenas o sinal OTM vai para o Supabase/Telegram
+    assert len(persisted) == 1
+    assert [s["moneyness"] for s in persisted[0]] == ["OTM"]

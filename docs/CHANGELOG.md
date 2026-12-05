@@ -30,6 +30,11 @@ All notable changes to this project will be documented in this file.
   `Altíssima` por `iv_rank` com fallback para IV/HV anualizada em [volatility-filter.ts](../src/lib/volatility-filter.ts)),
   selo `Vol: ...` com tooltip detalhado no [SignalCard.tsx](../src/components/SignalCard.tsx) e
   filtro instantâneo [VolatilidadeSelector.tsx](../src/components/VolatilidadeSelector.tsx) em `/scanner`.
+- **Scan único com filtragem instantânea em `/scanner`**: `analisar_ativo_todas_series` e
+  `moneyness=ALL` carregam `OTM`, `ATM` e `ITM` em uma única passada sem custo extra de rede;
+  o frontend guarda todos os sinais brutos em memória e `sessionStorage` para filtrar por
+  série, direção (`CALL`/`PUT`), volatilidade, perfil, ticker e sliders numéricos na hora sem
+  re-escanear.
 
 ### Added (Scanner — Etapa 1: perfis de risco, informativo)
 - **Perfis Conservador/Moderado/Agressivo** ([backend/domain/risk_profiles.py](../backend/domain/risk_profiles.py)):
