@@ -46,8 +46,8 @@ All notable changes to this project will be documented in this file.
   `_proximo_vencimento_b3` prioriza a 3ª sexta mensal com `DTE ≥ 15` (rolando para o mês seguinte
   para evitar o penhasco de Theta); sinais passam a carregar `setup_operacional` (`Reversão de
   Exaustão`, `Momentum / Continuação`, `Explosão Squeeze`), `premio_pct_spot`, `plano_gestao` e
-  `alerta_rolagem`; adicionados presets instantâneos **Rotação ATM/ITM (TAB)** e **Explosão OTM
-  (Sala TP)** em `/scanner` e incluídos `ASAI3`, `VBBR3`, `UGPA3`, `SIMH3`, `BOVA11` e `SMAL11`
+  `alerta_rolagem`; adicionados presets instantâneos **Tendência (ATM/ITM)** e **Explosão
+  (OTM)** em `/scanner` e incluídos `ASAI3`, `VBBR3`, `UGPA3`, `SIMH3`, `BOVA11` e `SMAL11`
   no universo do scanner.
 
 ### Added (Scanner — Etapa 1: perfis de risco, informativo)
