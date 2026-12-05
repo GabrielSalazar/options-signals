@@ -1,6 +1,5 @@
 """Tests for Prometheus metrics."""
-import pytest
-from unittest.mock import patch, MagicMock
+from unittest.mock import MagicMock, patch
 
 from backend.core import metrics
 

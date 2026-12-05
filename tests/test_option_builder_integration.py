@@ -3,7 +3,6 @@
 Testes validam que OptionBuilder integra corretamente precificação genérica.
 Todos os testes usam strikes/ativos arbitrários (não específicos de ticker).
 """
-import pytest
 
 # Importa builder de estruturas de opções integrado com Black-Scholes
 from backend.services.option_builder import OptionBuilder

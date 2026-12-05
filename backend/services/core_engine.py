@@ -17,7 +17,6 @@ from backend.core.config import (
     score_horario,
 )
 from backend.domain.greeks import calculate_greeks, implied_volatility
-from backend.services.risk_free_service import get_selic_anual
 from backend.domain.indicators import (
     calcular_indicadores,
     detectar_canal_linear,
@@ -50,6 +49,7 @@ from backend.services.data_providers import (
 )
 from backend.services.event_service import obter_evento_na_data
 from backend.services.iv_history_service import iv_rank as obter_iv_rank
+from backend.services.risk_free_service import get_selic_anual
 from backend.services.supabase_client import get_supabase
 
 logger = logging.getLogger("b3_scanner")

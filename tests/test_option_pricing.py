@@ -3,12 +3,11 @@
 Tests validate pricing for ANY underlying asset, not specific stocks.
 All tests use standard Black-Scholes assumptions.
 """
-import pytest
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from backend.domain.option_pricing import (
-    OptionPricer,
     OptionInput,
+    OptionPricer,
     OptionType,
 )
 

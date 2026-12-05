@@ -236,7 +236,6 @@ class VolatilitySurface:
 
         # Ordena por moneyness
         sorted_idx = np.argsort(moneyness_vals)
-        moneyness_sorted = moneyness_vals[sorted_idx]
         iv_sorted = iv_vals[sorted_idx]
 
         # Calcula segunda derivada (convexidade)

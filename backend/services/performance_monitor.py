@@ -1,7 +1,6 @@
 """Monitor de performance em tempo real — P&L, attribution, slippage."""
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Optional
 
 import numpy as np
 

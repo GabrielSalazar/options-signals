@@ -1,6 +1,6 @@
 """Base classes para agentes do pipeline MCP."""
 from abc import ABC, abstractmethod
-from typing import Dict, Any
+from typing import Any, Dict
 
 
 class MCPAgent(ABC):

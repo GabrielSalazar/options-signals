@@ -2,7 +2,6 @@
 
 Testa Data Collector (Agent 1) com dados reais de B3.
 """
-import asyncio
 import pytest
 
 from backend.agents.mcp_agents.data_collector import DataCollectorAgent
@@ -22,8 +21,6 @@ class TestDataCollectorAgent:
     @pytest.mark.asyncio
     async def test_data_collector_input_validation(self):
         """Deve validar entrada corretamente."""
-        agent = DataCollectorAgent()
-
         # Entrada válida
         valid_input = {
             "strategy": "iron_condor_v2",

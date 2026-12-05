@@ -2,14 +2,8 @@
 
 Testa agentes individuais, lógica de consenso, e integração end-to-end.
 """
-import pytest
 
-from backend.agents.agents import (
-    TechnicalAnalyst,
-    RiskManager,
-    StrategySelector,
-    Executor
-)
+from backend.agents.agents import Executor, RiskManager, StrategySelector, TechnicalAnalyst
 from backend.agents.base import AgentDecision, AgentType
 from backend.agents.orchestrator import AgentOrchestrator
 

@@ -2,7 +2,6 @@
 import logging
 from abc import ABC, abstractmethod
 from datetime import datetime, timedelta
-from typing import Optional
 
 logger = logging.getLogger("cooldown_repository")
 

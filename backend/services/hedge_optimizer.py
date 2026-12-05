@@ -1,6 +1,5 @@
 """Otimizador de hedge — rebalanceamento delta-neutro automático."""
 from dataclasses import dataclass
-from typing import Optional
 
 
 @dataclass

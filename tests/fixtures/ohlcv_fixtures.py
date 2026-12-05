@@ -5,10 +5,12 @@ Estes dados são congelados e utilizados pelo golden master.
 Qualquer mudança no motor de sinais deve passar pelo golden master
 com exatamente os mesmos dados de entrada.
 """
-import pandas as pd
-import numpy as np
 from datetime import datetime, timedelta
-from typing import Dict, Any
+from typing import Dict
+
+import numpy as np
+import pandas as pd
+
 
 def create_ohlcv_fixture(
     name: str,

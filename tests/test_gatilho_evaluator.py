@@ -1,6 +1,5 @@
 """Tests for GatilhoEvaluator service."""
 import pandas as pd
-import pytest
 
 from backend.services.gatilho_evaluator import GatilhoEvaluator
 

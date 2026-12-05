@@ -6,14 +6,14 @@ validação de qualidade, e formatação de saída.
 import asyncio
 import logging
 from datetime import datetime
-from typing import Optional, Dict, List, Any
+from typing import Any, Dict, List, Optional
 
 import pandas as pd
-import pandas_ta
+import pandas_ta  # noqa: F401  (registra o accessor df.ta usado em _calculate_indicators_sync)
 import yfinance as yf
 
-from backend.core.cache import cache_get, cache_set
 from backend.agents.mcp_agents.base import MCPAgent
+from backend.core.cache import cache_get, cache_set
 from backend.domain.mcp_models import DataCollectorInput
 
 logger = logging.getLogger("data_collector")

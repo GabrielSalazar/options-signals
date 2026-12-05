@@ -6,11 +6,10 @@ Funciona com qualquer ativo subjacente (ticket-agnóstico).
 """
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional
 
 import numpy as np
 
-from backend.domain.option_pricing import OptionPricer, OptionInput, OptionType
+from backend.domain.option_pricing import OptionInput, OptionPricer, OptionType
 
 
 class StrategyType(Enum):

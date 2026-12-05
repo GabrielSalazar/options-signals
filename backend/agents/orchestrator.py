@@ -3,16 +3,10 @@
 Coordena opiniões de 4 agentes especializados e implementa lógica de consenso.
 """
 from dataclasses import dataclass
-from typing import Optional
 
 import numpy as np
 
-from backend.agents.agents import (
-    TechnicalAnalyst,
-    RiskManager,
-    StrategySelector,
-    Executor
-)
+from backend.agents.agents import Executor, RiskManager, StrategySelector, TechnicalAnalyst
 from backend.agents.base import AgentDecision, AgentOpinion
 
 

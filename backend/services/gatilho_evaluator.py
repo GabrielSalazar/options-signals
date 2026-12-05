@@ -1,6 +1,5 @@
 """Gatilho (trigger) evaluation service."""
 import logging
-from typing import Optional
 
 import pandas as pd
 
@@ -49,7 +48,6 @@ class GatilhoEvaluator:
         ema21_prev = float(penult.get("ema21", ema21))
         macd_d = float(ultimo.get("macd_diff", 0))
         macd_d_prev = float(penult.get("macd_diff", 0))
-        atr = float(ultimo.get("atr", preco * 0.02))
         sup20 = float(penult.get("suporte_20", preco))
         res20 = float(penult.get("resistencia_20", preco))
         vol_ratio = volume / vol_med if vol_med > 0 else 1.0

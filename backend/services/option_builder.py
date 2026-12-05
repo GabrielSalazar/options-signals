@@ -2,7 +2,7 @@
 import logging
 
 # Importa componentes de precificação de opções baseado em Black-Scholes
-from backend.domain.option_pricing import OptionPricer, OptionInput, OptionType
+from backend.domain.option_pricing import OptionInput, OptionPricer, OptionType
 
 logger = logging.getLogger("option_builder")
 

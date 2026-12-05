@@ -4,16 +4,12 @@ Testa análise de spreads, straddles, butterflies, iron condors.
 Todos os testes usam ativos arbitrários (não específicos de ticker).
 """
 import pytest
-import numpy as np
 
+from backend.domain.option_pricing import OptionType
 from backend.services.strategy_analyzer import (
     StrategyAnalyzer,
-    StrategyType,
-    StrategyPayoff,
     StrategyMetrics,
-    Leg
 )
-from backend.domain.option_pricing import OptionType
 
 
 class TestStrategyAnalyzerBasic:

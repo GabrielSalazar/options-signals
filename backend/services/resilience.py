@@ -2,8 +2,8 @@
 import logging
 import time
 from enum import Enum
-from typing import Callable, TypeVar, Optional
 from functools import wraps
+from typing import Callable, Optional, TypeVar
 
 logger = logging.getLogger("resilience")
 

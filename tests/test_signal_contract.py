@@ -1,8 +1,9 @@
 ﻿import json
 from datetime import datetime
-import pytest
+
 from backend.core.models.signal import Signal, SignalType
 from backend.services.signal_motor_adapter import SignalMotorAdapter
+
 
 class TestSignalContract:
     """Test Signal contract between backend and frontend."""

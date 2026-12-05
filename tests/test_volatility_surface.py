@@ -3,15 +3,8 @@
 Testa construção de superfície de IV, detecção de skew/smile, interpolação.
 Todos os testes usam ativos arbitrários (não específicos de ticker).
 """
-import pytest
-import numpy as np
 
-from backend.domain.volatility_surface import (
-    VolatilitySurface,
-    IVPoint,
-    SkewType,
-    SurfaceMetrics
-)
+from backend.domain.volatility_surface import SkewType, SurfaceMetrics, VolatilitySurface
 
 
 class TestVolatilitySurfaceBasic:
@@ -112,7 +105,7 @@ class TestVolatilitySurfaceInterpolation:
         surface.add_point(strike=100.0, dte=9, iv=0.25, option_type="CALL")
         surface.add_point(strike=105.0, dte=9, iv=0.22, option_type="CALL")
 
-        iv_interp = surface.interpolate_iv(strike=102.5, dte=9)
+        surface.interpolate_iv(strike=102.5, dte=9)  # não deve levantar exceção
         # Pode ser None ou valor válido (< 3 points é borderline)
 
     def test_interpolation_multiple_dte(self):

@@ -17,7 +17,7 @@ class SignalComposer:
         structure: dict,
         gatilhos: dict,
         score: int,
-        score_ponderado: Optional[int] = None,
+        score_ponderado: int | None = None,
     ) -> dict:
         """Compose final signal dict.
 

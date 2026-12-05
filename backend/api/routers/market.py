@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 from fastapi import APIRouter, HTTPException
 
-from backend.core.constants import RSI_NEUTRAL_DEFAULT, STOCH_NEUTRAL_DEFAULT, EMA_SLOW_PERIOD
+from backend.core.constants import EMA_SLOW_PERIOD, RSI_NEUTRAL_DEFAULT, STOCH_NEUTRAL_DEFAULT
 from backend.domain.analytics import compute_statistical_indicators
 from backend.domain.greeks import implied_volatility
 from backend.domain.indicators import (  # noqa: F401

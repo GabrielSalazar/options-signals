@@ -10,9 +10,9 @@ from datetime import datetime
 from enum import Enum
 from typing import Optional
 
+import numpy as np
 from scipy.optimize import brentq
 from scipy.stats import norm
-import numpy as np
 
 logger = logging.getLogger("option_pricing")
 

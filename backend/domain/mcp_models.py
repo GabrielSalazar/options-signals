@@ -4,9 +4,9 @@ Define modelos de entrada/saída para agentes especializados em backtesting
 e geração de sinais via pipeline multi-agente.
 """
 from dataclasses import dataclass
-from typing import Optional, Dict, List, Any
-from pydantic import BaseModel, Field, field_validator
+from typing import Any, Dict, List, Optional
 
+from pydantic import BaseModel, Field, field_validator
 
 # ─────────────────────────────────────────────────────────────────────────────
 # AGENT 1: DATA COLLECTOR

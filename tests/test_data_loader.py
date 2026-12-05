@@ -1,9 +1,7 @@
 """Tests for DataLoader service."""
-from datetime import datetime
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pandas as pd
-import pytest
 
 from backend.services.data_loader import DataLoader
 

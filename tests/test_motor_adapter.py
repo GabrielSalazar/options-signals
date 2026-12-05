@@ -1,9 +1,7 @@
 """Tests for signal motor adapter."""
 from datetime import datetime
 
-import pytest
-
-from backend.core.models.signal import Signal, SignalType
+from backend.core.models.signal import SignalType
 from backend.services.signal_motor_adapter import SignalMotorAdapter
 
 

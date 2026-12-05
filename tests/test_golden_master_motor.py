@@ -7,9 +7,10 @@ Qualquer mudança no motor que altere a emissão de sinais fará este teste falh
 É a rede de proteção que valida que nenhuma refatoração introduz regressão.
 """
 import json
-import pytest
 from pathlib import Path
 from typing import Any, Dict
+
+import pytest
 
 from backend.services.core_engine import analisar_ativo
 from tests.fixtures.ohlcv_fixtures import get_fixture, list_fixtures
@@ -164,7 +165,7 @@ class TestGoldenMasterMotor:
         if signal is None:
             # Nenhum sinal emitido — compare com golden
             expected = GoldenMasterMotor.load_golden(fixture_name)
-            assert expected is None, f"Golden esperava nenhum sinal, mas motor emitiu algo"
+            assert expected is None, "Golden esperava nenhum sinal, mas motor emitiu algo"
         else:
             # Sinal emitido — compare campo a campo
             expected = GoldenMasterMotor.load_golden(fixture_name)

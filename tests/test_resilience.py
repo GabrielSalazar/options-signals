@@ -1,12 +1,13 @@
 """Tests for resilience (circuit breaker + retry)."""
 import time
+
 import pytest
 
 from backend.services.resilience import (
     CircuitBreaker,
     CircuitState,
-    retry,
     get_circuit_breaker,
+    retry,
 )
 
 

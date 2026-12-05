@@ -7,12 +7,7 @@ Executor: validação final e sinais de execução
 """
 import numpy as np
 
-from backend.agents.base import (
-    Agent,
-    AgentType,
-    AgentDecision,
-    AgentOpinion
-)
+from backend.agents.base import Agent, AgentDecision, AgentOpinion, AgentType
 
 
 class TechnicalAnalyst(Agent):

@@ -1,6 +1,5 @@
 """Migration 014: Add performance indices for hot queries."""
 from alembic import op
-import sqlalchemy as sa
 
 revision = "014"
 down_revision = "013"
