@@ -123,11 +123,15 @@ describe('SignalCard — Matriz v2 (executabilidade, classe, evento)', () => {
     expect(screen.getByText(/Divergência de prêmio/)).not.toHaveClass('font-semibold');
   });
 
-  it('exibe níveis no ativo quando presentes', () => {
-    render(<SignalCard signal={{ ...baseSignal, ativo_entrada: 36.42, ativo_stop: 35.1, ativo_tp1: 37.74, ativo_tp2: 39.06 }} />)
-    expect(screen.getByText(/Níveis no ativo/i)).toBeInTheDocument()
-    expect(screen.getByText(/35\.10/)).toBeInTheDocument()
-    expect(screen.getByText(/39\.06/)).toBeInTheDocument()
+  it('exibe níveis no ativo quando presentes na mesma ordem Alvo 1 · Alvo 2 · Stop', () => {
+    const { container } = render(
+      <SignalCard signal={{ ...baseSignal, ativo_entrada: 36.42, ativo_stop: 35.1, ativo_tp1: 37.74, ativo_tp2: 39.06 }} />
+    )
+    expect(screen.getByText(/Zona de Entrada \(Opção\)/i)).toBeInTheDocument()
+    expect(screen.getByText(/Níveis no Ativo/i)).toBeInTheDocument()
+    const html = container.innerHTML
+    expect(html.indexOf('37.74')).toBeLessThan(html.indexOf('39.06'))
+    expect(html.indexOf('39.06')).toBeLessThan(html.indexOf('35.10'))
   })
 
   it('omite níveis no ativo quando null', () => {

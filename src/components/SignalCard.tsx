@@ -377,10 +377,10 @@ export default function SignalCard({ signal }: { signal: Signal }) {
                         )}
                     </div>
 
-                    {/* Linha 2: Zona de Entrada em destaque */}
+                    {/* Linha 2: Zona de Entrada (Opção) em destaque */}
                     <div className="flex items-baseline justify-between gap-2">
                         <span className="text-[10px] font-semibold uppercase tracking-wider text-dw-ink-muted">
-                            Zona de Entrada
+                            Zona de Entrada (Opção)
                         </span>
                         <span className="font-mono text-base font-bold text-dw-ink">
                             R$ {signal.entrada_min?.toFixed(2)} – {signal.entrada_max?.toFixed(2)}
@@ -443,30 +443,33 @@ export default function SignalCard({ signal }: { signal: Signal }) {
                     )}
                 </div>
 
-                {/* ── 5. NÍVEIS NO ATIVO SUBJACENTE (ATR) — compacto em linha única ── */}
+                {/* ── 5. NÍVEIS NO ATIVO SUBJACENTE (ATR) — mesma ordem e linguagem visual: Alvo 1 · Alvo 2 · Stop ── */}
                 {signal.ativo_stop != null && (
                     <div
-                        className="rounded-lg border border-dw-rule-soft px-3 py-2 space-y-1.5"
+                        className="rounded-lg border border-dw-rule-soft bg-[#F8FAFC] p-3 space-y-2"
                         title={`Gestão pelo ativo: no TP1 realizar 50% e mover o stop para a entrada (R$ ${fmtNum(signal.ativo_entrada)}); zerar se o ativo fechar além do stop.`}
                     >
                         <div className="flex items-center justify-between">
                             <span className="text-[10px] font-semibold uppercase tracking-wider text-dw-ink-muted">
-                                Níveis no ativo (ATR)
+                                Níveis no Ativo (ATR)
                             </span>
                             <span className="text-[10px] text-dw-ink-muted">gestão pela tese</span>
                         </div>
-                        <div className="grid grid-cols-3 divide-x divide-dw-rule-soft text-xs font-mono">
-                            <div className="pr-2">
-                                <span className="text-[10px] font-sans text-dw-ink-muted block">Stop</span>
-                                <span className="font-bold text-rose-600">R$ {fmtNum(signal.ativo_stop)}</span>
+                        <div className="grid grid-cols-3 gap-2">
+                            <div className="rounded-md bg-white border border-dw-rule-soft border-t-2 border-t-emerald-500 px-2 py-1.5">
+                                <p className="text-[9px] font-semibold uppercase tracking-wider text-dw-ink-muted">Alvo 1 (TP1)</p>
+                                <p className="font-mono text-xs font-bold text-emerald-700 mt-0.5">R$ {fmtNum(signal.ativo_tp1)}</p>
+                                <p className="text-[10px] text-dw-ink-muted">realizar 50%</p>
                             </div>
-                            <div className="px-2 text-center">
-                                <span className="text-[10px] font-sans text-dw-ink-muted block">TP1 (50%)</span>
-                                <span className="font-bold text-dw-ink">R$ {fmtNum(signal.ativo_tp1)}</span>
+                            <div className="rounded-md bg-white border border-dw-rule-soft border-t-2 border-t-emerald-600 px-2 py-1.5">
+                                <p className="text-[9px] font-semibold uppercase tracking-wider text-dw-ink-muted">Alvo 2 (TP2)</p>
+                                <p className="font-mono text-xs font-bold text-emerald-700 mt-0.5">R$ {fmtNum(signal.ativo_tp2)}</p>
+                                <p className="text-[10px] text-dw-ink-muted">realizar 100%</p>
                             </div>
-                            <div className="pl-2 text-right">
-                                <span className="text-[10px] font-sans text-dw-ink-muted block">TP2 (100%)</span>
-                                <span className="font-bold text-dw-ink">R$ {fmtNum(signal.ativo_tp2)}</span>
+                            <div className="rounded-md bg-white border border-dw-rule-soft border-t-2 border-t-rose-500 px-2 py-1.5">
+                                <p className="text-[9px] font-semibold uppercase tracking-wider text-dw-ink-muted">Stop</p>
+                                <p className="font-mono text-xs font-bold text-rose-600 mt-0.5">R$ {fmtNum(signal.ativo_stop)}</p>
+                                <p className="text-[10px] text-dw-ink-muted">invalidação</p>
                             </div>
                         </div>
                     </div>
