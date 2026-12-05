@@ -15,6 +15,12 @@ from dataclasses import dataclass
 VXBR_ELEVADO = 30.0
 
 
+def _num(valor: float) -> str:
+    """Número sem zeros supérfluos (8.0 → "8", 5.04 → "5.04") e sem arredondar a ponto de
+    o valor observado parecer igual ao limite que ele violou."""
+    return f"{valor:g}"
+
+
 @dataclass(frozen=True)
 class RegrasPerfil:
     spread_max: float
@@ -60,13 +66,45 @@ def _checar_liquidez(sinal: dict, regras: RegrasPerfil) -> tuple[list[str], list
         texto = f"liquidez desconhecida (sem {' e '.join(faltando)})"
         (motivos if regras.exige_dados_liquidez else ressalvas).append(texto)
     if spread is not None and spread > regras.spread_max:
-        motivos.append(f"spread {spread:.1f}% acima de {regras.spread_max:.1f}%")
+        motivos.append(f"spread {_num(spread)}% acima de {_num(regras.spread_max)}%")
     if oi is not None and oi < regras.oi_min:
         motivos.append(f"OI {oi} abaixo de {regras.oi_min}")
     return motivos, ressalvas
 
 
-_CHECAGENS: tuple[Checagem, ...] = (_checar_liquidez,)
+def _checar_estrutura(sinal: dict, regras: RegrasPerfil) -> tuple[list[str], list[str]]:
+    motivos: list[str] = []
+    ressalvas: list[str] = []
+    dte = sinal.get("dte")
+    if dte is not None and not regras.dte_min <= dte <= regras.dte_max:
+        motivos.append(f"DTE {dte} fora de {regras.dte_min} a {regras.dte_max}")
+    delta = (sinal.get("greeks") or {}).get("delta")
+    if delta is None:
+        ressalvas.append("delta ausente")
+    elif not regras.delta_min <= abs(delta) <= regras.delta_max:
+        motivos.append(
+            f"|delta| {_num(abs(delta))} fora de {_num(regras.delta_min)} a {_num(regras.delta_max)}"
+        )
+    if sinal.get("preco_tela") is None:
+        texto = "sem cotação real da opção (prêmio estimado)"
+        (motivos if regras.exige_cotacao_real else ressalvas).append(texto)
+    return motivos, ressalvas
+
+
+def _checar_contexto(sinal: dict, regras: RegrasPerfil) -> tuple[list[str], list[str]]:
+    motivos: list[str] = []
+    ressalvas: list[str] = []
+    evento = sinal.get("evento_label")
+    if evento:
+        (motivos if regras.evento_bloqueia else ressalvas).append(f"evento {evento}")
+    vxbr = sinal.get("vxbr")
+    if vxbr is not None and vxbr > VXBR_ELEVADO:
+        texto = f"VXBR {_num(vxbr)} acima de {_num(VXBR_ELEVADO)}"
+        (motivos if regras.vxbr_bloqueia else ressalvas).append(texto)
+    return motivos, ressalvas
+
+
+_CHECAGENS: tuple[Checagem, ...] = (_checar_liquidez, _checar_estrutura, _checar_contexto)
 
 
 def avaliar_perfil(sinal: dict, perfil: str) -> dict:
