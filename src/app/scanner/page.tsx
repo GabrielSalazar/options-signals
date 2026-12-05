@@ -6,6 +6,8 @@ import { BACKEND_URL } from '@/lib/config';
 import { ALL_B3_TICKERS } from '@/lib/tickers';
 import { Signal } from '@/types/signals';
 import SignalCard from '@/components/SignalCard';
+import PerfilSelector from '@/components/PerfilSelector';
+import { FILTRO_LABEL, passaNoPerfil, type FiltroPerfil } from '@/lib/risk-profile';
 import { AlertCircle, Search, Activity, ArrowRight, ChevronDown, ChevronUp, SlidersHorizontal, Wifi, WifiOff, Zap } from 'lucide-react';
 import { Slider } from '@/components/ui/slider';
 
@@ -57,6 +59,7 @@ export default function ScannerPage() {
     const [minConfidence, setMinConfidence] = useState(50);
     const [minDelta, setMinDelta] = useState(0.05);
     const [maxDelta, setMaxDelta] = useState(0.90);
+    const [perfil, setPerfil] = useState<FiltroPerfil>('TODOS');
 
     const [backendStatus, setBackendStatus] = useState<BackendStatus>('checking');
     const [wakeElapsed, setWakeElapsed] = useState(0);
@@ -245,6 +248,8 @@ export default function ScannerPage() {
 
     const progressPct = Math.min((wakeElapsed / WAKE_TIMEOUT_S) * 100, 100);
     const ssePct = sseProgress.total > 0 ? Math.round((sseProgress.completed / sseProgress.total) * 100) : 0;
+    const visiveis = results.filter((s) => passaNoPerfil(s, perfil));
+    const ocultosPerfil = results.length - visiveis.length;
     const isDisabled = loading || backendStatus === 'checking' || backendStatus === 'waking' || backendStatus === 'offline';
 
     return (
@@ -495,14 +500,23 @@ export default function ScannerPage() {
 
             {results.length > 0 && (
                 <div className="space-y-6">
-                    <div className="flex items-center gap-2 text-dw-green bg-emerald-50 w-fit px-4 py-1.5 rounded-full border border-emerald-100 text-sm font-semibold">
-                        <Activity className="w-4 h-4" />
-                        {results.length} {results.length === 1 ? 'oportunidade' : 'oportunidades'}
-                        {searchedTicker ? ` em ${searchedTicker}` : ''}
-                        {loading && isBatchScan && ' · scan em andamento...'}
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2 text-dw-green bg-emerald-50 w-fit px-4 py-1.5 rounded-full border border-emerald-100 text-sm font-semibold">
+                            <Activity className="w-4 h-4" />
+                            {visiveis.length} {visiveis.length === 1 ? 'oportunidade' : 'oportunidades'}
+                            {searchedTicker ? ` em ${searchedTicker}` : ''}
+                            {loading && isBatchScan && ' · scan em andamento...'}
+                        </div>
+                        <PerfilSelector valor={perfil} onChange={setPerfil} />
                     </div>
+                    {ocultosPerfil > 0 && (
+                        <p className="text-xs text-dw-ink-muted">
+                            {ocultosPerfil} {ocultosPerfil === 1 ? 'sinal fora' : 'sinais fora'} do perfil {FILTRO_LABEL[perfil]}.
+                            Escolha &quot;Todos&quot; para vê-los com os motivos.
+                        </p>
+                    )}
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                        {results.map((signal, idx) => (
+                        {visiveis.map((signal, idx) => (
                             <SignalCard key={`${signal.ticker}-${idx}`} signal={signal} />
                         ))}
                     </div>
