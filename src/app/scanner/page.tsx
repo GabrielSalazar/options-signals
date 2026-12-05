@@ -4,9 +4,10 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { fetchScan, getBackendUrl } from '@/lib/api';
 import { BACKEND_URL } from '@/lib/config';
 import { ALL_B3_TICKERS } from '@/lib/tickers';
-import { Signal } from '@/types/signals';
+import { Moneyness, Signal } from '@/types/signals';
 import SignalCard from '@/components/SignalCard';
 import PerfilSelector from '@/components/PerfilSelector';
+import MoneynessSelector from '@/components/MoneynessSelector';
 import { FILTRO_LABEL, passaNoPerfil, type FiltroPerfil } from '@/lib/risk-profile';
 import { AlertCircle, Search, Activity, ArrowRight, ChevronDown, ChevronUp, SlidersHorizontal, Wifi, WifiOff, Zap } from 'lucide-react';
 import { Slider } from '@/components/ui/slider';
@@ -58,7 +59,9 @@ export default function ScannerPage() {
     const [maxDTE, setMaxDTE] = useState(60);
     const [minConfidence, setMinConfidence] = useState(50);
     const [minDelta, setMinDelta] = useState(0.05);
-    const [maxDelta, setMaxDelta] = useState(0.90);
+    const [maxDelta, setMaxDelta] = useState(0.95);
+    const [moneyness, setMoneyness] = useState<Moneyness>('OTM');
+    const [scannedMoneyness, setScannedMoneyness] = useState<Moneyness>('OTM');
     const [perfil, setPerfil] = useState<FiltroPerfil>('TODOS');
 
     const [backendStatus, setBackendStatus] = useState<BackendStatus>('checking');
@@ -175,6 +178,7 @@ export default function ScannerPage() {
         setError('');
         setResults([]);
         setSearchedTicker('');
+        setScannedMoneyness(moneyness);
         const isBatch = !ticker.trim();
         setIsBatchScan(isBatch);
 
@@ -183,7 +187,7 @@ export default function ScannerPage() {
             setSseProgress({ completed: 0, total: ALL_B3_TICKERS.length, lastTicker: '' });
             const backendUrl = getBackendUrl();
             const tickersParam = ALL_B3_TICKERS.join(',');
-            const es = new EventSource(`${backendUrl}/signals/scan/stream?tickers=${tickersParam}`);
+            const es = new EventSource(`${backendUrl}/signals/scan/stream?tickers=${tickersParam}&moneyness=${moneyness}`);
             esRef.current = es;
             const accumulated: Signal[] = [];
 
@@ -222,7 +226,7 @@ export default function ScannerPage() {
             // ── Single ticker scan ────────────────────────────────────────
             try {
                 const data = await fetchScan(ticker.trim(), {
-                    min_dte: minDTE, max_dte: maxDTE, min_delta: minDelta, max_delta: maxDelta,
+                    min_dte: minDTE, max_dte: maxDTE, min_delta: minDelta, max_delta: maxDelta, moneyness,
                 });
                 const signal = data.sinal;
                 if (signal && isMatchesFilters(signal)) {
@@ -389,6 +393,12 @@ export default function ScannerPage() {
                                 </p>
                             )}
                         </div>
+                        <div className="flex flex-col">
+                            <label className="block text-sm font-semibold text-dw-ink-mid mb-1">
+                                Série da opção
+                            </label>
+                            <MoneynessSelector valor={moneyness} onChange={setMoneyness} disabled={loading} />
+                        </div>
                         <button type="button" onClick={() => setShowFilters(!showFilters)} className="btn-secondary flex items-center gap-2">
                             <SlidersHorizontal className="w-4 h-4" />
                             Filtros {showFilters ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
@@ -503,7 +513,7 @@ export default function ScannerPage() {
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex items-center gap-2 text-dw-green bg-emerald-50 w-fit px-4 py-1.5 rounded-full border border-emerald-100 text-sm font-semibold">
                             <Activity className="w-4 h-4" />
-                            {visiveis.length} {visiveis.length === 1 ? 'oportunidade' : 'oportunidades'}
+                            {visiveis.length} {visiveis.length === 1 ? 'oportunidade' : 'oportunidades'} · {scannedMoneyness}
                             {searchedTicker ? ` em ${searchedTicker}` : ''}
                             {loading && isBatchScan && ' · scan em andamento...'}
                         </div>

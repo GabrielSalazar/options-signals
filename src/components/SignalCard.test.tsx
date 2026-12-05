@@ -218,4 +218,24 @@ describe('SignalCard — perfis de risco e liquidez sem dados', () => {
     );
     expect(screen.getByText('Liquidez normal')).toBeInTheDocument();
   });
+
+  it('exibe selo ITM/ATM, rótulo de strike e stop calibrado por moneyness', () => {
+    const { rerender } = render(
+      <SignalCard
+        signal={{ ...baseSignal, moneyness: 'ITM', dist_otm_pct: -4, stop_pct: -20 }}
+      />
+    );
+    expect(screen.getByText('ITM')).toBeInTheDocument();
+    expect(screen.getByText('Strike (4% ITM)')).toBeInTheDocument();
+    expect(screen.getByText('-20%')).toBeInTheDocument();
+
+    rerender(
+      <SignalCard
+        signal={{ ...baseSignal, moneyness: 'ATM', dist_otm_pct: 0, stop_pct: -30 }}
+      />
+    );
+    expect(screen.getByText('ATM')).toBeInTheDocument();
+    expect(screen.getByText('Strike (ATM)')).toBeInTheDocument();
+    expect(screen.getByText('-30%')).toBeInTheDocument();
+  });
 });

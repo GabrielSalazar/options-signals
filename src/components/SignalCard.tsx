@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Signal } from '@/types/signals'
+import { Moneyness, Signal } from '@/types/signals'
 import { FILTRO_LABEL, PERFIS, descreverAvaliacao } from '@/lib/risk-profile'
 
 const fmtNum = (v: number | null | undefined, digits = 2): string =>
@@ -22,6 +22,23 @@ const CLASSE_BADGE: Record<'A' | 'B' | 'C', { bg: string; color: string }> = {
 const PERFIL_CHIP = {
     dentro: { background: 'var(--dw-green-soft)', color: 'var(--dw-green)' },
     fora: { background: 'var(--dw-bg-soft)', color: 'var(--dw-ink-muted)' },
+}
+
+const MONEYNESS_BADGE: Record<Moneyness, { bg: string; color: string; title: string }> = {
+    ITM: { bg: 'var(--dw-blue-soft)', color: 'var(--dw-blue)', title: 'Série dentro do dinheiro (ITM)' },
+    ATM: { bg: '#FFFBEB', color: '#92400E', title: 'Série no dinheiro (ATM)' },
+    OTM: { bg: 'var(--dw-bg-soft)', color: 'var(--dw-ink-muted)', title: 'Série fora do dinheiro (OTM)' },
+}
+
+function formatStrikeLabel(signal: Signal): string {
+    const dist = signal.dist_otm_pct
+    if (signal.moneyness === 'ATM' || (dist != null && Math.abs(dist) < 0.5)) {
+        return 'Strike (ATM)'
+    }
+    if (signal.moneyness === 'ITM' || (dist != null && dist < 0)) {
+        return `Strike (${Math.abs(dist ?? 0).toFixed(0)}% ITM)`
+    }
+    return `Strike (${dist?.toFixed(0)}% OTM)`
 }
 
 function PerfilChips({ signal }: { signal: Signal }) {
@@ -85,6 +102,18 @@ export default function SignalCard({ signal }: { signal: Signal }) {
                         >
                             {signal.tipo_sinal}
                         </span>
+                        {signal.moneyness && MONEYNESS_BADGE[signal.moneyness] && (
+                            <span
+                                className="text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider"
+                                style={{
+                                    background: MONEYNESS_BADGE[signal.moneyness].bg,
+                                    color: MONEYNESS_BADGE[signal.moneyness].color,
+                                }}
+                                title={MONEYNESS_BADGE[signal.moneyness].title}
+                            >
+                                {signal.moneyness}
+                            </span>
+                        )}
                     </div>
                     <p className="text-xs text-dw-ink-muted">{signal.nome}</p>
                 </div>
@@ -146,7 +175,7 @@ export default function SignalCard({ signal }: { signal: Signal }) {
                     <p className="font-mono font-bold text-dw-ink-mid">R$ {signal.preco_acao?.toFixed(2)}</p>
                 </div>
                 <div>
-                    <p className="label">Strike ({signal.dist_otm_pct?.toFixed(0)}% OTM)</p>
+                    <p className="label">{formatStrikeLabel(signal)}</p>
                     <p className="font-mono font-bold text-dw-ink-mid">R$ {signal.strike_ref?.toFixed(2)}</p>
                 </div>
             </div>
@@ -173,7 +202,9 @@ export default function SignalCard({ signal }: { signal: Signal }) {
                     <div>
                         <p className="label">Stop</p>
                         <p className="font-mono font-bold text-dw-red">R$ {signal.stop?.toFixed(2)}</p>
-                        <p className="text-dw-ink-muted mt-0.5">-43%</p>
+                        <p className="text-dw-ink-muted mt-0.5">
+                            {signal.stop_pct != null ? `${signal.stop_pct.toFixed(0)}%` : '-43%'}
+                        </p>
                     </div>
                 </div>
             </div>

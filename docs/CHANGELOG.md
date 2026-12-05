@@ -14,6 +14,19 @@ All notable changes to this project will be documented in this file.
   `frontend/types/signal.ts` / `scripts/generate_ts_types.py` e excluído `tests/e2e` do
   `tsconfig.json`.
 
+### Added (Scanner — Séries ITM / ATM / OTM)
+- **Seleção híbrida por moneyness** ([backend/domain/moneyness.py](../backend/domain/moneyness.py)):
+  suporte a séries `ITM` (Δ ~0,72, alvos +15%/+35%/+70%, stop -20%), `ATM` (Δ ~0,50, alvos
+  +20%/+60%/+120%, stop -30%) e `OTM` (parâmetros atuais intactos). Prioriza `|delta|` na
+  grade real do vencimento ([data_providers.py](../backend/services/data_providers.py)) com
+  fallback determinístico por distância % do spot.
+- **Perfis de risco calibrados por moneyness** ([risk_profiles.py](../backend/domain/risk_profiles.py)):
+  faixas de `|delta|` ajustadas para `ATM` e `ITM` mantendo `OTM` inalterado.
+- **API e isolamento da telemetria OTM**: `moneyness=ITM|ATM|OTM` nos endpoints de scan
+  (único, batch e SSE); scans manuais `ITM`/`ATM` não poluem o cooldown nem a telemetria OTM.
+- **Frontend**: seletor prévio `ITM · ATM · OTM` em `/scanner` ([MoneynessSelector.tsx](../src/components/MoneynessSelector.tsx))
+  e badge/rótulo de strike e stop calibrado no [SignalCard.tsx](../src/components/SignalCard.tsx).
+
 ### Added (Scanner — Etapa 1: perfis de risco, informativo)
 - **Perfis Conservador/Moderado/Agressivo** ([backend/domain/risk_profiles.py](../backend/domain/risk_profiles.py)):
   avaliação por spread, OI, DTE, |delta|, cotação real, evento e VXBR, com motivo de cada
