@@ -433,6 +433,39 @@ def test_analisar_ativo_persiste_campos_shadow_da_camada_2(monkeypatch):
     assert (s["alvo1"], s["alvo2"], s["alvo_final"], s["stop"]) == (0.01, 0.04, 0.08, 0.01)
 
 
+def test_analisar_ativo_anexa_perfis_de_risco(monkeypatch):
+    _relax_and_mock(monkeypatch)
+    df = _make_df(0)
+
+    s = core_engine.analisar_ativo("TESTE3", "Teste SA", df_provided=df, indicators_calculated=True)
+
+    assert s is not None
+    assert set(s["perfis_risco"]) == {"CONSERVADOR", "MODERADO", "AGRESSIVO"}
+    # Backtest (df_provided) não consulta liquidez e o mock não traz cotação real:
+    # o conservador reprova por dado ausente; os demais só registram ressalva.
+    conservador = s["perfis_risco"]["CONSERVADOR"]
+    assert conservador["elegivel"] is False
+    assert "liquidez desconhecida (sem spread e OI)" in conservador["motivos"]
+    assert "sem cotação real da opção (prêmio estimado)" in conservador["motivos"]
+    assert "liquidez desconhecida (sem spread e OI)" in s["perfis_risco"]["MODERADO"]["ressalvas"]
+
+
+def test_analisar_ativo_preserva_sinal_se_perfis_risco_falhar(monkeypatch):
+    """Fail-safe: erro inesperado ao avaliar perfis informativos não pode derrubar o sinal."""
+    _relax_and_mock(monkeypatch)
+
+    def _boom(_sinal):
+        raise RuntimeError("falha inesperada")
+
+    monkeypatch.setattr(core_engine, "avaliar_perfis_risco", _boom)
+    df = _make_df(0)
+
+    s = core_engine.analisar_ativo("TESTE3", "Teste SA", df_provided=df, indicators_calculated=True)
+
+    assert s is not None
+    assert s["perfis_risco"] is None
+
+
 # ── _baixar_yfinance: retries com backoff e esgotamento de tentativas ────────
 
 def test_baixar_yfinance_sucesso_primeira_tentativa(monkeypatch):

@@ -30,6 +30,7 @@ from backend.domain.options_math import (
     mes_vencimento_ideal,
     resolver_iv,
 )
+from backend.domain.risk_profiles import avaliar_perfis_risco
 from backend.domain.scoring import (
     avaliar_filtro_iv,
     avaliar_filtro_liquidez_shadow,
@@ -960,6 +961,11 @@ def analisar_ativo(ticker: str, nome: str, interval: str = "1d", verbose: bool =
                                   estrutura, verbose, bonus_sessao=bonus_sessao)
             if sinal is not None:
                 sinal["em_cooldown"] = em_cooldown
+                try:
+                    sinal["perfis_risco"] = avaliar_perfis_risco(sinal)
+                except Exception as e:
+                    logger.warning(f"Falha ao avaliar perfis de risco de {ticker_base}: {e}")
+                    sinal["perfis_risco"] = None
             return sinal
 
     except Exception as e:
