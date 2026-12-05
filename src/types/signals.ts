@@ -1,4 +1,12 @@
 // Matches exactly the dict returned by core_engine.analisar_ativo()
+export type PerfilRisco = 'CONSERVADOR' | 'MODERADO' | 'AGRESSIVO'
+
+export interface AvaliacaoPerfil {
+  elegivel: boolean
+  motivos: string[]
+  ressalvas: string[]
+}
+
 export interface Signal {
   ticker: string
   nome: string
@@ -68,6 +76,8 @@ export interface Signal {
   fluxo_persistencia_dias?: number | null
   cmf_z?: number | null
   cmf_norm?: number | null
+  // Perfis de risco do scanner (Etapa 1 — informativo, não bloqueia)
+  perfis_risco?: Record<PerfilRisco, AvaliacaoPerfil> | null
   // From Supabase rows
   id?: string
   timestamp?: string
