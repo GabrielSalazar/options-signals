@@ -3,7 +3,8 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { fetchScan, getBackendUrl } from '@/lib/api';
 import { BACKEND_URL } from '@/lib/config';
-import { ALL_B3_TICKERS } from '@/lib/tickers';
+import { mensagemDeErro } from '@/lib/api-error';
+import { ALL_B3_TICKERS, isTickerValido, MENSAGEM_TICKER_INVALIDO } from '@/lib/tickers';
 import { Moneyness, SerieComparativo, Signal } from '@/types/signals';
 import SignalCard, { formatVencimentoCurto } from '@/components/SignalCard';
 import OpportunityInspector from '@/components/OpportunityInspector';
@@ -291,6 +292,12 @@ export default function ScannerPage() {
         if (e) e.preventDefault();
         if (backendStatus !== 'online') return;
 
+        const tickerAlvo = ticker.trim();
+        if (tickerAlvo && !isTickerValido(tickerAlvo)) {
+            setError(MENSAGEM_TICKER_INVALIDO);
+            return;
+        }
+
         if (esRef.current) { esRef.current.close(); esRef.current = null; }
 
         setLoading(true);
@@ -371,8 +378,7 @@ export default function ScannerPage() {
                     setError(`Nenhum sinal encontrado para ${tickerLabel} com as estratégias atuais.`);
                 }
             } catch (err) {
-                const e = err as { response?: { data?: { detail?: string } }; message?: string };
-                setError(e.response?.data?.detail || e.message || 'Falha ao escanear.');
+                setError(mensagemDeErro(err));
             } finally {
                 setLoading(false);
             }

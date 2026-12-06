@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { FlaskConical, BarChart2, TrendingUp, TrendingDown, Activity, Award } from 'lucide-react';
 import { runBacktest, BacktestMetrics } from '@/lib/api';
+import { mensagemDeErro } from '@/lib/api-error';
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from 'recharts';
@@ -34,8 +35,7 @@ export default function BacktestPage() {
       setEquityCurve(result.equity_curve);
       setResultLabel(`${ticker} — ${strategy}`);
     } catch (err: unknown) {
-      const e = err as { response?: { data?: { detail?: string } }; message?: string };
-      const msg = e?.response?.data?.detail || e?.message || 'Erro de conexão.';
+      const msg = mensagemDeErro(err, 'Erro de conexão.');
       setError(`Falha: ${msg}. O backend pode estar dormindo (Render free tier — aguarde 30s e tente novamente).`);
     } finally {
       setLoading(false);

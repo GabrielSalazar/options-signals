@@ -128,3 +128,13 @@ export const SECTORS: Record<string, Acao[]> = {
 export const ALL_B3_TICKERS: string[] = Object.entries(SECTORS)
     .filter(([setor]) => setor !== 'Todos')
     .flatMap(([, acoes]) => acoes.map((a) => a.ticker));
+
+// Mesmo padrão validado pelo backend (scan.py: Path(pattern=r"^[A-Za-z0-9]{4,8}$")).
+const TICKER_VALIDO = /^[A-Za-z0-9]{4,8}$/;
+
+export const MENSAGEM_TICKER_INVALIDO =
+    'Ticker inválido: use de 4 a 8 letras ou números (ex.: PETR4).';
+
+export function isTickerValido(ticker: string): boolean {
+    return TICKER_VALIDO.test(ticker.trim());
+}

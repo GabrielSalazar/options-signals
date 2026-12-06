@@ -8,7 +8,7 @@ const api = axios.create({
 
 // Single-ticker scan — returns { sinal: Signal | null }
 export const fetchScan = async (ticker: string, filters: Record<string, unknown> = {}) => {
-    const response = await api.post(`/signals/scan/${ticker}`, null, {
+    const response = await api.post(`/signals/scan/${encodeURIComponent(ticker)}`, null, {
         params: filters
     });
     return response.data;

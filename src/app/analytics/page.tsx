@@ -7,6 +7,7 @@ import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
 } from 'recharts';
 import { fetchSignalHistory, fetchAnalytics } from '@/lib/api';
+import { mensagemDeErro } from '@/lib/api-error';
 import { Signal } from '@/types/signals';
 import dynamic from 'next/dynamic';
 import { useAssetAnalysis } from '@/hooks/useAssetAnalysis';
@@ -86,8 +87,7 @@ export default function AnalyticsPage() {
       setStats(statsData);
       setTicker(t);
     } catch (err: unknown) {
-      const e = err as { message?: string };
-      setError(e?.message || 'Falha ao buscar dados.');
+      setError(mensagemDeErro(err, 'Falha ao buscar dados.'));
     } finally {
       setLoading(false);
     }

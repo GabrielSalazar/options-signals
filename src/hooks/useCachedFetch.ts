@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { mensagemDeDetail } from '@/lib/api-error';
 
 const DEFAULT_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const MAX_CACHE_SIZE = 50; // LRU limit
@@ -91,7 +92,7 @@ export function useCachedFetch<T>(
       .then((res) => {
         if (!res.ok) {
           return res.json().then((body) => {
-            throw new Error(body?.detail ?? `Erro ${res.status}`);
+            throw new Error(mensagemDeDetail(body?.detail) ?? `Erro ${res.status}`);
           });
         }
         return res.json() as Promise<T>;
