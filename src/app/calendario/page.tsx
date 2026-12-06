@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -14,6 +14,8 @@ import {
   List,
   Plus,
   Radar,
+  RefreshCw,
+  Search,
   ShieldAlert,
   Sparkles,
   Trash2,
@@ -87,11 +89,48 @@ function countdownLabel(days: number): string {
   return `Em ${days} dias`;
 }
 
+interface AutoCorporateEventDto {
+  id: string;
+  date: string;
+  ticker: string;
+  kind: 'balanco' | 'dividendo';
+  title: string;
+  impact: EventImpact;
+  source?: string;
+  dividend_yield_pct?: number | null;
+}
+
+function dtoToCalendarEvent(dto: AutoCorporateEventDto): MarketCalendarEvent {
+  const isDiv = dto.kind === 'dividendo';
+  const dyText =
+    isDiv && dto.dividend_yield_pct != null ? ` (DY aprox. ${dto.dividend_yield_pct.toFixed(1)}%)` : '';
+  return {
+    id: dto.id,
+    date: dto.date,
+    title: `${dto.title}${dyText}`,
+    category: 'corporativo',
+    impact: dto.impact,
+    region: 'B3',
+    ticker: dto.ticker,
+    affectedSectors: [dto.ticker, 'Auto · B3'],
+    optionsEffect: isDiv
+      ? 'Na Data-Ex, o preço à vista e os strikes das opções na B3 são ajustados pelo valor do provento — atenção a exercício antecipado de Calls ITM.'
+      : 'Divulgação de balanço costuma inflar a IV antes do resultado e provocar IV Crush imediato no pregão seguinte.',
+    actionTip: isDiv
+      ? 'Revise Calls vendidas dentro do dinheiro na véspera da data-ex para evitar exercício indesejado.'
+      : 'Prefira travas (spreads) ou aguarde a abertura pós-balanço para evitar pagar volatilidade cara.',
+  };
+}
+
 export default function CalendarioPage() {
   const todayIso = useMemo(() => todayIsoLocal(), []);
   const nowDate = useMemo(() => new Date(), []);
 
   const [customEvents, setCustomEvents] = useState<MarketCalendarEvent[]>(() => loadCustomEvents());
+  const [autoEvents, setAutoEvents] = useState<MarketCalendarEvent[]>([]);
+  const [autoLoading, setAutoLoading] = useState(true);
+  const [lookupTicker, setLookupTicker] = useState('');
+  const [lookupMsg, setLookupMsg] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'list' | 'month'>('list');
   const [rangeDays, setRangeDays] = useState<7 | 30 | 90 | 'month'>(30);
   const [catFilter, setCatFilter] = useState<'all' | EventCategory>('all');
@@ -110,10 +149,48 @@ export default function CalendarioPage() {
   const [formImpact, setFormImpact] = useState<EventImpact>('alto');
   const [formNote, setFormNote] = useState('');
 
+  const fetchAutoEvents = useCallback(async (tickersCsv?: string) => {
+    setAutoLoading(true);
+    setLookupMsg(null);
+    try {
+      const qs = tickersCsv ? `?tickers=${encodeURIComponent(tickersCsv)}` : '';
+      const res = await fetch(`/api/market/events${qs}`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = (await res.json()) as { events?: AutoCorporateEventDto[] };
+      const mapped = (data.events ?? []).map(dtoToCalendarEvent);
+      setAutoEvents((prev) => {
+        const byId = new Map<string, MarketCalendarEvent>();
+        for (const e of prev) byId.set(e.id, e);
+        for (const e of mapped) byId.set(e.id, e);
+        return Array.from(byId.values());
+      });
+      if (tickersCsv) {
+        setLookupMsg(
+          mapped.length > 0
+            ? `${mapped.length} evento(s) encontrado(s) para ${tickersCsv.toUpperCase()}.`
+            : `Nenhum balanço ou data-ex futura divulgada para ${tickersCsv.toUpperCase()} no momento.`
+        );
+      }
+    } catch {
+      if (tickersCsv) {
+        setLookupMsg(`Não foi possível consultar eventos de ${tickersCsv.toUpperCase()} agora.`);
+      }
+    } finally {
+      setAutoLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      void fetchAutoEvents();
+    }, 0);
+    return () => clearTimeout(t);
+  }, [fetchAutoEvents]);
+
   const allEvents = useMemo(() => {
     const base = generateMarketCalendarEvents([2026, 2027]);
-    return [...base, ...customEvents].sort((a, b) => a.date.localeCompare(b.date));
-  }, [customEvents]);
+    return [...base, ...autoEvents, ...customEvents].sort((a, b) => a.date.localeCompare(b.date));
+  }, [autoEvents, customEvents]);
 
   // KPIs de Radar
   const radar = useMemo(() => {
@@ -318,16 +395,63 @@ export default function CalendarioPage() {
           </div>
 
           <div className="rounded-xl bg-white border border-slate-200 p-4 shadow-sm">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-dw-ink/70">
-              Meus Eventos Corporativos
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-dw-ink/70">
+                Eventos Corporativos (B3)
+              </span>
+              <button
+                type="button"
+                disabled={autoLoading}
+                onClick={() => void fetchAutoEvents()}
+                className="inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 hover:underline disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3 h-3 ${autoLoading ? 'animate-spin' : ''}`} />
+                {autoLoading ? 'Buscando…' : 'Sincronizar'}
+              </button>
             </div>
             <div className="text-2xl font-extrabold text-blue-700 tabular-nums mt-1">
-              {customEvents.length}
+              {autoEvents.length + customEvents.length}
             </div>
             <div className="text-[11px] font-medium text-dw-ink/75 mt-1">
-              Balanços e datas-com salvos no navegador
+              {autoEvents.length} automático(s) · {customEvents.length} manual(is)
             </div>
           </div>
+        </section>
+
+        {/* Busca automática de eventos corporativos de qualquer ativo B3 */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs font-extrabold text-dw-ink">
+            <Search className="w-4 h-4 text-blue-700" />
+            Buscar balanço e data-ex de dividendos por ativo B3:
+          </div>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const tk = lookupTicker.trim().toUpperCase();
+              if (tk) void fetchAutoEvents(tk);
+            }}
+            className="flex flex-wrap items-center gap-2"
+          >
+            <input
+              value={lookupTicker}
+              onChange={(e) => setLookupTicker(e.target.value.toUpperCase())}
+              placeholder="Ex: ELET3, LREN3, CSNA3"
+              className="h-8 w-48 rounded-lg border border-slate-300 bg-slate-50 px-2.5 font-mono text-xs font-bold uppercase text-dw-ink focus:bg-white focus:border-blue-500 outline-none"
+            />
+            <button
+              type="submit"
+              disabled={autoLoading || !lookupTicker.trim()}
+              className="h-8 px-3 rounded-lg bg-[#0F2440] hover:bg-[#1a365d] disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${autoLoading ? 'animate-spin' : ''}`} />
+              Buscar eventos
+            </button>
+            {lookupMsg && (
+              <span className="text-xs font-semibold text-blue-800 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-lg">
+                {lookupMsg}
+              </span>
+            )}
+          </form>
         </section>
 
         {/* Form de Cadastro de Evento Corporativo */}

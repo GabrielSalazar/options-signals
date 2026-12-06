@@ -135,6 +135,159 @@ def get_options_chain(ticker: str):
     return {"chain": opcoes}
 
 
+# ── Eventos corporativos automáticos (Balanços & Data-Ex Dividendos) ────────
+_EVENTS_CACHE: dict[str, tuple[float, list[dict]]] = {}
+_EVENTS_TTL_S = 6 * 3600  # 6 horas
+_DEFAULT_EVENT_TICKERS = [
+    "PETR4", "VALE3", "ITUB4", "BBAS3", "BBDC4", "MGLU3",
+    "WEGE3", "B3SA3", "ABEV3", "PRIO3", "SUZB3", "RENT3",
+]
+
+
+def _parse_iso_date(val) -> str | None:
+    """Normaliza date/datetime/Timestamp/unix-ts/ISO-str para 'YYYY-MM-DD'."""
+    from datetime import date, datetime, timezone
+
+    if val is None:
+        return None
+    if isinstance(val, (list, tuple)):
+        for item in val:
+            parsed = _parse_iso_date(item)
+            if parsed:
+                return parsed
+        return None
+    if isinstance(val, datetime):
+        return val.date().isoformat()
+    if isinstance(val, date):
+        return val.isoformat()
+    if isinstance(val, (int, float)) and val > 100_000_000:
+        try:
+            return datetime.fromtimestamp(float(val), tz=timezone.utc).date().isoformat()
+        except Exception:
+            return None
+    if isinstance(val, str) and len(val) >= 10:
+        return val[:10]
+    return None
+
+
+def _fetch_corporate_events_for_ticker(ticker: str) -> list[dict]:
+    """Busca próxima data de balanço e data-ex de dividendos via yfinance com cache 6h."""
+    import time
+    from datetime import date, timedelta
+
+    import yfinance as yf
+
+    tk = ticker.strip().upper().replace(".SA", "")
+    now_ts = time.time()
+    cached = _EVENTS_CACHE.get(tk)
+    if cached and (now_ts - cached[0]) < _EVENTS_TTL_S:
+        return cached[1]
+
+    yf_tk = f"{tk}.SA"
+    events: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    cutoff_past = (date.today() - timedelta(days=7)).isoformat()
+    cutoff_future = (date.today() + timedelta(days=365)).isoformat()
+
+    try:
+        t = yf.Ticker(yf_tk)
+        cal = None
+        try:
+            cal = t.calendar
+        except Exception:
+            cal = None
+
+        info: dict = {}
+        try:
+            info = t.info or {}
+        except Exception:
+            info = {}
+
+        # 1. Próximo Balanço (Earnings Date)
+        earnings_raw = None
+        if isinstance(cal, dict):
+            earnings_raw = cal.get("Earnings Date")
+        elif isinstance(cal, pd.DataFrame) and not cal.empty:
+            if "Earnings Date" in cal.index:
+                earnings_raw = cal.loc["Earnings Date"].tolist()
+            elif "Earnings Date" in cal.columns:
+                earnings_raw = cal["Earnings Date"].tolist()
+        if not earnings_raw:
+            earnings_raw = info.get("earningsTimestamp") or info.get("earningsTimestampStart")
+
+        earnings_iso = _parse_iso_date(earnings_raw)
+        if earnings_iso and cutoff_past <= earnings_iso <= cutoff_future:
+            key = (earnings_iso, "balanco")
+            if key not in seen:
+                seen.add(key)
+                events.append({
+                    "id": f"auto-balanco-{tk}-{earnings_iso}",
+                    "date": earnings_iso,
+                    "ticker": tk,
+                    "kind": "balanco",
+                    "title": f"{tk} — Divulgação de Balanço",
+                    "impact": "critico",
+                    "source": "Yahoo Finance",
+                })
+
+        # 2. Data-Ex de Dividendos (Ex-Dividend Date)
+        ex_div_raw = None
+        if isinstance(cal, dict):
+            ex_div_raw = cal.get("Ex-Dividend Date")
+        if not ex_div_raw:
+            ex_div_raw = info.get("exDividendDate")
+
+        ex_div_iso = _parse_iso_date(ex_div_raw)
+        if ex_div_iso and cutoff_past <= ex_div_iso <= cutoff_future:
+            key = (ex_div_iso, "dividendo")
+            if key not in seen:
+                seen.add(key)
+                dy = info.get("dividendYield")
+                dy_pct = round(float(dy) * 100, 2) if isinstance(dy, (int, float)) and dy < 1 else (
+                    round(float(dy), 2) if isinstance(dy, (int, float)) else None
+                )
+                events.append({
+                    "id": f"auto-div-{tk}-{ex_div_iso}",
+                    "date": ex_div_iso,
+                    "ticker": tk,
+                    "kind": "dividendo",
+                    "title": f"{tk} — Data-Ex de Proventos / Dividendos",
+                    "impact": "alto",
+                    "source": "Yahoo Finance",
+                    "dividend_yield_pct": dy_pct,
+                })
+    except Exception as e:
+        logger.warning(f"Erro ao buscar eventos corporativos de {tk}: {e}")
+
+    _EVENTS_CACHE[tk] = (now_ts, events)
+    return events
+
+
+@router.get("/events")
+def get_corporate_events(tickers: str | None = None):
+    """Retorna eventos corporativos automáticos (balanços e datas-ex de dividendos) para ativos B3."""
+    if tickers:
+        lista = [
+            t.strip().upper().replace(".SA", "")
+            for t in tickers.split(",")
+            if t.strip()
+        ][:20]
+    else:
+        lista = list(_DEFAULT_EVENT_TICKERS)
+
+    all_events: list[dict] = []
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futures = {pool.submit(_fetch_corporate_events_for_ticker, tk): tk for tk in lista}
+        for future in as_completed(futures):
+            try:
+                all_events.extend(future.result())
+            except Exception:
+                continue
+
+    all_events.sort(key=lambda e: (e["date"], e["ticker"]))
+    return {"tickers_checked": len(lista), "events": all_events}
+
+
 def _fetch_historical_with_fallback(ticker: str) -> "pd.DataFrame":
     """Tenta brapi → yfinance → Yahoo Finance HTTP direto."""
     import time
