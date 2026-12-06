@@ -468,13 +468,20 @@ def avaliar_filtro_liquidez_shadow(oi: int | None, spread_pct: float | None,
     `score` não é consultado nesta fase; reservado para a Fase 4, quando
     "atencao" deve passar a exigir score mínimo (mesmo padrão do filtro IV).
 
-    Retorna {"decisao": "normal" | "atencao" | "bloquear", "motivo": str, "modo": "shadow"}.
+    Retorna {"decisao": "normal" | "atencao" | "bloquear" | None,
+             "motivo": str | None, "modo": "shadow"}.
 
     `decisao`:
-    - "normal": sem restrição
+    - "normal": sem restrição (há ao menos um dado de liquidez/evento e nenhum alerta)
     - "atencao": registra em telemetria mas não bloqueia (mesmo em modo ativo)
     - "bloquear": bloquearia em modo ativo; registra em shadow
+    - None: nenhum dos quatro insumos é conhecido — não há evidência de que a
+      execução seja viável, então não se afirma "normal" (vira NULL no Supabase e
+      fica separado de "viável conhecido" na telemetria da Fase 4).
     """
+    if oi is None and spread_pct is None and vxbr is None and evento_label is None:
+        return {"decisao": None, "motivo": None, "modo": "shadow"}
+
     motivos = []
     decisao_maior = "normal"
 

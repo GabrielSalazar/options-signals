@@ -1234,7 +1234,7 @@ def _analisar_ativo_modos(
                 oi, spread_pct, vxbr, evento_label, score,
             )
             # Shadow: NÃO bloqueia emissão — apenas telemetria (ativação na Fase 4)
-            if filtro_liq["decisao"] != "normal" and verbose:
+            if filtro_liq["decisao"] not in (None, "normal") and verbose:
                 logger.info(f"ℹ {ticker_base}: filtro liquidez (shadow) indicaria '{filtro_liq['decisao']}' — {filtro_liq['motivo']}")
 
             # ── FAMÍLIAS / CONSENSO / SETUP (Camada 2.1-2.2 — shadow) ─────────

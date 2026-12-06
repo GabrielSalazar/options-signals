@@ -14,6 +14,7 @@ import re
 from backend.domain.scoring import (
     GATILHOS,
     avaliar_filtro_iv,
+    avaliar_filtro_liquidez_shadow,
     calcular_classe_v2,
     calcular_familias,
     classificar_setup,
@@ -459,3 +460,40 @@ def test_paridade_ids_avaliar_gatilhos_vs_registro_gatilhos():
         f"{faltando_no_registro}. Adicione-os em backend/domain/scoring.py::GATILHOS "
         f"com sua família e pontuação."
     )
+
+
+# ── avaliar_filtro_liquidez_shadow: sem nenhum dado ≠ "execução viável" ──────
+
+def test_filtro_liquidez_sem_nenhum_dado_nao_decide():
+    """P-M1: com oi, spread, vxbr e evento todos None não há evidência de
+    viabilidade — decisão/motivo ficam None (vira NULL no Supabase)."""
+    r = avaliar_filtro_liquidez_shadow(oi=None, spread_pct=None, vxbr=None,
+                                       evento_label=None, score=8)
+
+    assert r["decisao"] is None
+    assert r["motivo"] is None
+    assert r["modo"] == "shadow"
+
+
+def test_filtro_liquidez_so_oi_alto_continua_avaliando_normal():
+    r = avaliar_filtro_liquidez_shadow(oi=5000, spread_pct=None, vxbr=None,
+                                       evento_label=None, score=8)
+
+    assert r["decisao"] == "normal"
+    assert r["motivo"] == "execução viável"
+
+
+def test_filtro_liquidez_so_oi_baixo_continua_avaliando_atencao():
+    r = avaliar_filtro_liquidez_shadow(oi=100, spread_pct=None, vxbr=None,
+                                       evento_label=None, score=8)
+
+    assert r["decisao"] == "atencao"
+    assert "OI baixo" in r["motivo"]
+
+
+def test_filtro_liquidez_so_evento_continua_avaliando_atencao():
+    r = avaliar_filtro_liquidez_shadow(oi=None, spread_pct=None, vxbr=None,
+                                       evento_label="COPOM", score=8)
+
+    assert r["decisao"] == "atencao"
+    assert "evento COPOM" in r["motivo"]

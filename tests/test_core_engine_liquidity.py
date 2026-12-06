@@ -153,3 +153,62 @@ def test_montar_sinal_sem_dados_de_liquidez_devolve_none(monkeypatch):
     assert sinal["oi"] is None
     assert sinal["spread_pct"] is None
     assert sinal["filtro_liquidez_decisao"] is None
+
+
+# ── Engine: sem dado de liquidez o sinal NÃO carrega decisão "normal" (P-M1) ──
+
+def _prepara_producao(monkeypatch, liquidez, evento=None):
+    """analisar_ativo no caminho de produção (df_provided=None), com cooldown,
+    registro de sinal e consultas de liquidez/evento mockados."""
+    from tests.test_core_engine import _make_df, _relax_and_mock
+
+    _relax_and_mock(monkeypatch)
+    df = _make_df(0)
+    monkeypatch.setattr(ce, "_carregar_ohlcv", lambda *a, **k: df)
+    monkeypatch.setattr(ce, "is_reentrada_valida", lambda *a, **k: True)
+    monkeypatch.setattr(ce, "registrar_sinal", lambda *a, **k: None)
+    monkeypatch.setattr(ce, "obter_option_liquidity", lambda *a, **k: liquidez)
+    monkeypatch.setattr(ce, "obter_evento_na_data", lambda *a, **k: evento)
+
+
+def test_analisar_ativo_sem_dado_de_liquidez_nao_grava_decisao_normal(monkeypatch):
+    _prepara_producao(monkeypatch, liquidez=None, evento=None)
+
+    s = ce.analisar_ativo("TESTE3", "Teste SA")
+
+    assert s is not None
+    assert s["oi"] is None and s["spread_pct"] is None
+    assert s["vxbr"] is None and s["evento_label"] is None
+    assert s["filtro_liquidez_decisao"] is None
+    assert s["filtro_liquidez_motivo"] is None
+
+
+def test_analisar_ativo_sem_dado_de_liquidez_verbose_nao_quebra(monkeypatch):
+    _prepara_producao(monkeypatch, liquidez=None, evento=None)
+
+    s = ce.analisar_ativo("TESTE3", "Teste SA", verbose=True)
+
+    assert s is not None
+    assert s["filtro_liquidez_decisao"] is None
+
+
+def test_analisar_ativo_com_liquidez_parcial_continua_avaliando(monkeypatch):
+    _prepara_producao(monkeypatch, liquidez={"oi": 5000}, evento=None)
+
+    s = ce.analisar_ativo("TESTE3", "Teste SA")
+
+    assert s is not None
+    assert s["oi"] == 5000
+    assert s["filtro_liquidez_decisao"] == "normal"
+    assert s["filtro_liquidez_motivo"] == "execução viável"
+
+
+def test_analisar_ativo_evento_sem_liquidez_continua_avaliando_atencao(monkeypatch):
+    """Só o calendário de eventos conhece algo → ainda é dado: avalia 'atencao'."""
+    _prepara_producao(monkeypatch, liquidez=None, evento="COPOM")
+
+    s = ce.analisar_ativo("TESTE3", "Teste SA")
+
+    assert s is not None
+    assert s["filtro_liquidez_decisao"] == "atencao"
+    assert "COPOM" in s["filtro_liquidez_motivo"]
