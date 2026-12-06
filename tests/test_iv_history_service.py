@@ -59,6 +59,21 @@ def test_coletar_iv_diaria_persiste_quando_ha_opcao_atm(monkeypatch):
     assert fake.store[0]["fonte"] == "tela"
 
 
+def test_iv_atm_busca_opcao_no_vencimento_do_dte(monkeypatch):
+    """B-H1: a IV ATM deve vir do mesmo vencimento usado no DTE (3ª sexta do
+    mês retornado por mes_vencimento_ideal), inclusive após a rolagem automática."""
+    capturado = {}
+
+    def fake_atm(ticker, preco, mes_v, ano_v, tipo_alvo="CALL", vencimento_data=None):
+        capturado.update(mes_v=mes_v, ano_v=ano_v, vencimento_data=vencimento_data)
+        return None
+
+    monkeypatch.setattr(ihs, "mes_vencimento_ideal", lambda *a, **k: (1, 2027, 29))
+    monkeypatch.setattr(ihs, "obter_opcao_atm", fake_atm)
+    ihs._iv_atm_do_ticker("PETR4", _df_constante(46.0))
+    assert capturado == {"mes_v": 1, "ano_v": 2027, "vencimento_data": "2027-01-15"}
+
+
 def test_coletar_iv_diaria_pula_ticker_sem_opcao_atm(monkeypatch):
     fake = _FakeSupabase()
     monkeypatch.setattr(ihs, "get_supabase", lambda: fake)

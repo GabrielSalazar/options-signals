@@ -3,7 +3,12 @@ import logging
 import threading
 from datetime import datetime, timezone
 
-from backend.domain.options_math import estimar_iv_historica, mes_vencimento_ideal, resolver_iv
+from backend.domain.options_math import (
+    _data_terceira_sexta,
+    estimar_iv_historica,
+    mes_vencimento_ideal,
+    resolver_iv,
+)
 from backend.services.data_providers import fetch_brapi_historical, obter_opcao_atm
 from backend.services.supabase_client import get_supabase
 from backend.services.ticker_loader import carregar_tickers_b3
@@ -17,8 +22,12 @@ def _iv_atm_do_ticker(ticker_base: str, df) -> tuple:
     preco = float(df["Close"].iloc[-1])
     mes_v, ano_v, dte = mes_vencimento_ideal()
     T = max(dte, 1) / 252
+    # Mesmo vencimento do DTE (B-H1): após a rolagem automática a chain padrão é a
+    # do mês corrente, então a busca precisa da data exata do vencimento ideal.
+    venc_data = _data_terceira_sexta(ano_v, mes_v).isoformat()
 
-    opcao = obter_opcao_atm(ticker_base, preco, mes_v, ano_v, tipo_alvo="CALL")
+    opcao = obter_opcao_atm(ticker_base, preco, mes_v, ano_v, tipo_alvo="CALL",
+                            vencimento_data=venc_data)
     if not opcao:
         return None, hv_20d, "sem_dado"
 

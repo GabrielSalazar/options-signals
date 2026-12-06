@@ -139,6 +139,32 @@ def test_decodificar_opcao_b3_put_mes_decodificado_corretamente():
     assert decoded["mes_venc"] == 2
 
 
+def test_decodificar_opcao_b3_semanal_decodifica_mes_e_strike_ignorando_sufixo_w():
+    """Séries semanais B3 (sufixo W1..W5) usam a letra do mês do vencimento:
+    o mês deve ser decodificado normalmente (B-H1: a guarda de vencimento não pode
+    descartar semanais válidas)."""
+    decoded = decodificar_opcao_b3("PETRL390W2")
+    assert decoded["tipo"] == "CALL"
+    assert decoded["mes_venc"] == 12
+    # mesma regra de strike do código mensal equivalente (sem o sufixo semanal)
+    assert decoded["strike"] == decodificar_opcao_b3("PETRL390")["strike"]
+    assert decoded["semana"] == "W2"
+
+    decoded_put = decodificar_opcao_b3("BOVAX171W2")
+    assert decoded_put["tipo"] == "PUT"
+    assert decoded_put["mes_venc"] == 12
+    assert decoded_put["strike"] == pytest.approx(171.0)
+
+
+def test_decodificar_opcao_b3_mensal_tem_semana_vazia():
+    assert decodificar_opcao_b3("PETRL390")["semana"] == ""
+
+
+def test_decodificar_opcao_b3_sufixo_semanal_invalido_retorna_vazio():
+    assert decodificar_opcao_b3("PETRL390W") == {}
+    assert decodificar_opcao_b3("PETRL390W9") == {}
+
+
 def test_decodificar_opcao_b3_ano_vencimento_proximo_ano_quando_mes_passado():
     """Quando o mês decodificado já passou no ano atual, assume próximo ano."""
     from backend.domain.options_math import MESES_CALL

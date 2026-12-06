@@ -401,7 +401,8 @@ def test_montar_estrutura_opcao_usa_iv_de_tela_quando_disponivel(monkeypatch):
     T = dte / 252
     preco_tela_real = bs_call_price(preco, strike, T, sigma=0.35)
 
-    monkeypatch.setattr(ce, "mes_vencimento_ideal", lambda: (6, 2026, dte))
+    # Vencimento coerente com o código da opção (a guarda B-H1 descarta contratos de outro mês)
+    monkeypatch.setattr(ce, "mes_vencimento_ideal", lambda: (*_mes_ano_do_codigo("PETRC405"), dte))
     monkeypatch.setattr(ce, "get_real_options_from_opcoes_net",
                         lambda *a, **k: {"strike_real": strike, "preco_tela": preco_tela_real,
                                          "ticker_opcao": "PETRC405"})
@@ -852,7 +853,8 @@ def test_montar_estrutura_usa_iv_implicita_de_vizinhos_quando_sem_tela_direta(mo
     preco_tela_real = bs_call_price(preco, strike, T, sigma=0.35)
     preco_vizinho = bs_call_price(preco, 107.0, T, sigma=0.40)
 
-    monkeypatch.setattr(ce, "mes_vencimento_ideal", lambda: (6, 2026, dte))
+    # Vencimento coerente com o código da opção (a guarda B-H1 descarta contratos de outro mês)
+    monkeypatch.setattr(ce, "mes_vencimento_ideal", lambda: (*_mes_ano_do_codigo("PETRC405"), dte))
     monkeypatch.setattr(ce, "get_real_options_from_opcoes_net",
                         lambda *a, **k: {"strike_real": strike, "preco_tela": preco_tela_real,
                                          "ticker_opcao": "PETRC405"})
@@ -1226,3 +1228,185 @@ def test_vol_ratio_e_persistido_no_dataframe_de_indicadores(monkeypatch):
         "score_ponderado (scoring.py) está lendo essa coluna via .get() com "
         "fallback genérico, então o shadow score está enviesado."
     )
+
+
+# ── B-H1: opção real buscada no MESMO vencimento usado em DTE/IV/greeks ─────
+
+def _meses_atual_e_rolado():
+    """((mês, ano) atual, (mês, ano) seguinte) relativos a hoje.
+
+    `decodificar_opcao_b3` infere o ano a partir da data corrente, então os códigos
+    de opção dos fakes precisam ser relativos a hoje para o teste não envelhecer.
+    Em 2026-12-05 isto equivale a dezembro/2026 (PETRL…) e janeiro/2027 (PETRA…)."""
+    from datetime import datetime, timezone
+    hoje = datetime.now(timezone.utc).date()
+    rolado = (hoje.month % 12 + 1, hoje.year + (1 if hoje.month == 12 else 0))
+    return (hoje.month, hoje.year), rolado
+
+
+def _mes_ano_do_codigo(codigo: str) -> tuple[int, int]:
+    """(mês, ano) de vencimento que o decodificador B3 atribui ao código hoje."""
+    from backend.domain.options_math import decodificar_opcao_b3
+    dec = decodificar_opcao_b3(codigo)
+    return dec["mes_venc"], dec["ano_venc"]
+
+
+def _codigo_call(mes: int, strike_cod: str = "1000", semana: str = "") -> str:
+    from backend.domain.options_math import MESES_CALL
+    letra = next(k for k, v in MESES_CALL.items() if v == mes)
+    return f"PETR{letra}{strike_cod}{semana}"
+
+
+def _df_oscilante(preco: float = 100.0) -> pd.DataFrame:
+    return pd.DataFrame({"Close": [preco + (i % 3 - 1) * 0.5 for i in range(25)]})
+
+
+def _mock_vencimento_rolado(monkeypatch, dte: int = 29):
+    from backend.domain.options_math import _data_terceira_sexta
+    from backend.services import core_engine as ce
+
+    (mes_atual, _), (mes_v, ano_v) = _meses_atual_e_rolado()
+    venc_data = _data_terceira_sexta(ano_v, mes_v).isoformat()
+    monkeypatch.setattr(ce, "mes_vencimento_ideal", lambda *a, **k: (mes_v, ano_v, dte))
+    monkeypatch.setattr(ce, "get_selic_anual", lambda: 0.135)
+    return mes_atual, mes_v, ano_v, venc_data
+
+
+def test_montar_estrutura_otm_busca_opcao_real_no_vencimento_rolado(monkeypatch):
+    """Vencimento auto-rolado (mensal mais próximo com DTE<15): a opção real deve
+    vir da chain do vencimento rolado — não da chain padrão (mês corrente)."""
+    from backend.domain.greeks import bs_call_price
+    from backend.domain.options_math import decodificar_opcao_b3
+    from backend.services import core_engine as ce
+
+    dte = 29
+    mes_atual, mes_v, ano_v, venc_data = _mock_vencimento_rolado(monkeypatch, dte)
+    monkeypatch.setitem(ce.CONFIG, "delta_min", 0.0)
+    monkeypatch.setitem(ce.CONFIG, "delta_max", 1.0)
+    premio_certo = bs_call_price(100.0, 105.0, dte / 252, sigma=0.35)
+    premio_errado = bs_call_price(100.0, 105.0, 9 / 252, sigma=0.35)  # série que vence em ~9 du
+
+    chamadas = []
+
+    def fake_real(ticker, tipo, strike, vencimento_data=None):
+        chamadas.append(vencimento_data)
+        if vencimento_data == venc_data:
+            return {"ticker_opcao": _codigo_call(mes_v), "strike_real": 105.0,
+                    "preco_tela": premio_certo, "num_negocios": 50}
+        return {"ticker_opcao": _codigo_call(mes_atual), "strike_real": 105.0,
+                "preco_tela": premio_errado, "num_negocios": 50}
+
+    vizinhos_kwargs = []
+    monkeypatch.setattr(ce, "get_real_options_from_opcoes_net", fake_real)
+    monkeypatch.setattr(ce, "obter_opcoes_vizinhas",
+                        lambda *a, **k: vizinhos_kwargs.append(k) or [])
+
+    est = ce._montar_estrutura_opcao("PETR4", 100.0, "CALL", _df_oscilante(), "1d", verbose=False)
+
+    assert est is not None
+    assert chamadas == [venc_data]
+    assert est["ticker_opcao"] == _codigo_call(mes_v)
+    dec = decodificar_opcao_b3(est["ticker_opcao"])
+    assert (dec["mes_venc"], dec["ano_venc"]) == (est["mes_v"], est["ano_v"]) == (mes_v, ano_v)
+    assert est["vencimento_data"] == venc_data
+    # IV de tela coerente com o DTE do vencimento (sem misturar prêmio de outra série)
+    assert est["iv_source"] == "tela"
+    assert est["iv_impl"] == pytest.approx(0.35, abs=0.01)
+    # Strikes vizinhos (fallback de IV) também vêm do mesmo vencimento
+    assert vizinhos_kwargs == [{"vencimento_data": venc_data}]
+
+
+def test_montar_estrutura_atm_busca_candidatos_no_vencimento_rolado(monkeypatch):
+    """ITM/ATM: listar_opcoes_vencimento e o fallback por strike recebem a data do
+    vencimento rolado."""
+    from backend.domain.greeks import bs_call_price
+    from backend.services import core_engine as ce
+
+    dte = 29
+    mes_atual, mes_v, ano_v, venc_data = _mock_vencimento_rolado(monkeypatch, dte)
+    premio = bs_call_price(100.0, 100.0, dte / 252, sigma=0.35)
+    listar_datas = []
+
+    def fake_listar(ticker, tipo, mes, ano, vencimento_data=None):
+        listar_datas.append(vencimento_data)
+        mes_cod = mes_v if vencimento_data == venc_data else mes_atual
+        return [{"ticker_opcao": _codigo_call(mes_cod), "strike_real": 100.0,
+                 "preco_tela": premio, "num_negocios": 50}]
+
+    monkeypatch.setattr(ce, "listar_opcoes_vencimento", fake_listar)
+    monkeypatch.setattr(ce, "get_real_options_from_opcoes_net", lambda *a, **k: None)
+    monkeypatch.setattr(ce, "obter_opcoes_vizinhas", lambda *a, **k: [])
+
+    est = ce._montar_estrutura_opcao("PETR4", 100.0, "CALL", _df_oscilante(), "1d",
+                                     verbose=False, moneyness="ATM")
+
+    assert est is not None
+    assert listar_datas == [venc_data]
+    assert est["ticker_opcao"] == _codigo_call(mes_v)
+    assert est["preco_tela"] == pytest.approx(premio)
+
+
+def test_montar_estrutura_atm_fallback_por_strike_usa_vencimento_rolado(monkeypatch):
+    from backend.services import core_engine as ce
+
+    _, _, _, venc_data = _mock_vencimento_rolado(monkeypatch)
+    datas_fallback = []
+    monkeypatch.setattr(ce, "listar_opcoes_vencimento", lambda *a, **k: [])
+    monkeypatch.setattr(ce, "get_real_options_from_opcoes_net",
+                        lambda *a, **k: datas_fallback.append(k.get("vencimento_data")))
+    monkeypatch.setattr(ce, "obter_opcoes_vizinhas", lambda *a, **k: [])
+
+    ce._montar_estrutura_opcao("PETR4", 100.0, "CALL", _df_oscilante(), "1d",
+                               verbose=False, moneyness="ATM")
+
+    assert datas_fallback == [venc_data]
+
+
+def test_montar_estrutura_descarta_opcao_real_de_outro_vencimento(monkeypatch, caplog):
+    """Guarda defensiva: se o provedor devolver um contrato de outro mês mesmo com a
+    data pedida, a opção real é descartada e cai no prêmio estimado."""
+    from backend.services import core_engine as ce
+
+    mes_atual, mes_v, ano_v, _ = _mock_vencimento_rolado(monkeypatch)
+    monkeypatch.setitem(ce.CONFIG, "delta_min", 0.0)
+    monkeypatch.setitem(ce.CONFIG, "delta_max", 1.0)
+    tk_errado = _codigo_call(mes_atual)
+    monkeypatch.setattr(ce, "get_real_options_from_opcoes_net",
+                        lambda *a, **k: {"ticker_opcao": tk_errado, "strike_real": 105.0,
+                                         "preco_tela": 0.80, "num_negocios": 50})
+    monkeypatch.setattr(ce, "obter_opcoes_vizinhas", lambda *a, **k: [])
+
+    with caplog.at_level("WARNING", logger="b3_scanner"):
+        est = ce._montar_estrutura_opcao("PETR4", 100.0, "CALL", _df_oscilante(), "1d",
+                                         verbose=False)
+
+    assert est is not None
+    assert est["preco_tela"] is None
+    assert est["ticker_opcao"] == "N/A (S/ Liquidez)"
+    assert est["preco_base_calculo"] == est["premio_est"]
+    assert any(tk_errado in m and f"{mes_v:02d}/{ano_v}" in m for m in caplog.messages)
+
+
+def test_montar_estrutura_guarda_mantem_semanal_do_mes_pedido(monkeypatch):
+    """Séries semanais (sufixo W1..W5) do mês pedido NÃO podem ser descartadas pela
+    guarda — semanais sem contrato real nem chegam a ser emitidas."""
+    from backend.domain.greeks import bs_call_price
+    from backend.services import core_engine as ce
+
+    (mes_v, ano_v), _ = _meses_atual_e_rolado()
+    monkeypatch.setattr(ce, "get_selic_anual", lambda: 0.135)
+    tk_semanal = _codigo_call(mes_v, semana="W2")
+    premio = bs_call_price(100.0, 100.0, 5 / 252, sigma=0.35)
+    monkeypatch.setattr(ce, "listar_opcoes_vencimento",
+                        lambda *a, **k: [{"ticker_opcao": tk_semanal, "strike_real": 100.0,
+                                          "preco_tela": premio, "num_negocios": 50}])
+    monkeypatch.setattr(ce, "obter_opcoes_vizinhas", lambda *a, **k: [])
+    vencimento = {"data": f"{ano_v}-{mes_v:02d}-15", "mes": mes_v, "ano": ano_v, "dte": 5,
+                  "tipo": "SEMANAL", "codigo_semana": "W2"}
+
+    est = ce._montar_estrutura_opcao("PETR4", 100.0, "CALL", _df_oscilante(), "1d",
+                                     verbose=False, moneyness="ATM", vencimento=vencimento)
+
+    assert est is not None
+    assert est["ticker_opcao"] == tk_semanal
+    assert est["tipo_vencimento"] == "SEMANAL"

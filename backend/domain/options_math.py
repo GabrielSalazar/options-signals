@@ -1,5 +1,6 @@
 import calendar
 import math
+import re
 from datetime import date, datetime, timezone
 
 import numpy as np
@@ -14,7 +15,14 @@ MESES_PUT  = {"M":1,"N":2,"O":3,"P":4,"Q":5,"R":6,"S":7,"T":8,"U":9,"V":10,"W":1
 
 ETFS_B3 = {"BOVA11", "SMAL11", "IVVB11", "HASH11"}
 
+_SUFIXO_SEMANAL = re.compile(r"^(\d+)(W[1-5])$")
+
+
 def decodificar_opcao_b3(codigo: str) -> dict:
+    """Decodifica um código de opção B3 (ex.: PETRL464, ou semanal PETRL464W2).
+
+    Semanais usam a mesma letra de mês do vencimento, acrescida do sufixo W1..W5
+    (retornado em `semana`; vazio para mensais)."""
     codigo = codigo.upper().strip()
     if len(codigo) < 7:
         return {}
@@ -29,8 +37,16 @@ def decodificar_opcao_b3(codigo: str) -> dict:
     else:
         return {}
 
+    sufixo = codigo[5:]
+    semana = ""
+    if "W" in sufixo:
+        m_semanal = _SUFIXO_SEMANAL.match(sufixo)
+        if not m_semanal:
+            return {}
+        sufixo, semana = m_semanal.group(1), m_semanal.group(2)
+
     try:
-        strike_raw = int(codigo[5:])
+        strike_raw = int(sufixo)
     except ValueError:
         return {}
 
@@ -58,6 +74,7 @@ def decodificar_opcao_b3(codigo: str) -> dict:
         "mes_venc":   mes,
         "ano_venc":   ano_atual if mes >= hoje.month else ano_atual + 1,
         "strike":     round(strike, 2),
+        "semana":     semana,
     }
 
 def _proximo_vencimento_b3(hoje: date | None = None, dte_min_mensal: int = 15) -> tuple:

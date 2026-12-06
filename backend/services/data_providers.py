@@ -332,12 +332,22 @@ def listar_vencimentos_alvo(
     combinados.sort(key=lambda v: v["data"])
     return combinados
 
-def get_real_options_from_opcoes_net(ticker: str, tipo_alvo: str, strike_alvo: float) -> Optional[Dict]:
+def get_real_options_from_opcoes_net(
+    ticker: str,
+    tipo_alvo: str,
+    strike_alvo: float,
+    vencimento_data: Optional[str] = None,
+) -> Optional[Dict]:
     """
     Busca a opção real mais próxima de strike_alvo do tipo CALL ou PUT.
     Usado pelo core_engine para validar o strike teórico contra a grade da B3.
+
+    Com `vencimento_data` ('YYYY-MM-DD'), consulta a chain exata daquele vencimento;
+    sem ele, usa a chain padrão do opcoes.net (mensal mais próximo).
     """
     cache_key = f"opcao_strike:{ticker}:{tipo_alvo}:{strike_alvo:.2f}"
+    if vencimento_data:
+        cache_key = f"{cache_key}:{vencimento_data}"
     cached = cache_get(cache_key)
     if cached is not None:
         return cached if cached else None
@@ -345,7 +355,7 @@ def get_real_options_from_opcoes_net(ticker: str, tipo_alvo: str, strike_alvo: f
     from backend.core.config import CONFIG
     min_neg = CONFIG.get("min_negocios_opcao", 0)
 
-    chain = _fetch_chain(ticker)
+    chain = _fetch_chain(ticker, vencimento_data=vencimento_data) if vencimento_data else _fetch_chain(ticker)
     result = None
     menor_distancia = float("inf")
 
@@ -430,7 +440,9 @@ def listar_opcoes_vencimento(
 
     Quando `vencimento_data` ('YYYY-MM-DD') é informado, consulta a chain exata daquele
     vencimento (semanal ou mensal) sem misturar contratos de outras datas.
-    Sem `vencimento_data`, mantém o comportamento legado com fallback para a chain padrão."""
+    Sem `vencimento_data`, lê a chain padrão e devolve apenas os contratos cujo código
+    decodifica para `mes_v/ano_v` — lista vazia se não houver nenhum (sem fallback para
+    opções de outro vencimento, que gerariam prêmio incoerente com o DTE)."""
     from backend.core.config import CONFIG
     min_neg = CONFIG.get("min_negocios_opcao", 0)
 
@@ -457,7 +469,6 @@ def listar_opcoes_vencimento(
 
     chain = _fetch_chain(ticker)
     no_vencimento: List[Dict] = []
-    todas_do_tipo: List[Dict] = []
 
     for op in chain:
         if len(op) < 10:
@@ -472,31 +483,34 @@ def listar_opcoes_vencimento(
             continue
 
         clean_tk = _limpar_ticker_opcao(op_ticker)
-        item = {
+        decoded = decodificar_opcao_b3(clean_tk)
+        if not decoded or decoded.get("mes_venc") != mes_v or decoded.get("ano_venc") != ano_v:
+            continue
+        no_vencimento.append({
             "ticker_opcao": clean_tk,
             "strike_real": op_strike,
             "preco_tela": op_preco,
             "num_negocios": op_negocios,
-        }
-        todas_do_tipo.append(item)
+        })
 
-        decoded = decodificar_opcao_b3(clean_tk)
-        if decoded and decoded.get("mes_venc") == mes_v and decoded.get("ano_venc") == ano_v:
-            no_vencimento.append(item)
-
-    return no_vencimento if no_vencimento else todas_do_tipo
+    return no_vencimento
 
 
 def obter_opcao_atm(ticker: str, preco_spot: float, mes_v: int, ano_v: int,
-                     tipo_alvo: str = "CALL") -> Optional[Dict]:
+                     tipo_alvo: str = "CALL",
+                     vencimento_data: Optional[str] = None) -> Optional[Dict]:
     """
     Busca a opção líquida mais próxima do spot (ATM) do tipo/vencimento dados.
     Usado pelo job diário de histórico de IV (Camada 1.2).
+
+    Com `vencimento_data` ('YYYY-MM-DD'), consulta a chain exata daquele vencimento
+    (necessário quando o vencimento ideal rolou para o mês seguinte e a chain padrão
+    ainda é a do mês corrente).
     """
     from backend.core.config import CONFIG
     min_neg = CONFIG.get("min_negocios_opcao", 0)
 
-    chain = _fetch_chain(ticker)
+    chain = _fetch_chain(ticker, vencimento_data=vencimento_data) if vencimento_data else _fetch_chain(ticker)
     melhor = None
     menor_distancia = float("inf")
 

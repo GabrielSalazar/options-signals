@@ -36,6 +36,7 @@ from backend.domain.moneyness import (
 )
 from backend.domain.options_math import (
     _data_terceira_sexta,
+    decodificar_opcao_b3,
     estimar_iv_historica,
     estimar_premio_otm,
     mes_vencimento_ideal,
@@ -747,6 +748,28 @@ def _niveis_ativo_atr(preco: float, atr: float, tipo_sinal: str) -> dict:
     }
 
 
+def _descartar_opcao_de_outro_vencimento(opcao_real: dict | None, ticker_base: str,
+                                         mes_v: int, ano_v: int) -> dict | None:
+    """Guarda defensiva (B-H1): descarta a opção real cujo código B3 decodifica para
+    mês/ano diferente do vencimento usado em DTE/IV/greeks — o sinal cai no prêmio
+    estimado, como quando não há opção real. Códigos não decodificáveis são mantidos
+    (sem evidência de divergência); semanais (sufixo W1..W5) decodificam o mês."""
+    if not opcao_real:
+        return opcao_real
+    ticker_opcao = str(opcao_real.get("ticker_opcao") or "")
+    decoded = decodificar_opcao_b3(ticker_opcao)
+    if not decoded:
+        return opcao_real
+    if (decoded["mes_venc"], decoded["ano_venc"]) != (mes_v, ano_v):
+        logger.warning(
+            f"{ticker_base}: opção real {ticker_opcao} é do vencimento "
+            f"{decoded['mes_venc']:02d}/{decoded['ano_venc']}, esperado {mes_v:02d}/{ano_v} "
+            "— descartada; usando prêmio estimado"
+        )
+        return None
+    return opcao_real
+
+
 def _montar_estrutura_opcao(ticker_base: str, preco: float, tipo_sinal: str,
                             df: pd.DataFrame, interval: str, verbose: bool,
                             is_backtest: bool = False,
@@ -793,6 +816,9 @@ def _montar_estrutura_opcao(ticker_base: str, preco: float, tipo_sinal: str,
     premio_est   = estimar_premio_otm(preco, strike_ref, dte, hv_20d, tipo_sinal)
 
     # --- INTEGRAÇÃO COM DADOS REAIS (opcoes.net.br) ---
+    # Sempre na chain do vencimento `venc_data` usado em DTE/IV/greeks (B-H1): a chain
+    # padrão do opcoes.net é o mensal mais próximo, que difere do vencimento ideal
+    # quando mes_vencimento_ideal() rola para o mês seguinte (DTE < 15).
     if is_backtest:
         opcao_real = None
     elif vencimento is not None and venc_data:
@@ -803,19 +829,27 @@ def _montar_estrutura_opcao(ticker_base: str, preco: float, tipo_sinal: str,
             candidatos, preco=preco, tipo_sinal=tipo_sinal, moneyness=modo,
             dte=dte, hv_20d=hv_20d, r=get_selic_anual(), strike_teorico=strike_ref,
         )
-        # Semanais só são emitidos quando há contrato real negociado na B3 naquela data.
-        if tipo_venc == "SEMANAL" and opcao_real is None:
-            return None
     elif modo == "OTM":
-        opcao_real = get_real_options_from_opcoes_net(ticker_base, tipo_sinal, strike_ref)
+        opcao_real = get_real_options_from_opcoes_net(
+            ticker_base, tipo_sinal, strike_ref, vencimento_data=venc_data
+        )
     else:
-        candidatos = listar_opcoes_vencimento(ticker_base, tipo_sinal, mes_v, ano_v)
+        candidatos = listar_opcoes_vencimento(
+            ticker_base, tipo_sinal, mes_v, ano_v, vencimento_data=venc_data
+        )
         opcao_real = selecionar_melhor_opcao_por_moneyness(
             candidatos, preco=preco, tipo_sinal=tipo_sinal, moneyness=modo,
             dte=dte, hv_20d=hv_20d, r=get_selic_anual(), strike_teorico=strike_ref,
         )
         if opcao_real is None:
-            opcao_real = get_real_options_from_opcoes_net(ticker_base, tipo_sinal, strike_ref)
+            opcao_real = get_real_options_from_opcoes_net(
+                ticker_base, tipo_sinal, strike_ref, vencimento_data=venc_data
+            )
+
+    opcao_real = _descartar_opcao_de_outro_vencimento(opcao_real, ticker_base, mes_v, ano_v)
+    # Semanais só são emitidos quando há contrato real negociado na B3 naquela data.
+    if not is_backtest and tipo_venc == "SEMANAL" and opcao_real is None:
+        return None
 
     if opcao_real:
         strike_ref = opcao_real["strike_real"]
@@ -832,7 +866,7 @@ def _montar_estrutura_opcao(ticker_base: str, preco: float, tipo_sinal: str,
     # Fallback chain de IV implícita (Camada 1.1): tela -> strikes vizinhos -> HV proxy -> default
     ivs_vizinhos = []
     if preco_tela:
-        viz_kwargs = {"vencimento_data": venc_data} if vencimento is not None and venc_data else {}
+        viz_kwargs = {"vencimento_data": venc_data} if venc_data else {}
         for vizinho in obter_opcoes_vizinhas(
             ticker_base, tipo_sinal, strike_ref, mes_v, ano_v, strike_ref, **viz_kwargs
         ):

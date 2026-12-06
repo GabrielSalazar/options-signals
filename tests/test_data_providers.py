@@ -452,6 +452,41 @@ def test_get_real_options_sem_match_retorna_none(monkeypatch):
     assert dp.get_real_options_from_opcoes_net("PETR4", "CALL", 40.0) is None
 
 
+def test_get_real_options_com_vencimento_data_busca_chain_daquele_vencimento(monkeypatch):
+    """B-H1: com `vencimento_data`, a busca usa a chain exata do vencimento
+    (não a chain padrão = mensal mais próximo) e mantém a seleção por strike."""
+    chamadas = []
+    chain_jan = [
+        _op("PETRA460_2027", "CALL", 46.0, 2.10, negocios=30),
+        _op("PETRA464_2027", "CALL", 46.4, 1.90, negocios=30),
+    ]
+
+    def fake_fetch(ticker, vencimento_data=None):
+        chamadas.append((ticker, vencimento_data))
+        return chain_jan
+
+    monkeypatch.setattr(dp, "cache_get", lambda k: None)
+    monkeypatch.setattr(dp, "cache_set", lambda k, v, ttl=0: None)
+    monkeypatch.setattr(dp, "_fetch_chain", fake_fetch)
+    out = dp.get_real_options_from_opcoes_net("PETR4", "CALL", 46.5, vencimento_data="2027-01-15")
+    assert chamadas == [("PETR4", "2027-01-15")]
+    assert out["ticker_opcao"] == "PETRA464"
+    assert out["strike_real"] == 46.4
+
+
+def test_get_real_options_cache_key_separa_por_vencimento_data(monkeypatch):
+    """O cache do strike não pode devolver a opção do vencimento padrão para uma
+    consulta de outro vencimento (e vice-versa)."""
+    chaves = []
+    monkeypatch.setattr(dp, "cache_get", lambda k: chaves.append(k) or None)
+    monkeypatch.setattr(dp, "cache_set", lambda k, v, ttl=0: None)
+    monkeypatch.setattr(dp, "_fetch_chain", lambda t, vencimento_data=None: [])
+    dp.get_real_options_from_opcoes_net("PETR4", "CALL", 46.5)
+    dp.get_real_options_from_opcoes_net("PETR4", "CALL", 46.5, vencimento_data="2027-01-15")
+    assert len(chaves) == 2 and chaves[0] != chaves[1]
+    assert "2027-01-15" in chaves[1]
+
+
 # ---------------------------------------------------------------------------
 # obter_opcoes_vizinhas / obter_opcao_atm — filtros adicionais
 # ---------------------------------------------------------------------------
@@ -566,3 +601,55 @@ def test_fetch_chain_aceita_success_booleano_e_popula_vencimentos_bova11(monkeyp
     ops = dp.listar_opcoes_vencimento("BOVA11", "PUT", 12, 2026, vencimento_data="2026-12-18")
     assert len(ops) == 1
     assert ops[0]["ticker_opcao"] == "BOVAX51"
+
+
+# ---------------------------------------------------------------------------
+# B-H1: sem fallback silencioso para opções de outro vencimento
+# ---------------------------------------------------------------------------
+
+_VENC_POR_LETRA = {"L": (12, 2026), "A": (1, 2027)}
+
+
+def _decod_por_letra(ticker):
+    mes_ano = _VENC_POR_LETRA.get(ticker[4]) if len(ticker) > 4 else None
+    return {"mes_venc": mes_ano[0], "ano_venc": mes_ano[1]} if mes_ano else {}
+
+
+def test_listar_opcoes_vencimento_sem_fallback_para_outro_mes(monkeypatch):
+    """Chain padrão só com dezembro/2026 e pedido de janeiro/2027 → lista vazia
+    (antes devolvia as de dezembro silenciosamente)."""
+    chain_dez = [
+        _op("PETRL460_2026", "CALL", 46.0, 0.80, negocios=40),
+        _op("PETRL464_2026", "CALL", 46.4, 0.60, negocios=40),
+    ]
+    monkeypatch.setattr(dp, "_fetch_chain", lambda t: chain_dez)
+    monkeypatch.setattr(dp, "decodificar_opcao_b3", _decod_por_letra)
+    assert dp.listar_opcoes_vencimento("PETR4", "CALL", 1, 2027) == []
+
+
+def test_listar_opcoes_vencimento_sem_data_mantem_apenas_o_mes_pedido(monkeypatch):
+    chain = [
+        _op("PETRL464_2026", "CALL", 46.4, 0.60, negocios=40),
+        _op("PETRA464_2027", "CALL", 46.4, 1.90, negocios=40),
+    ]
+    monkeypatch.setattr(dp, "_fetch_chain", lambda t: chain)
+    monkeypatch.setattr(dp, "decodificar_opcao_b3", _decod_por_letra)
+    ops = dp.listar_opcoes_vencimento("PETR4", "CALL", 1, 2027)
+    assert [o["ticker_opcao"] for o in ops] == ["PETRA464"]
+
+
+def test_obter_opcao_atm_com_vencimento_data_busca_chain_daquele_vencimento(monkeypatch):
+    """O job de IV ATM (iv_rank → filtro de IV dos sinais) deve ler a chain do
+    vencimento usado no DTE, não a chain padrão (que após a rolagem é outro mês)."""
+    chamadas = []
+
+    def fake_fetch(ticker, vencimento_data=None):
+        chamadas.append((ticker, vencimento_data))
+        return [_op("PETRA464_2027", "CALL", 46.4, 1.90, negocios=40)]
+
+    monkeypatch.setattr(dp, "_fetch_chain", fake_fetch)
+    monkeypatch.setattr(dp, "decodificar_opcao_b3", _decod_por_letra)
+    atm = dp.obter_opcao_atm("PETR4", preco_spot=46.5, mes_v=1, ano_v=2027,
+                             tipo_alvo="CALL", vencimento_data="2027-01-15")
+    assert chamadas == [("PETR4", "2027-01-15")]
+    assert atm["strike_real"] == 46.4
