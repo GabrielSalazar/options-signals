@@ -1,6 +1,9 @@
 """Testes unitários do módulo de moneyness (ITM, ATM, OTM) e seleção híbrida."""
+import logging
+
 import pytest
 
+from backend.domain import moneyness as moneyness_mod
 from backend.domain.moneyness import (
     CONFIG_MONEYNESS,
     MONEYNESS_MODOS,
@@ -339,3 +342,34 @@ def test_listar_vencimentos_alvo_semanais_reais_e_3_mensais(monkeypatch):
     assert [v["tipo"] for v in alvo_sem].count("SEMANAL") == 0
     assert len(alvo_sem) == 3
     assert all(v["tipo"] == "MENSAL" for v in alvo_sem)
+
+
+# ── _delta_candidato: falhas toleradas deixam rastro DEBUG ────────────────
+
+def test_delta_candidato_falha_de_iv_loga_debug_e_usa_iv_de_hv(monkeypatch, caplog):
+    def _iv_falha(*a, **k):
+        raise RuntimeError("iv sem solução")
+
+    monkeypatch.setattr(moneyness_mod, "implied_volatility", _iv_falha)
+    op = {"strike_real": 105.0, "preco_tela": 2.5}
+
+    with caplog.at_level(logging.DEBUG, logger=moneyness_mod.logger.name):
+        delta = moneyness_mod._delta_candidato(op, 100.0, "CALL", 20 / 252, 0.35, 0.135)
+
+    assert delta is not None and 0.0 < delta < 1.0
+    msgs = [r.getMessage() for r in caplog.records if r.levelno == logging.DEBUG]
+    assert any("iv sem solução" in m and "105" in m for m in msgs)
+
+
+def test_delta_candidato_falha_no_greeks_loga_debug_e_retorna_none(monkeypatch, caplog):
+    def _greeks_falha(*a, **k):
+        raise ValueError("greeks inválidos")
+
+    monkeypatch.setattr(moneyness_mod, "calculate_greeks", _greeks_falha)
+    op = {"strike_real": 105.0, "preco_tela": None}
+
+    with caplog.at_level(logging.DEBUG, logger=moneyness_mod.logger.name):
+        delta = moneyness_mod._delta_candidato(op, 100.0, "CALL", 20 / 252, 0.35, 0.135)
+
+    assert delta is None
+    assert any("greeks inválidos" in r.getMessage() for r in caplog.records if r.levelno == logging.DEBUG)

@@ -887,8 +887,13 @@ def _montar_estrutura_opcao(ticker_base: str, preco: float, tipo_sinal: str,
                         preco, vizinho["strike_real"], T, vizinho["preco_tela"],
                         tipo_sinal, sigma_init=hv_20d,
                     ))
-                except Exception:
-                    pass
+                except Exception as exc:
+                    # Esperado: strike vizinho sem solução de IV (prêmio fora do
+                    # intervalo do modelo). O fallback segue com os demais vizinhos.
+                    logger.debug(
+                        "%s: IV do strike vizinho %s não resolvida (%s: %s)",
+                        ticker_base, vizinho["strike_real"], type(exc).__name__, exc,
+                    )
 
     iv_impl, iv_source = resolver_iv(preco_tela, preco, strike_ref, T, tipo_sinal, hv_20d, ivs_vizinhos)
     iv_mercado = iv_impl if iv_source == "tela" else None
@@ -1408,8 +1413,9 @@ def _analisar_ativo_modos(
             return sinais_emitidos
 
     except Exception as e:
-        if verbose:
-            logger.error(f"✗ Erro {ticker}: {e}")
+        # Sempre loga (com stack trace): cron e SSE rodam com verbose=False e uma
+        # exceção aqui viraria "0 sinais" sem nenhum rastro.
+        logger.exception(f"✗ Erro {ticker}: {e}")
         return []
 
 

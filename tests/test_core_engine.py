@@ -8,6 +8,8 @@ Nota: o filtro de R/R foi removido (era constante e não discriminava sinais);
 os testes relaxam apenas a banda de delta via monkeypatch para exercitar o
 caminho completo de montagem.
 """
+import logging
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -926,6 +928,33 @@ def test_montar_estrutura_excecao_ao_calcular_iv_vizinho_eh_ignorada(monkeypatch
     assert estrutura["iv_impl"] == pytest.approx(0.40)
 
 
+def test_montar_estrutura_excecao_iv_vizinho_loga_debug_com_contexto(monkeypatch, caplog):
+    """B-H3: a falha de IV do vizinho continua tolerada, mas deixa rastro DEBUG
+    com o ticker e o strike (não é mais um `except: pass` mudo)."""
+    from backend.services import core_engine as ce
+
+    monkeypatch.setitem(ce.CONFIG, "delta_min", 0.0)
+    monkeypatch.setitem(ce.CONFIG, "delta_max", 1.0)
+    monkeypatch.setattr(ce, "mes_vencimento_ideal", lambda: (6, 2026, 20))
+    monkeypatch.setattr(ce, "get_real_options_from_opcoes_net",
+                        lambda *a, **k: {"strike_real": 105.0, "preco_tela": 0.0001,
+                                         "ticker_opcao": "X"})
+    monkeypatch.setattr(ce, "obter_opcoes_vizinhas",
+                        lambda *a, **k: [{"strike_real": 107.0, "preco_tela": 9999.0}])
+    monkeypatch.setattr(ce, "implied_volatility",
+                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("falha iv")))
+
+    df = pd.DataFrame({"Close": [100.0] * 25})
+    with caplog.at_level(logging.DEBUG, logger=ce.logger.name):
+        estrutura = ce._montar_estrutura_opcao("PETR4", 100.0, "CALL", df, "1d", verbose=False)
+
+    assert estrutura is not None
+    debug = [r for r in caplog.records if r.levelno == logging.DEBUG and "falha iv" in r.getMessage()]
+    assert len(debug) == 1
+    assert "PETR4" in debug[0].getMessage()
+    assert "107" in debug[0].getMessage()
+
+
 def test_montar_estrutura_vizinho_com_preco_intrinsico_eh_ignorado(monkeypatch):
     """Vizinho cujo preço de tela é <= valor intrínseco não gera IV (linha 274
     `if vizinho["preco_tela"] > intrinsico`) — branch de exclusão exercitado."""
@@ -1144,6 +1173,30 @@ def test_analisar_ativo_excecao_interna_retorna_none_e_loga_com_verbose(monkeypa
 
     assert s is None
     assert any("Erro" in m and "TESTE3" in m and "erro interno" in m for m in caplog.messages)
+
+
+def test_analisar_ativo_excecao_sem_verbose_loga_com_stack_trace(monkeypatch, caplog):
+    """B-H3: cron/SSE usam verbose=False; uma exceção interna NÃO pode virar
+    "0 sinais" sem rastro — deve logar ERROR com ticker e exc_info."""
+    _relax_and_mock(monkeypatch)
+    monkeypatch.setattr(core_engine, "_avaliar_gatilhos",
+                        lambda *a, **k: (_ for _ in ()).throw(RuntimeError("falha silenciosa")))
+    df = _make_df(0)
+
+    with caplog.at_level(logging.ERROR, logger=core_engine.logger.name):
+        s = core_engine.analisar_ativo("TESTE3", "Teste SA", df_provided=df,
+                                       indicators_calculated=True, verbose=False)
+        todos = core_engine.analisar_ativo_todas_series("TESTE3", "Teste SA", df_provided=df,
+                                                        indicators_calculated=True, verbose=False)
+
+    assert s is None
+    assert todos == []
+    registros = [r for r in caplog.records if r.levelno == logging.ERROR and "TESTE3" in r.getMessage()]
+    assert len(registros) == 2
+    for r in registros:
+        assert r.exc_info is not None
+        assert r.exc_info[0] is RuntimeError
+        assert "falha silenciosa" in r.getMessage()
 
 
 def test_analisar_ativo_excecao_sem_verbose_nao_quebra(monkeypatch):

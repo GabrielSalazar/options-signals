@@ -6,9 +6,12 @@ CONFIG global para manter compatibilidade total com o motor e a telemetria atual
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 
 from backend.domain.greeks import calculate_greeks, implied_volatility
+
+logger = logging.getLogger(__name__)
 
 MONEYNESS_MODOS: tuple[str, ...] = ("ITM", "ATM", "OTM")
 
@@ -121,12 +124,20 @@ def _delta_candidato(
                 )
                 if 0.05 <= iv_tela <= 3.0:
                     iv = iv_tela
-            except Exception:
-                pass
+            except Exception as exc:
+                # Esperado: prêmio fora do intervalo do modelo; segue com a IV de HV.
+                logger.debug(
+                    "IV implícita não resolvida (strike=%s, preço_tela=%s): %s: %s",
+                    strike, preco_tela, type(exc).__name__, exc,
+                )
     try:
         greeks = calculate_greeks(preco, strike, T, iv, tipo_sinal, r=r)
         return abs(float(greeks["delta"]))
-    except Exception:
+    except Exception as exc:
+        logger.debug(
+            "delta do candidato descartado (strike=%s, iv=%s): %s: %s",
+            strike, iv, type(exc).__name__, exc,
+        )
         return None
 
 
