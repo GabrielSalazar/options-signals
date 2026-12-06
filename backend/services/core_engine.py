@@ -1377,6 +1377,35 @@ def _analisar_ativo_modos(
                         sinal.update(classificar_setup_e_gestao(sinal))
                     except Exception as e:
                         logger.warning(f"Falha ao classificar setup/gestão de {ticker_base}: {e}")
+                    try:
+                        from backend.domain.confluence import calcular_confluencia, calcular_metricas_opcoes
+                        hv_pct_val = _num_safe(ultimo.get("hv_percentile"), 1)
+                        metricas_op = calcular_metricas_opcoes(
+                            premio=sinal.get("preco_tela") if sinal.get("preco_tela") is not None else sinal.get("premio_est"),
+                            alvo1=sinal.get("alvo1"),
+                            stop=sinal.get("stop"),
+                            prob_profit=(sinal.get("greeks") or {}).get("prob_profit"),
+                            iv_impl=sinal.get("iv_impl"),
+                            hv_20d=sinal.get("hv_20d"),
+                            iv_rank=sinal.get("iv_rank"),
+                            hv_percentile=hv_pct_val,
+                            preco_tela=sinal.get("preco_tela"),
+                            oi=sinal.get("oi"),
+                            spread_pct=sinal.get("spread_pct"),
+                            vol_ratio=sinal.get("vol_ratio"),
+                            dte=sinal.get("dte"),
+                        )
+                        sinal["metricas_opcoes"] = metricas_op
+                        sinal["confluencia"] = calcular_confluencia(
+                            df=df,
+                            tipo_sinal=tipo_sinal,
+                            setup=sinal.get("setup_operacional"),
+                            mtf_alinhado=mtf_alinhado,
+                            iv_rank=sinal.get("iv_rank"),
+                            iv_hv_spread_pp=metricas_op.get("iv_hv_spread_pp"),
+                        )
+                    except Exception as e:
+                        logger.warning(f"Falha ao calcular confluência/métricas de {ticker_base}: {e}")
                     sinais_emitidos.append(sinal)
 
             # Anexa mini-tabela comparativa (ITM · ATM · OTM) do mesmo vencimento em cada sinal

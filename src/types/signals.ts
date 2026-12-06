@@ -32,6 +32,30 @@ export interface AvaliacaoPerfil {
   ressalvas: string[]
 }
 
+export interface ConfluenciaTecnica {
+  estrategia: 'MOMENTUM' | 'REVERSAO' | 'EXPLOSAO'
+  score_confluencia: number
+  engines: {
+    tendencia: number
+    momentum: number
+    reversao: number
+    fluxo: number
+    volatilidade: number
+  }
+  confirmadores: string[]
+  pontos_atencao: string[]
+}
+
+export interface MetricasOpcoes {
+  ev_brl: number | null
+  ev_pct: number | null
+  iv_skew_pp: number | null
+  iv_hv_spread_pp: number | null
+  iv_percentile: number | null
+  iv_term_structure: 'CONTANGO' | 'BACKWARDATION' | 'FLAT'
+  liquidity_score: number
+}
+
 export interface SerieComparativo {
   moneyness: Moneyness
   ticker_opcao: string
@@ -123,6 +147,9 @@ export interface Signal {
   lifecycle_status?: LifecycleStatus | null
   resultado_final_pct?: number | null
   status_updated_at?: string | null
+  // Motor de Confluência em 5 Engines + 4 Métricas de Opções (Fase 4)
+  confluencia?: ConfluenciaTecnica | null
+  metricas_opcoes?: MetricasOpcoes | null
   ativo_tp1?: number | null
   ativo_tp2?: number | null
   absorcao?: boolean | null

@@ -235,6 +235,118 @@ export default function OpportunityInspector({ signal, onClose }: Props) {
                 )}
             </CollapsibleBlock>
 
+            {/* ── 1B. Confluência Técnica (5 Engines 0-100) + 4 Métricas de Opções ── */}
+            {(signal.confluencia || signal.metricas_opcoes) && (
+                <CollapsibleBlock icon={<Target className="w-3.5 h-3.5" />} title="Confluência técnica & métricas">
+                    <div className="space-y-2.5">
+                        {signal.confluencia && (
+                            <div className="space-y-2">
+                                <div className="flex items-center justify-between text-[11px]">
+                                    <span className="font-bold text-dw-ink">
+                                        Perfil: <span className="text-blue-700">{signal.confluencia.estrategia}</span>
+                                    </span>
+                                    <span className="font-mono font-extrabold text-dw-ink">
+                                        {signal.confluencia.score_confluencia}/100
+                                    </span>
+                                </div>
+                                <div className="space-y-1.5">
+                                    {(
+                                        [
+                                            ['Tendência', signal.confluencia.engines.tendencia],
+                                            ['Momentum', signal.confluencia.engines.momentum],
+                                            ['Reversão', signal.confluencia.engines.reversao],
+                                            ['Fluxo', signal.confluencia.engines.fluxo],
+                                            ['Volatilidade', signal.confluencia.engines.volatilidade],
+                                        ] as const
+                                    ).map(([label, val]) => (
+                                        <div key={label} className="space-y-0.5">
+                                            <div className="flex justify-between text-[10px] font-semibold text-dw-ink">
+                                                <span>{label}</span>
+                                                <span className="font-mono font-bold">{val}</span>
+                                            </div>
+                                            <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                                                <div
+                                                    className="h-full rounded-full transition-all"
+                                                    style={{
+                                                        width: `${Math.max(0, Math.min(100, val))}%`,
+                                                        backgroundColor:
+                                                            val >= 70 ? '#059669' : val >= 50 ? '#2563EB' : '#D97706',
+                                                    }}
+                                                />
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                                {signal.confluencia.confirmadores.length > 0 && (
+                                    <div className="flex flex-wrap gap-1 pt-1">
+                                        {signal.confluencia.confirmadores.map((c, idx) => (
+                                            <span
+                                                key={idx}
+                                                className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200"
+                                            >
+                                                ✓ {c}
+                                            </span>
+                                        ))}
+                                    </div>
+                                )}
+                                {signal.confluencia.pontos_atencao.length > 0 && (
+                                    <div className="flex flex-wrap gap-1">
+                                        {signal.confluencia.pontos_atencao.map((a, idx) => (
+                                            <span
+                                                key={idx}
+                                                className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200"
+                                            >
+                                                ⚠ {a}
+                                            </span>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {signal.metricas_opcoes && (
+                            <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-slate-100 text-[11px]">
+                                <div className="rounded-lg border border-slate-200 bg-slate-50/80 px-2 py-1.5">
+                                    <span className="text-[9px] font-bold uppercase text-dw-ink/70 block">Valor Esperado (EV)</span>
+                                    <span
+                                        className={`font-mono font-extrabold ${
+                                            (signal.metricas_opcoes.ev_brl ?? 0) >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                                        }`}
+                                    >
+                                        {signal.metricas_opcoes.ev_brl != null
+                                            ? `R$ ${signal.metricas_opcoes.ev_brl >= 0 ? '+' : ''}${signal.metricas_opcoes.ev_brl.toFixed(2)}`
+                                            : '—'}
+                                        {signal.metricas_opcoes.ev_pct != null
+                                            ? ` (${signal.metricas_opcoes.ev_pct >= 0 ? '+' : ''}${signal.metricas_opcoes.ev_pct.toFixed(0)}%)`
+                                            : ''}
+                                    </span>
+                                </div>
+                                <div className="rounded-lg border border-slate-200 bg-slate-50/80 px-2 py-1.5">
+                                    <span className="text-[9px] font-bold uppercase text-dw-ink/70 block">Liquidez Score</span>
+                                    <span className="font-mono font-extrabold text-dw-ink">
+                                        {signal.metricas_opcoes.liquidity_score}/100
+                                    </span>
+                                </div>
+                                <div className="rounded-lg border border-slate-200 bg-slate-50/80 px-2 py-1.5">
+                                    <span className="text-[9px] font-bold uppercase text-dw-ink/70 block">IV − HV Spread</span>
+                                    <span className="font-mono font-extrabold text-dw-ink">
+                                        {signal.metricas_opcoes.iv_hv_spread_pp != null
+                                            ? `${signal.metricas_opcoes.iv_hv_spread_pp >= 0 ? '+' : ''}${signal.metricas_opcoes.iv_hv_spread_pp.toFixed(1)}pp`
+                                            : '—'}
+                                    </span>
+                                </div>
+                                <div className="rounded-lg border border-slate-200 bg-slate-50/80 px-2 py-1.5">
+                                    <span className="text-[9px] font-bold uppercase text-dw-ink/70 block">Estrutura IV</span>
+                                    <span className="font-mono font-extrabold text-dw-ink">
+                                        {signal.metricas_opcoes.iv_term_structure}
+                                    </span>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                </CollapsibleBlock>
+            )}
+
             {/* ── 2. Gregas e Black-Scholes ── */}
             {signal.greeks && (
                 <CollapsibleBlock icon={<Sigma className="w-3.5 h-3.5" />} title="Gregas e Black-Scholes">

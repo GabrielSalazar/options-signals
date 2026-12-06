@@ -967,6 +967,35 @@ export default function SignalCard({
                             </div>
                         )}
 
+                        {signal.confluencia && (
+                            <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
+                                <div className="flex items-center justify-between">
+                                    <p className="text-[10px] font-bold uppercase tracking-wider text-blue-700">
+                                        Confluência Técnica · {signal.confluencia.estrategia}
+                                    </p>
+                                    <span className="font-mono text-xs font-extrabold text-dw-ink">
+                                        {signal.confluencia.score_confluencia}/100
+                                    </span>
+                                </div>
+                                <div className="grid grid-cols-5 gap-1.5">
+                                    {(
+                                        [
+                                            ['Tend.', signal.confluencia.engines.tendencia],
+                                            ['Mom.', signal.confluencia.engines.momentum],
+                                            ['Rev.', signal.confluencia.engines.reversao],
+                                            ['Fluxo', signal.confluencia.engines.fluxo],
+                                            ['Vol.', signal.confluencia.engines.volatilidade],
+                                        ] as const
+                                    ).map(([lbl, val]) => (
+                                        <div key={lbl} className="rounded-md bg-slate-50 border border-slate-200 p-1.5 text-center">
+                                            <p className="text-[9px] font-semibold text-dw-ink">{lbl}</p>
+                                            <p className="font-mono text-xs font-extrabold text-dw-ink">{val}</p>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
                         {signal.gatilhos?.length > 0 && (
                             <div className="rounded-xl border border-blue-100 bg-blue-50/50 p-3 space-y-1.5">
                                 <p className="text-[10px] font-bold uppercase tracking-wider text-blue-700">

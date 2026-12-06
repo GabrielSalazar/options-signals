@@ -212,7 +212,179 @@ def calcular_indicadores(df: pd.DataFrame) -> pd.DataFrame:
     is_fundo, is_topo = pivots_confirmados(df, ordem=CONFIG["pivot_ordem"])
     df["is_fundo_local"] = is_fundo
     df["is_topo_local"]  = is_topo
+
+    # ── Pacote Indicadores v2 (12 indicadores complementares — todos NaN-safe) ──
+    # 1. Ichimoku Cloud (Tenkan 9, Kijun 26, Senkou A/B 52)
+    tenkan = (h.rolling(9, min_periods=1).max() + l.rolling(9, min_periods=1).min()) / 2.0
+    kijun = (h.rolling(26, min_periods=1).max() + l.rolling(26, min_periods=1).min()) / 2.0
+    senkou_a = ((tenkan + kijun) / 2.0).shift(26).bfill()
+    senkou_b = ((h.rolling(52, min_periods=1).max() + l.rolling(52, min_periods=1).min()) / 2.0).shift(26).bfill()
+    cloud_top = np.maximum(senkou_a, senkou_b)
+    cloud_bot = np.minimum(senkou_a, senkou_b)
+    df["ichimoku_tenkan"] = tenkan
+    df["ichimoku_kijun"] = kijun
+    df["ichimoku_senkou_a"] = senkou_a
+    df["ichimoku_senkou_b"] = senkou_b
+    df["ichimoku_cloud_dir"] = np.where(c > cloud_top, 1, np.where(c < cloud_bot, -1, 0))
+
+    # 2. Aroon (25): Up, Down e Oscilador (-100 a +100)
+    aroon_up, aroon_down = _aroon_manual(h, l, period=25)
+    df["aroon_up"] = aroon_up
+    df["aroon_down"] = aroon_down
+    df["aroon_osc"] = aroon_up - aroon_down
+
+    # 3. Parabolic SAR (direção +1 alta / -1 baixa)
+    psar_vals, psar_dir = _parabolic_sar(h, l, c)
+    df["psar"] = psar_vals
+    df["psar_dir"] = psar_dir
+
+    # 4. Stochastic RSI (0 a 100)
+    rsi_s = df["rsi"].bfill().fillna(50.0)
+    rsi_lo = rsi_s.rolling(14, min_periods=1).min()
+    rsi_hi = rsi_s.rolling(14, min_periods=1).max()
+    df["stoch_rsi"] = np.where(
+        (rsi_hi - rsi_lo) > 1e-9,
+        100.0 * (rsi_s - rsi_lo) / (rsi_hi - rsi_lo + 1e-9),
+        50.0,
+    )
+
+    # 5. TSI (True Strength Index, -100 a +100)
+    pc = c.diff().fillna(0.0)
+    double_pc = pc.ewm(span=25, adjust=False).mean().ewm(span=13, adjust=False).mean()
+    double_abs = pc.abs().ewm(span=25, adjust=False).mean().ewm(span=13, adjust=False).mean()
+    df["tsi"] = np.where(double_abs > 1e-12, 100.0 * double_pc / (double_abs + 1e-12), 0.0)
+
+    # 6. PPO (Percentage Price Oscillator)
+    ema12 = c.ewm(span=12, adjust=False).mean()
+    ema26 = c.ewm(span=26, adjust=False).mean()
+    df["ppo"] = np.where(ema26.abs() > 1e-12, ((ema12 - ema26) / (ema26 + 1e-12)) * 100.0, 0.0)
+    df["ppo_signal"] = pd.Series(df["ppo"], index=df.index).ewm(span=9, adjust=False).mean()
+
+    # 7. Pivot Points Clássicos (baseados na barra anterior — sem look-ahead)
+    prev_h = h.shift(1).bfill()
+    prev_l = l.shift(1).bfill()
+    prev_c = c.shift(1).bfill()
+    pp = (prev_h + prev_l + prev_c) / 3.0
+    df["pivot_p"] = pp
+    df["pivot_r1"] = 2.0 * pp - prev_l
+    df["pivot_s1"] = 2.0 * pp - prev_h
+    df["pivot_r2"] = pp + (prev_h - prev_l)
+    df["pivot_s2"] = pp - (prev_h - prev_l)
+
+    # 8. Accumulation/Distribution Line (A/D) + inclinação 5d
+    ad_line = (df["clv"] * v).cumsum()
+    df["ad_line"] = ad_line
+    ad_ref = ad_line.shift(5).bfill()
+    vol_norm = v.rolling(20, min_periods=1).mean().replace(0, np.nan).fillna(1.0)
+    df["ad_slope"] = ((ad_line - ad_ref) / (vol_norm * 5.0 + 1e-9)).fillna(0.0)
+
+    # 9. HV Percentile (proxy rolling 252d da volatilidade realizada 20d, 0-100)
+    log_ret = np.log(c / c.shift(1).replace(0, np.nan)).fillna(0.0)
+    hv20_series = log_ret.rolling(20, min_periods=5).std().fillna(0.0) * np.sqrt(252) * 100.0
+    df["hv_20_series"] = hv20_series
+    df["hv_percentile"] = (
+        hv20_series.rolling(252, min_periods=20)
+        .apply(lambda w: float(np.sum(w <= w[-1]) / len(w) * 100.0), raw=True)
+        .fillna(50.0)
+    )
+
     return df
+
+
+def _aroon_manual(high: pd.Series, low: pd.Series, period: int = 25) -> tuple[pd.Series, pd.Series]:
+    """Aroon Up e Aroon Down (0 a 100) sem look-ahead."""
+    def _up(vals: np.ndarray) -> float:
+        idx = int(np.argmax(vals))
+        return float(idx) / max(len(vals) - 1, 1) * 100.0
+
+    def _down(vals: np.ndarray) -> float:
+        idx = int(np.argmin(vals))
+        return float(idx) / max(len(vals) - 1, 1) * 100.0
+
+    up = high.rolling(period, min_periods=2).apply(_up, raw=True).fillna(50.0)
+    down = low.rolling(period, min_periods=2).apply(_down, raw=True).fillna(50.0)
+    return up, down
+
+
+def _parabolic_sar(
+    high: pd.Series,
+    low: pd.Series,
+    close: pd.Series,
+    af_start: float = 0.02,
+    af_step: float = 0.02,
+    af_max: float = 0.20,
+) -> tuple[pd.Series, pd.Series]:
+    """Parabolic SAR clássico (Wilder). Retorna (psar, psar_dir: +1 alta / -1 baixa)."""
+    h_arr = high.values.astype(float)
+    l_arr = low.values.astype(float)
+    c_arr = close.values.astype(float)
+    n = len(c_arr)
+    psar = np.copy(l_arr)
+    direction = np.ones(n, dtype=int)
+    if n < 2:
+        return pd.Series(psar, index=close.index), pd.Series(direction, index=close.index)
+
+    bull = bool(c_arr[1] >= c_arr[0])
+    af = af_start
+    ep = h_arr[0] if bull else l_arr[0]
+    psar[0] = l_arr[0] if bull else h_arr[0]
+    direction[0] = 1 if bull else -1
+
+    for i in range(1, n):
+        prev_sar = psar[i - 1]
+        sar = prev_sar + af * (ep - prev_sar)
+        if bull:
+            sar = min(sar, l_arr[i - 1], l_arr[i - 2] if i >= 2 else l_arr[i - 1])
+            if l_arr[i] < sar:
+                bull = False
+                sar = ep
+                ep = l_arr[i]
+                af = af_start
+            else:
+                if h_arr[i] > ep:
+                    ep = h_arr[i]
+                    af = min(af + af_step, af_max)
+        else:
+            sar = max(sar, h_arr[i - 1], h_arr[i - 2] if i >= 2 else h_arr[i - 1])
+            if h_arr[i] > sar:
+                bull = True
+                sar = ep
+                ep = h_arr[i]
+                af = af_start
+            else:
+                if l_arr[i] < ep:
+                    ep = l_arr[i]
+                    af = min(af + af_step, af_max)
+        psar[i] = sar
+        direction[i] = 1 if bull else -1
+
+    return pd.Series(psar, index=close.index), pd.Series(direction, index=close.index)
+
+
+def detectar_divergencia_macd(df: pd.DataFrame, janela: int = 20) -> tuple[bool, bool]:
+    """Divergência entre pivôs confirmados de preço e histograma MACD (sem look-ahead)."""
+    if (
+        "is_fundo_local" not in df.columns
+        or "is_topo_local" not in df.columns
+        or "macd_diff" not in df.columns
+    ):
+        return False, False
+
+    base = df.tail(janela)
+    fundos = base[base["is_fundo_local"]].dropna(subset=["macd_diff"])
+    topos = base[base["is_topo_local"]].dropna(subset=["macd_diff"])
+
+    div_alta = False
+    if len(fundos) >= 2:
+        prev, last = fundos.iloc[-2], fundos.iloc[-1]
+        div_alta = bool(last["Low"] < prev["Low"] and last["macd_diff"] > prev["macd_diff"])
+
+    div_baixa = False
+    if len(topos) >= 2:
+        prev, last = topos.iloc[-2], topos.iloc[-1]
+        div_baixa = bool(last["High"] > prev["High"] and last["macd_diff"] < prev["macd_diff"])
+
+    return div_alta, div_baixa
 
 
 def _ker_kaufman(close: pd.Series, period: int = 10) -> pd.Series:

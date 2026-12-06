@@ -75,16 +75,17 @@ export const PIPELINE_STAGES: PipelineStage[] = [
   },
   {
     step: '03',
-    title: 'Cálculo Vetorial de 25+ Indicadores Técnicos',
+    title: 'Cálculo Vetorial de 35 Indicadores & 5 Engines de Confluência',
     tag: 'Motor de indicadores',
     summary:
-      'Calcula em uma passagem todos os indicadores de tendência, osciladores, fluxo institucional, estrutura de preço e volatilidade.',
+      'Calcula em uma passagem todos os 35 indicadores de tendência, momentum, reversão, fluxo institucional e volatilidade, consolidando-os em 5 engines normalizadas (0–100).',
     details: [
-      'Tendência: EMA 9/21/50/200, SuperTrend, ADX(14), Regressão Linear 20D.',
-      'Osciladores & Fluxo: Estocástico (14,3), RSI(14), CCI(20), MACD(12,26,9), MFI(14), OBV, CMF(20) + Z-Fluxo, Volume Relativo.',
-      'Estrutura & Volatilidade: Suporte/Resistência 20D, Swing High/Low 60D, Donchian 20D, HC Institucional (PUCK), VWAP 20D, Bollinger + Bandwidth, Keltner / TTM Squeeze e ATR(14).',
+      'Tendência: EMA 9/21/50/200, SuperTrend, ADX(14), Ichimoku Cloud, Aroon(25), Parabolic SAR e Regressão Linear 20D.',
+      'Momentum & Reversão: Estocástico (14,3), RSI(14), Stoch RSI, Williams %R, CCI(20), MACD + Divergência MACD, TSI, PPO e Pivot Points (S1/S2/R1/R2).',
+      'Fluxo & Volatilidade: MFI(14), OBV, CMF(20) + Z-Fluxo, A/D Line, Donchian 20D, HC (PUCK), VWAP 20D, Bollinger, Keltner/Squeeze, ATR(14), IV Percentile e IV–HV Spread.',
+      'Confluência Adaptativa: pondera as 5 engines conforme a estratégia (Momentum, Reversão ou Explosão) e calcula EV, IV Skew, Term Structure e Liquidity Score.',
     ],
-    output: 'Matriz completa de indicadores do pregão',
+    output: 'Matriz completa de indicadores + Confluência (0–100)',
   },
   {
     step: '04',
@@ -315,6 +316,41 @@ export const INDICATORS_CATALOG: IndicatorSpec[] = [
     params: 'Spot, Strike, DTE/252, IV, Selic',
     measures: 'Calcula prêmio teórico, Delta, Gamma, Theta/dia, Vega e POP estimada.',
     feeds: 'Seleção ITM/ATM/OTM, Score Ponderado, Card & Montagem',
+  },
+  {
+    name: 'Ichimoku Cloud, Aroon (25) & Parabolic SAR',
+    family: 'Tendência',
+    params: 'Tenkan 9 / Kijun 26 / Senkou 52 · Aroon 25 · SAR (0.02–0.20)',
+    measures: 'Confirmação estrutural de tendência, nuvem de equilíbrio e pontos dinâmicos de reversão.',
+    feeds: 'Engine Tendência (Confluência 0–100)',
+  },
+  {
+    name: 'Stoch RSI, Williams %R, TSI & PPO',
+    family: 'Osciladores',
+    params: 'StochRSI(14) · W%R(14) · TSI(25,13) · PPO(12,26,9)',
+    measures: 'Osciladores de velocidade e exaustão normalizados para medir impulso real sem viés de preço.',
+    feeds: 'Engine Momentum (Confluência 0–100)',
+  },
+  {
+    name: 'Divergência MACD & Pivot Points Clássicos',
+    family: 'Estrutura & Preço',
+    params: 'Pivôs confirmados 20D · P, R1/R2, S1/S2',
+    measures: 'Detecta exaustão de momentum entre pivôs sem look-ahead e níveis objetivos de suporte/resistência.',
+    feeds: 'Engine Reversão (Confluência 0–100)',
+  },
+  {
+    name: 'Accumulation/Distribution (A/D Line)',
+    family: 'Momentum & Fluxo',
+    params: 'CLV × Volume acumulado · Inclinação 5D',
+    measures: 'Mede acumulação ou distribuição institucional contínua ao longo das sessões.',
+    feeds: 'Engine Fluxo (Confluência 0–100)',
+  },
+  {
+    name: 'EV, IV Skew, Term Structure, IV–HV Spread & Liquidity Score',
+    family: 'Volatilidade & Opções',
+    params: 'POP × Alvo1 − (1−POP) × Stop · IV−HV · OI/Spread',
+    measures: 'Avalia valor esperado positivo do contrato, distorção de volatilidade e executabilidade real na B3.',
+    feeds: 'Engine Volatilidade, Bloco Confluência Técnica (Card & Inspetor)',
   },
 ];
 
