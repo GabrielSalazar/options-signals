@@ -532,3 +532,37 @@ def test_get_liquid_options_for_ticker_filtra_invalidos(monkeypatch):
     out = dp.get_liquid_options_for_ticker("PETR4")
     assert len(out) == 1
     assert out[0]["ticker_opcao"] == "PETRC404"
+
+
+def test_fetch_chain_aceita_success_booleano_e_popula_vencimentos_bova11(monkeypatch):
+    mem: dict = {}
+    monkeypatch.setattr(dp, "cache_get", lambda k: mem.get(k))
+    monkeypatch.setattr(dp, "cache_set", lambda k, v, ttl=0: mem.__setitem__(k, v))
+
+    resp = MagicMock()
+    resp.json.return_value = {
+        "success": True,
+        "data": {
+            "vencimentos": [
+                {"value": "2026-12-11", "text": "11/12", "selected": False, "disabled": False,
+                 "dataAttributes": {"du": "4", "m": "0", "w": "W2"}},
+                {"value": "2026-12-18", "text": "18/12", "selected": True, "disabled": False,
+                 "dataAttributes": {"du": "9", "m": "1", "w": ""}},
+            ],
+            "cotacoesOpcoes": [
+                _op("BOVAX51_2026", "PUT", 165.0, 1.64, negocios=120),
+            ],
+        },
+    }
+    monkeypatch.setattr(dp, "get_with_retry", lambda *a, **k: resp)
+
+    chain = dp._fetch_chain("BOVA11")
+    assert len(chain) == 1
+    vencs = dp.obter_vencimentos_reais("BOVA11")
+    assert [(v["data"], v["tipo"], v["codigo_semana"], v["dte"]) for v in vencs] == [
+        ("2026-12-11", "SEMANAL", "W2", 4),
+        ("2026-12-18", "MENSAL", "", 9),
+    ]
+    ops = dp.listar_opcoes_vencimento("BOVA11", "PUT", 12, 2026, vencimento_data="2026-12-18")
+    assert len(ops) == 1
+    assert ops[0]["ticker_opcao"] == "BOVAX51"

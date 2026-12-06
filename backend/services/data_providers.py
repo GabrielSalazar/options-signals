@@ -256,7 +256,7 @@ def _fetch_chain(ticker: str, vencimento_data: Optional[str] = None) -> List[lis
             url = f"{_OPCOES_NET_BASE}?idAcao={ticker}&listarVencimentos=true&cotacoes=true"
         response = get_with_retry(url, timeout=10)
         data = response.json()
-        if data.get("success") != "data":
+        if data.get("success") not in (True, "true", "data"):
             cache_set(cache_key, [], ttl=180)
             return []
         payload = data.get("data", {}) or {}

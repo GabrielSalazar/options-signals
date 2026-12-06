@@ -5,6 +5,10 @@ All notable changes to this project will be documented in this file.
 ## [Não lançado]
 
 ### Fixed
+- **Grade real de opções (`opcoes.net.br`)** ([backend/services/data_providers.py](../backend/services/data_providers.py)):
+  `_fetch_chain` validava `data.get("success") != "data"`, mas a API retorna booleano
+  `"success": True`, descartando todas as séries reais (inclusive `BOVA11`, semanais `W1–W5` e
+  mensais). Corrigido para aceitar `True` e liberada a grade real completa de ações e ETFs.
 - **Liquidez no sinal** ([backend/services/core_engine.py](../backend/services/core_engine.py)):
   `_montar_sinal` não propagava `oi`, `bid`, `ask`, `spread_pct`, `vxbr`, `evento_label` e
   `filtro_liquidez_*` da estrutura para o sinal — Supabase, SignalCard e Telegram recebiam
