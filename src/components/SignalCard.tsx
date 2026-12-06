@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
 import {
     AlertTriangle,
     ArrowRight,
@@ -13,6 +14,7 @@ import {
     ChevronUp,
     Coins,
     Copy,
+    Layers,
     Scale,
     Shield,
     Target,
@@ -21,6 +23,7 @@ import {
 import { Moneyness, NivelQualidade, NivelVolatilidade, SerieComparativo, Signal } from '@/types/signals'
 import { FILTRO_LABEL, PERFIS, descreverAvaliacao } from '@/lib/risk-profile'
 import { classificarVolatilidade } from '@/lib/volatility-filter'
+import { buildMontagemUrl } from '@/lib/montagem-link'
 
 const fmtNum = (v: number | null | undefined, digits = 2): string =>
     v != null && Number.isFinite(v) ? v.toFixed(digits) : '—'
@@ -973,30 +976,41 @@ export default function SignalCard({
                     </div>
                 )}
 
-                {/* ── 8. FOOTER: Detalhamento técnico | Expandir ↓ ── */}
-                <div className="mt-auto pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                {/* ── 8. FOOTER: Detalhamento técnico | Simular | Ver Detalhes ↓ ── */}
+                <div className="mt-auto pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-xs font-bold text-dw-ink">
                         <BarChart3 className="w-3.5 h-3.5 text-blue-600" />
                         Detalhamento técnico
                     </span>
-                    <button
-                        type="button"
-                        className="inline-flex items-center gap-1 px-3 py-1 rounded-lg border border-blue-200 bg-blue-50/60 hover:bg-blue-100/70 text-xs font-semibold text-blue-700 transition-colors"
-                        onClick={(e) => {
-                            e.stopPropagation()
-                            setExpanded(!expanded)
-                        }}
-                    >
-                        {expanded ? (
-                            <>
-                                Recolher <ChevronUp className="w-3.5 h-3.5" />
-                            </>
-                        ) : (
-                            <>
-                                Ver Detalhes <ChevronDown className="w-3.5 h-3.5" />
-                            </>
-                        )}
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                        <Link
+                            href={buildMontagemUrl(signal)}
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-dw-ink transition-colors"
+                            title="Abrir esta opção no Simulador de Montagem B3"
+                        >
+                            <Layers className="w-3 h-3 text-blue-600" />
+                            Simular
+                        </Link>
+                        <button
+                            type="button"
+                            className="inline-flex items-center gap-1 px-3 py-1 rounded-lg border border-blue-200 bg-blue-50/60 hover:bg-blue-100/70 text-xs font-semibold text-blue-700 transition-colors"
+                            onClick={(e) => {
+                                e.stopPropagation()
+                                setExpanded(!expanded)
+                            }}
+                        >
+                            {expanded ? (
+                                <>
+                                    Recolher <ChevronUp className="w-3.5 h-3.5" />
+                                </>
+                            ) : (
+                                <>
+                                    Ver Detalhes <ChevronDown className="w-3.5 h-3.5" />
+                                </>
+                            )}
+                        </button>
+                    </div>
                 </div>
             </div>
         </article>

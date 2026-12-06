@@ -1,0 +1,150 @@
+import type { Signal } from '@/types/signals';
+import type { SimState } from '@/lib/montagem-state';
+import { createSimState } from '@/lib/montagem-state';
+
+export const MONTAGEM_STORAGE_KEY = 'options_signals_montagem_state_v1';
+export const PORTFOLIO_STORAGE_KEY = 'options_signals_portfolio_positions_v1';
+
+export interface MontagemQueryParams {
+  tk: string;
+  type: 'C' | 'P';
+  strike?: number;
+  exp?: string;
+  spot?: number;
+  series?: string;
+}
+
+export function buildMontagemUrl(
+  signal: Pick<
+    Signal,
+    'ticker' | 'tipo_sinal' | 'strike_ref' | 'vencimento_data' | 'preco_acao' | 'ticker_opcao'
+  >
+): string {
+  const params = new URLSearchParams();
+  params.set('tk', signal.ticker.toUpperCase());
+  params.set('type', signal.tipo_sinal === 'PUT' ? 'P' : 'C');
+  if (signal.strike_ref != null && Number.isFinite(signal.strike_ref) && signal.strike_ref > 0) {
+    params.set('strike', signal.strike_ref.toFixed(2));
+  }
+  if (signal.vencimento_data && /^\d{4}-\d{2}-\d{2}$/.test(signal.vencimento_data)) {
+    params.set('exp', signal.vencimento_data);
+  }
+  if (signal.preco_acao != null && Number.isFinite(signal.preco_acao) && signal.preco_acao > 0) {
+    params.set('spot', signal.preco_acao.toFixed(2));
+  }
+  if (signal.ticker_opcao && !signal.ticker_opcao.startsWith('N/A')) {
+    params.set('series', signal.ticker_opcao);
+  }
+  return `/montagem?${params.toString()}`;
+}
+
+export function parseMontagemQuery(search: string): MontagemQueryParams | null {
+  const params = new URLSearchParams(search);
+  const rawTk = params.get('tk')?.trim().toUpperCase();
+  if (!rawTk || !/^[A-Z]{4}\d{1,2}$/.test(rawTk)) return null;
+
+  const rawType = params.get('type')?.trim().toUpperCase();
+  const type: 'C' | 'P' = rawType === 'P' || rawType === 'PUT' ? 'P' : 'C';
+
+  const strikeNum = Number(params.get('strike'));
+  const strike = Number.isFinite(strikeNum) && strikeNum > 0 ? strikeNum : undefined;
+
+  const spotNum = Number(params.get('spot'));
+  const spot = Number.isFinite(spotNum) && spotNum > 0 ? spotNum : undefined;
+
+  const rawExp = params.get('exp')?.trim();
+  const exp = rawExp && /^\d{4}-\d{2}-\d{2}$/.test(rawExp) ? rawExp : undefined;
+
+  const series = params.get('series')?.trim() || undefined;
+
+  return { tk: rawTk, type, strike, exp, spot, series };
+}
+
+export function isoDateToUtcMs(iso: string): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+  const [y, m, d] = iso.split('-').map(Number);
+  if (!y || !m || !d) return null;
+  return Date.UTC(y, m - 1, d);
+}
+
+export function saveMontagemState(state: SimState): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const payload = {
+      ops: state.ops,
+      events: state.events,
+      cfg: state.cfg,
+      sel: state.sel,
+      mktTk: state.mktTk,
+      nextId: state.nextId,
+      simDate: state.simDate,
+      assets: state.assets,
+    };
+    window.localStorage.setItem(MONTAGEM_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function loadMontagemState(): SimState | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(MONTAGEM_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SimState>;
+    if (!Array.isArray(parsed.ops) || !parsed.cfg) return null;
+    const base = createSimState();
+    return {
+      ...base,
+      simDate: typeof parsed.simDate === 'number' ? parsed.simDate : base.simDate,
+      assets: { ...base.assets, ...(parsed.assets ?? {}) },
+      cfg: { ...base.cfg, ...parsed.cfg },
+      ops: parsed.ops,
+      events: Array.isArray(parsed.events) ? parsed.events : base.events,
+      sel: typeof parsed.sel === 'number' || parsed.sel === null ? parsed.sel : base.sel,
+      mktTk: typeof parsed.mktTk === 'string' && parsed.mktTk ? parsed.mktTk : base.mktTk,
+      nextId: typeof parsed.nextId === 'number' ? parsed.nextId : base.nextId,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function clearMontagemState(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(MONTAGEM_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function loadPortfolioPositions<T>(): T[] | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(PORTFOLIO_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function savePortfolioPositions<T>(positions: T[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(PORTFOLIO_STORAGE_KEY, JSON.stringify(positions));
+  } catch {
+    // ignore
+  }
+}
+
+export function clearPortfolioPositions(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(PORTFOLIO_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}

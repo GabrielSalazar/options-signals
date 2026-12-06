@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowRight,
@@ -28,6 +28,11 @@ import {
 import { calcAll } from '@/lib/black-scholes';
 import { fmtCcy, fmtNum } from '@/lib/format';
 import { B3_CATALOG_MAP } from '@/lib/montagem-b3-catalog';
+import {
+  clearPortfolioPositions,
+  loadPortfolioPositions,
+  savePortfolioPositions,
+} from '@/lib/montagem-link';
 
 type PosType = 'call' | 'put' | 'stock';
 
@@ -54,6 +59,23 @@ export default function PortfolioDashboard() {
   const [positions, setPositions] = useState<Position[]>(INITIAL_POSITIONS);
   const [newTicker, setNewTicker] = useState('BOVA11');
   const [newType, setNewType] = useState<PosType>('call');
+  const hydratedRef = useRef(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const saved = loadPortfolioPositions<Position>();
+      if (saved && saved.length > 0) {
+        setPositions(saved);
+      }
+      hydratedRef.current = true;
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    savePortfolioPositions(positions);
+  }, [positions]);
 
   const r = 14.25 / 100;
   const q = 0;
@@ -307,11 +329,15 @@ export default function PortfolioDashboard() {
               </button>
               <button
                 type="button"
-                onClick={() => setPositions(INITIAL_POSITIONS)}
+                onClick={() => {
+                  clearPortfolioPositions();
+                  setPositions(INITIAL_POSITIONS);
+                }}
                 title="Restaurar book exemplo"
                 className="h-8 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-dw-ink inline-flex items-center gap-1"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
+                Restaurar exemplo
               </button>
             </div>
           </div>

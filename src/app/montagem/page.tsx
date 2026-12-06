@@ -52,6 +52,13 @@ import {
   B3_INITIAL_SYNC_TICKERS,
   B3_TIER_LABELS,
 } from '@/lib/montagem-b3-catalog';
+import {
+  clearMontagemState,
+  isoDateToUtcMs,
+  loadMontagemState,
+  parseMontagemQuery,
+  saveMontagemState,
+} from '@/lib/montagem-link';
 import { Sparkline } from '@/components/montagem/MontagemCharts';
 import { ExecModal, type ExecModalSpec, LegsTable } from '@/components/montagem/MontagemShared';
 import {
@@ -118,6 +125,7 @@ export default function MontagemPage() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastSeq = useRef(0);
   const userModifiedRef = useRef(false);
+  const hydratedRef = useRef(false);
   const syncedTickersRef = useRef<Set<string>>(new Set());
   const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'live' | 'offline'>('syncing');
   const [syncTime, setSyncTime] = useState<string | null>(null);
@@ -252,13 +260,71 @@ export default function MontagemPage() {
     [pushToasts]
   );
 
-  // Sincroniza automaticamente os principais ativos B3 ao abrir a página
+  // Hidrata carteira salva em localStorage e aplica query params vindos do Scanner (?tk=...&type=...&strike=...&exp=...)
   useEffect(() => {
     const timer = setTimeout(() => {
-      void syncLiveB3([...B3_INITIAL_SYNC_TICKERS], false);
+      const saved = loadMontagemState();
+      const baseState = saved ?? createSimState();
+      if (saved) {
+        userModifiedRef.current = true;
+      }
+
+      const q = typeof window !== 'undefined' ? parseMontagemQuery(window.location.search) : null;
+      if (q) {
+        userModifiedRef.current = true;
+        const next = cloneState(baseState);
+        if (!next.assets[q.tk]) {
+          const spot = q.spot ?? 30;
+          const step = spot >= 50 ? 1.0 : spot >= 15 ? 0.5 : 0.25;
+          next.assets[q.tk] = { spot: r2(spot), base: r2(spot), iv: 0.30, iv0: 0.30, hv: 0.28, step };
+        } else if (q.spot) {
+          next.assets[q.tk].spot = r2(q.spot);
+          next.assets[q.tk].base = r2(q.spot);
+        }
+        next.mktTk = q.tk;
+        setState(next);
+
+        const asset = next.assets[q.tk];
+        const baseDraft = createDraft(q.tk, asset, next.simDate);
+        const tpl = q.type === 'P' ? 'long_put' : 'long_call';
+        const strike = q.strike ? r2(q.strike) : baseDraft.K;
+        const parsedExp = q.exp ? isoDateToUtcMs(q.exp) : null;
+        const exp = parsedExp && parsedExp > next.simDate ? parsedExp : baseDraft.exp;
+
+        setDraft({
+          ...baseDraft,
+          tk: q.tk,
+          tpl,
+          K: strike,
+          exp,
+          legs: [{ side: 1, type: q.type, K: strike, qty: baseDraft.qty, exp }],
+        });
+        setTab('build');
+        pushToasts([
+          {
+            msg: `Oportunidade carregada do Scanner: ${q.tk} ${q.type === 'P' ? 'PUT' : 'CALL'} K=R$ ${fmtN(strike)}${q.series ? ` (${q.series})` : ''}.`,
+            kind: 'pos',
+          },
+        ]);
+        const initialList = Array.from(new Set([q.tk, ...B3_INITIAL_SYNC_TICKERS]));
+        void syncLiveB3(initialList, false);
+      } else {
+        if (saved) {
+          setState(saved);
+        }
+        void syncLiveB3([...B3_INITIAL_SYNC_TICKERS], false);
+      }
+
+      hydratedRef.current = true;
     }, 0);
     return () => clearTimeout(timer);
-  }, [syncLiveB3]);
+  }, [syncLiveB3, pushToasts]);
+
+  // Persiste automaticamente a carteira em localStorage após hidratação
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    saveMontagemState(state);
+  }, [state]);
 
   // Helper para sincronizar sob demanda qualquer ativo B3 selecionado ainda não consultado
   const ensureTickerSynced = useCallback(
@@ -780,6 +846,23 @@ export default function MontagemPage() {
                       className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-bold text-dw-ink tabular-nums"
                     />
                   </label>
+                  <div className="pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearMontagemState();
+                        userModifiedRef.current = false;
+                        const fresh = createSimState();
+                        setState(fresh);
+                        setDraft(createDraft(fresh.mktTk, fresh.assets[fresh.mktTk], fresh.simDate));
+                        pushToasts([{ msg: 'Carteira restaurada para o exemplo padrão.', kind: 'pos' }]);
+                      }}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-xs font-bold text-rose-700 transition"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Restaurar carteira exemplo
+                    </button>
+                  </div>
                 </div>
               </details>
             </div>

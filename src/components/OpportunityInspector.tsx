@@ -20,6 +20,7 @@ import {
 import type { Signal } from '@/types/signals';
 import { formatVencimentoCurto } from '@/components/SignalCard';
 import { FILTRO_LABEL, PERFIS, descreverAvaliacao } from '@/lib/risk-profile';
+import { buildMontagemUrl } from '@/lib/montagem-link';
 
 const fmtNum = (v: number | null | undefined, digits = 2): string =>
     v != null && Number.isFinite(v) ? v.toFixed(digits) : '—';
@@ -356,23 +357,32 @@ export default function OpportunityInspector({ signal, onClose }: Props) {
             </CollapsibleBlock>
 
             {/* ── Ações do rodapé ── */}
-            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200">
-                <button
-                    type="button"
-                    disabled={!hasRealCode}
-                    onClick={handleCopy}
-                    className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold transition-colors"
-                >
-                    {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                    {copied ? 'Copiado!' : hasRealCode ? `Copiar ${signal.ticker_opcao}` : 'Série estimada'}
-                </button>
+            <div className="space-y-2 pt-2 border-t border-slate-200">
                 <Link
-                    href="/portfolio"
-                    className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-dw-ink text-xs font-bold transition-colors"
+                    href={buildMontagemUrl(signal)}
+                    className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-[#0F2440] hover:bg-[#1a365d] text-white text-xs font-bold transition-colors"
                 >
-                    <Bookmark className="w-3.5 h-3.5" />
-                    Portfólio
+                    <Layers className="w-3.5 h-3.5" />
+                    Simular na Montagem
                 </Link>
+                <div className="grid grid-cols-2 gap-2">
+                    <button
+                        type="button"
+                        disabled={!hasRealCode}
+                        onClick={handleCopy}
+                        className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold transition-colors"
+                    >
+                        {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        {copied ? 'Copiado!' : hasRealCode ? `Copiar ${signal.ticker_opcao}` : 'Série estimada'}
+                    </button>
+                    <Link
+                        href="/portfolio"
+                        className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-dw-ink text-xs font-bold transition-colors"
+                    >
+                        <Bookmark className="w-3.5 h-3.5" />
+                        Portfólio
+                    </Link>
+                </div>
             </div>
         </aside>
     );
