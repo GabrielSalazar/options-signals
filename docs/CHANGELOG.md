@@ -4,6 +4,21 @@ All notable changes to this project will be documented in this file.
 
 ## [Não lançado]
 
+### Security (incidente de 2026-12-06)
+- **Chave secreta do Supabase no JavaScript público**: `NEXT_PUBLIC_SUPABASE_ANON_KEY` no Vercel continha a chave
+  `sb_secret_` (variável atualizada em 25/05), embutida no bundle do site. Ações fora do código: revogar a chave no
+  Supabase, recriar a variável com a chave publicável (tipo Config) e remover `SUPABASE_SERVICE_ROLE_KEY` do Vercel.
+- **Trava no build** ([public-env-guard.mjs](../scripts/public-env-guard.mjs)): `prebuild` falha se alguma
+  `NEXT_PUBLIC_*` tiver chave `sb_secret_` ou JWT `service_role`; `postbuild` varre `.next/static` atrás do mesmo.
+  Roda no Vercel e no CI via `npm run build`.
+- **RLS de `signals`** ([020_rls_endurecimento.sql](../supabase/migrations/020_rls_endurecimento.sql)): removidas as
+  policies de escrita abertas a `PUBLIC` (entre elas `service_role pode inserir` com `WITH CHECK (true)`) e as leituras
+  duplicadas; ficam `anon_read_signals` e `service_role_full_access`. Já aplicado em produção; a migração registra o
+  estado e liga RLS em todas as tabelas do app.
+- **Removidas** as rotas `/api/auth/register` (cadastro aberto, e-mail já confirmado, sem limite) e `/api/db/signals`
+  (POST inseria dados arbitrários com a chave de serviço), além de `supabase-admin.ts` e `supabase-db.ts` (sem uso;
+  mutações direto do navegador). A remoção entrou no commit `dc1ab20` (mensagem de estilo de UI, feito em paralelo).
+
 ### Added (Montagem — Simulador de Opções B3)
 - **Novo menu `Montagem` (`/montagem`)** ([page.tsx](../src/app/montagem/page.tsx), [SiteNav.tsx](../src/components/SiteNav.tsx), [SiteFooter.tsx](../src/components/SiteFooter.tsx)):
   simulador interativo de estruturas de opções B3 com motor Black-Scholes 252 DU ([montagem-engine.ts](../src/lib/montagem-engine.ts)),
