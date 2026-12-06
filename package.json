@@ -5,7 +5,9 @@
   "scripts": {
     "dev": "next dev",
     "dev:api": "uvicorn backend.api.main:app --host 0.0.0.0 --port 8000 --reload",
+    "prebuild": "node scripts/public-env-guard.mjs env",
     "build": "next build",
+    "postbuild": "node scripts/public-env-guard.mjs bundle .next/static",
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
