@@ -8,6 +8,7 @@ import { ALL_B3_TICKERS, isTickerValido, MENSAGEM_TICKER_INVALIDO } from '@/lib/
 import { Moneyness, SerieComparativo, Signal } from '@/types/signals';
 import SignalCard, { formatVencimentoCurto } from '@/components/SignalCard';
 import OpportunityInspector from '@/components/OpportunityInspector';
+import ScanInterrompidoBanner from '@/components/ScanInterrompidoBanner';
 import ScannerFilterPanel, {
     DEFAULT_SCANNER_FILTERS,
     getSignalVencimentoKey,
@@ -118,6 +119,7 @@ export default function ScannerPage() {
     const [searchedTicker, setSearchedTicker] = useState('');
     const [isBatchScan, setIsBatchScan] = useState(false);
     const [sseProgress, setSseProgress] = useState({ completed: 0, total: 0, lastTicker: '' });
+    const [scanInterrompido, setScanInterrompido] = useState<{ concluidos: number; total: number } | null>(null);
     const [filters, setFilters] = useState<ScannerFiltersState>(DEFAULT_SCANNER_FILTERS);
     const [lastScanAt, setLastScanAt] = useState<string | null>(null);
 
@@ -288,11 +290,10 @@ export default function ScannerPage() {
         return true;
     }, [filters]);
 
-    const handleScan = async (e?: React.FormEvent) => {
-        if (e) e.preventDefault();
+    // tickerAlvo vazio = scan em lote (SSE); preenchido = scan de um único ativo.
+    const executarScan = async (tickerAlvo: string) => {
         if (backendStatus !== 'online') return;
 
-        const tickerAlvo = ticker.trim();
         if (tickerAlvo && !isTickerValido(tickerAlvo)) {
             setError(MENSAGEM_TICKER_INVALIDO);
             return;
@@ -302,11 +303,12 @@ export default function ScannerPage() {
 
         setLoading(true);
         setError('');
+        setScanInterrompido(null);
         setResults([]);
         setSearchedTicker('');
         setSelectedUid(null);
         setCollapsedTickers({});
-        const isBatch = !ticker.trim();
+        const isBatch = !tickerAlvo;
         setIsBatchScan(isBatch);
 
         if (isBatch) {
@@ -316,12 +318,15 @@ export default function ScannerPage() {
             const es = new EventSource(`${backendUrl}/signals/scan/stream?tickers=${tickersParam}&moneyness=ALL`);
             esRef.current = es;
             const accumulated: Signal[] = [];
+            // Último progresso recebido; o state sseProgress ficaria obsoleto dentro deste closure.
+            let ultimoProgresso = { completed: 0, total: ALL_B3_TICKERS.length };
 
             es.onmessage = (event) => {
                 if (!mountedRef.current) { es.close(); return; }
                 try {
                     const data = JSON.parse(event.data);
                     if (data.type === 'progress') {
+                        ultimoProgresso = { completed: data.completed, total: data.total };
                         setSseProgress({ completed: data.completed, total: data.total, lastTicker: data.ticker });
                         const batchSignals: Signal[] = Array.isArray(data.signals)
                             ? data.signals
@@ -336,6 +341,7 @@ export default function ScannerPage() {
                         es.close();
                         esRef.current = null;
                         setLoading(false);
+                        setScanInterrompido(null);
                         const label = `${ALL_B3_TICKERS.length} ativos B3`;
                         setSearchedTicker(label);
                         if (accumulated.length === 0) {
@@ -356,17 +362,25 @@ export default function ScannerPage() {
                 esRef.current = null;
                 if (!mountedRef.current) return;
                 setLoading(false);
-                if (accumulated.length === 0) setError('Erro na conexão com o backend. Tente novamente.');
+                if (accumulated.length === 0) {
+                    setError('Erro na conexão com o backend. Tente novamente.');
+                } else {
+                    // Resultados parciais não entram no cache: só o evento 'done' o grava.
+                    setScanInterrompido({
+                        concluidos: ultimoProgresso.completed,
+                        total: ultimoProgresso.total,
+                    });
+                }
             };
         } else {
             try {
-                const data = await fetchScan(ticker.trim(), { moneyness: 'ALL' });
+                const data = await fetchScan(tickerAlvo, { moneyness: 'ALL' });
                 const signals: Signal[] = Array.isArray(data.sinais)
                     ? data.sinais
                     : data.sinal
                         ? [data.sinal]
                         : [];
-                const tickerLabel = ticker.trim().toUpperCase();
+                const tickerLabel = tickerAlvo.toUpperCase();
                 setSearchedTicker(tickerLabel);
                 if (signals.length > 0) {
                     setResults(signals);
@@ -383,6 +397,17 @@ export default function ScannerPage() {
                 setLoading(false);
             }
         }
+    };
+
+    const handleScan = (e?: React.FormEvent) => {
+        if (e) e.preventDefault();
+        return executarScan(ticker.trim());
+    };
+
+    // Refaz o scan completo (todos os ativos) — usado pelo aviso de scan interrompido.
+    const retentarScanCompleto = () => {
+        setTicker('');
+        return executarScan('');
     };
 
     const visiveis = useMemo(() => {
@@ -672,6 +697,14 @@ export default function ScannerPage() {
                     <AlertCircle className="w-5 h-5 shrink-0" />
                     <p className="text-sm font-semibold">{error}</p>
                 </div>
+            )}
+
+            {scanInterrompido && (
+                <ScanInterrompidoBanner
+                    concluidos={scanInterrompido.concluidos}
+                    total={scanInterrompido.total}
+                    onRetry={retentarScanCompleto}
+                />
             )}
 
             {/* ── WORKSPACE MASTER-DETAIL (Filtros + Oportunidades | Análise da Oportunidade) ── */}
