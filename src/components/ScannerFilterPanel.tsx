@@ -2,20 +2,20 @@
 
 import React, { useMemo, useState } from 'react';
 import {
-    Activity,
+    ArrowLeftRight,
     Calendar,
     ChevronDown,
     ChevronUp,
-    Compass,
+    Filter,
     Gauge,
     Layers,
-    RotateCcw,
     Search,
-    ShieldCheck,
+    Shield,
     SlidersHorizontal,
-    Sparkles,
+    Target,
+    Trash2,
     TrendingUp,
-    UserCheck,
+    X,
 } from 'lucide-react';
 import { Slider } from '@/components/ui/slider';
 import type { SetupOperacional, Signal, TipoVencimento } from '@/types/signals';
@@ -36,7 +36,7 @@ export interface ScannerFiltersState {
     preset: PresetEstrategia;
     direcao: FiltroDirecao;
     tipoVencimento: FiltroTipoVencimento;
-    vencimentoData: string; // '' = todas as datas
+    vencimentoData: string;
     moneyness: FiltroMoneyness;
     volatilidade: FiltroVolatilidade;
     filtroSetup: FiltroSetup;
@@ -47,14 +47,13 @@ export interface ScannerFiltersState {
     apenasRsIbov: boolean;
     apenasSqueeze: boolean;
     filtroTicker: string;
-    // Filtros avançados numéricos
     minScore: number;
     minDTE: number | null;
     maxDTE: number | null;
     minDelta: number | null;
     maxDelta: number | null;
-    minVolumeK: number; // em milhares de ações/dia (vol_media_20 / 1000)
-    maxPremio: number | null; // prêmio máximo da opção em R$
+    minVolumeK: number;
+    maxPremio: number | null;
 }
 
 export const DEFAULT_SCANNER_FILTERS: ScannerFiltersState = {
@@ -94,12 +93,22 @@ const SETUP_FILTER_OPTIONS: { id: FiltroSetup; label: string; title: string }[] 
 ];
 
 const VOL_ACTIVE_STYLE: Record<FiltroVolatilidade, { background: string; color: string; borderColor: string }> = {
-    TODAS: { background: 'var(--dw-blue)', color: '#fff', borderColor: 'var(--dw-blue)' },
+    TODAS: { background: '#2563EB', color: '#fff', borderColor: '#2563EB' },
     BAIXISSIMA: { background: '#0E7490', color: '#fff', borderColor: '#0E7490' },
     BAIXA: { background: '#047857', color: '#fff', borderColor: '#047857' },
-    ALTA: { background: '#B45309', color: '#fff', borderColor: '#B45309' },
+    ALTA: { background: '#C2410C', color: '#fff', borderColor: '#C2410C' },
     ALTISSIMA: { background: '#B91C1C', color: '#fff', borderColor: '#B91C1C' },
 };
+
+type FilterTabId =
+    | 'vencimento'
+    | 'estrategia'
+    | 'direcao'
+    | 'moneyness'
+    | 'volatilidade'
+    | 'setup'
+    | 'risco'
+    | 'avancados';
 
 export function getSignalVencimentoKey(signal: Signal): string {
     if (signal.vencimento_data && /^\d{4}-\d{2}-\d{2}$/.test(signal.vencimento_data)) {
@@ -166,41 +175,10 @@ export function contarFiltrosAtivos(f: ScannerFiltersState): number {
     return n;
 }
 
-interface FilterSectionProps {
-    icon: React.ReactNode;
-    title: string;
-    subtitle?: string;
-    children: React.ReactNode;
-    className?: string;
-}
-
-function FilterSection({ icon, title, subtitle, children, className = '' }: FilterSectionProps) {
-    return (
-        <div
-            className={`rounded-lg border border-dw-rule-soft bg-[#FAFBFD] p-3 flex flex-col gap-2 ${className}`}
-        >
-            <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-dw-ink">
-                    <span className="text-dw-blue">{icon}</span>
-                    {title}
-                </span>
-                {subtitle && (
-                    <span className="text-[10px] text-dw-ink">{subtitle}</span>
-                )}
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">{children}</div>
-        </div>
-    );
-}
-
 interface Props {
     results: Signal[];
     visiveisCount: number;
     ativosUnicos: number;
-    searchedTicker: string;
-    lastScanLabel: string | null;
-    loading: boolean;
-    isBatchScan: boolean;
     filters: ScannerFiltersState;
     onChange: <K extends keyof ScannerFiltersState>(key: K, value: ScannerFiltersState[K]) => void;
     onPatch: (patch: Partial<ScannerFiltersState>) => void;
@@ -210,17 +188,16 @@ interface Props {
 export default function ScannerFilterPanel({
     results,
     visiveisCount,
-    ativosUnicos,
-    searchedTicker,
-    lastScanLabel,
-    loading,
-    isBatchScan,
     filters,
     onChange,
     onPatch,
     onReset,
 }: Props) {
-    const [showAdvanced, setShowAdvanced] = useState(false);
+    const [openTab, setOpenTab] = useState<FilterTabId | null>(null);
+
+    const toggleTab = (tab: FilterTabId) => {
+        setOpenTab((prev) => (prev === tab ? null : tab));
+    };
 
     const vencimentosDisponiveis = useMemo(() => {
         const map = new Map<
@@ -259,54 +236,209 @@ export default function ScannerFilterPanel({
 
     const filtrosAtivos = contarFiltrosAtivos(filters);
     const avancadosAtivos = contarFiltrosAvancadosAtivos(filters);
-    const ocultos = results.length - visiveisCount;
+    const riscoCount =
+        (filters.perfil !== 'TODOS' ? 1 : 0) +
+        (filters.apenasSemRuido ? 1 : 0) +
+        (filters.apenasSemVetos ? 1 : 0) +
+        (filters.apenasSemanalAlinhado ? 1 : 0) +
+        (filters.apenasRsIbov ? 1 : 0) +
+        (filters.apenasSqueeze ? 1 : 0);
+
+    const activeChips = useMemo(() => {
+        const chips: { id: string; label: string; onRemove: () => void }[] = [];
+        if (filters.tipoVencimento !== 'TODOS') {
+            chips.push({
+                id: 'tipoVenc',
+                label: filters.tipoVencimento === 'SEMANAL' ? 'Semanais' : 'Mensais',
+                onRemove: () => onChange('tipoVencimento', 'TODOS'),
+            });
+        }
+        if (filters.vencimentoData) {
+            chips.push({
+                id: 'vencData',
+                label: `Venc: ${formatVencimentoChip(filters.vencimentoData)}`,
+                onRemove: () => onChange('vencimentoData', ''),
+            });
+        }
+        if (filters.preset !== 'TODOS') {
+            const p = PRESETS_ESTRATEGIA.find((x) => x.id === filters.preset);
+            chips.push({
+                id: 'preset',
+                label: p?.label ?? filters.preset,
+                onRemove: () => onChange('preset', 'TODOS'),
+            });
+        }
+        if (filters.direcao !== 'TODAS') {
+            chips.push({
+                id: 'direcao',
+                label: filters.direcao === 'CALL' ? 'CALL Alta' : 'PUT Baixa',
+                onRemove: () => onChange('direcao', 'TODAS'),
+            });
+        }
+        if (filters.moneyness !== 'TODAS') {
+            chips.push({
+                id: 'moneyness',
+                label: filters.moneyness,
+                onRemove: () => onChange('moneyness', 'TODAS'),
+            });
+        }
+        if (filters.volatilidade !== 'TODAS') {
+            chips.push({
+                id: 'vol',
+                label: `Vol: ${VOLATILIDADE_LABEL[filters.volatilidade]}`,
+                onRemove: () => onChange('volatilidade', 'TODAS'),
+            });
+        }
+        if (filters.filtroSetup !== 'TODOS') {
+            const s = SETUP_FILTER_OPTIONS.find((x) => x.id === filters.filtroSetup);
+            chips.push({
+                id: 'setup',
+                label: s?.label ?? filters.filtroSetup,
+                onRemove: () => onChange('filtroSetup', 'TODOS'),
+            });
+        }
+        if (filters.perfil !== 'TODOS') {
+            chips.push({
+                id: 'perfil',
+                label: FILTRO_LABEL[filters.perfil],
+                onRemove: () => onChange('perfil', 'TODOS'),
+            });
+        }
+        if (filters.apenasSemRuido) {
+            chips.push({ id: 'semRuido', label: 'Sem ruído', onRemove: () => onChange('apenasSemRuido', false) });
+        }
+        if (filters.apenasSemVetos) {
+            chips.push({ id: 'semVetos', label: 'Sem vetos', onRemove: () => onChange('apenasSemVetos', false) });
+        }
+        if (filters.apenasSemanalAlinhado) {
+            chips.push({ id: 'semanal', label: 'Semanal ✓', onRemove: () => onChange('apenasSemanalAlinhado', false) });
+        }
+        if (filters.apenasRsIbov) {
+            chips.push({ id: 'rsIbov', label: 'RS vs IBOV ✓', onRemove: () => onChange('apenasRsIbov', false) });
+        }
+        if (filters.apenasSqueeze) {
+            chips.push({ id: 'squeeze', label: 'Squeeze ⚡', onRemove: () => onChange('apenasSqueeze', false) });
+        }
+        if (filters.minScore > 0) {
+            chips.push({ id: 'score', label: `Score ≥ ${filters.minScore}`, onRemove: () => onChange('minScore', 0) });
+        }
+        if (filters.minDTE != null || filters.maxDTE != null) {
+            chips.push({
+                id: 'dte',
+                label: `DTE ${filters.minDTE ?? 0}–${filters.maxDTE ?? 90}d`,
+                onRemove: () => onPatch({ minDTE: null, maxDTE: null }),
+            });
+        }
+        if (filters.minDelta != null || filters.maxDelta != null) {
+            chips.push({
+                id: 'delta',
+                label: `|Δ| ${(filters.minDelta ?? 0).toFixed(2)}–${(filters.maxDelta ?? 1).toFixed(2)}`,
+                onRemove: () => onPatch({ minDelta: null, maxDelta: null }),
+            });
+        }
+        if (filters.minVolumeK > 0) {
+            chips.push({
+                id: 'volMin',
+                label: formatVolumeAcoes(filters.minVolumeK),
+                onRemove: () => onChange('minVolumeK', 0),
+            });
+        }
+        if (filters.maxPremio != null) {
+            chips.push({
+                id: 'premio',
+                label: `Prêmio ≤ R$ ${filters.maxPremio.toFixed(2)}`,
+                onRemove: () => onChange('maxPremio', null),
+            });
+        }
+        if (filters.filtroTicker.trim()) {
+            chips.push({
+                id: 'busca',
+                label: `Busca: ${filters.filtroTicker.trim()}`,
+                onRemove: () => onChange('filtroTicker', ''),
+            });
+        }
+        return chips;
+    }, [filters, onChange, onPatch]);
 
     const pillBase =
-        'text-xs font-semibold px-2.5 py-1 rounded-md border transition-colors cursor-pointer';
+        'text-xs font-semibold px-2.5 py-1 rounded-lg border transition-colors cursor-pointer';
     const pillIdle = {
         background: '#FFFFFF',
-        color: 'var(--dw-ink)',
-        borderColor: 'var(--dw-rule)',
+        color: '#111218',
+        borderColor: '#CBD5E1',
     };
     const pillBlue = {
-        background: 'var(--dw-blue)',
+        background: '#2563EB',
         color: '#FFFFFF',
-        borderColor: 'var(--dw-blue)',
+        borderColor: '#2563EB',
     };
+
+    const categories: {
+        id: Exclude<FilterTabId, 'avancados'>;
+        label: string;
+        icon: React.ReactNode;
+        badgeCount: number;
+    }[] = [
+        {
+            id: 'vencimento',
+            label: 'Vencimento',
+            icon: <Calendar className="w-3.5 h-3.5" />,
+            badgeCount: (filters.tipoVencimento !== 'TODOS' ? 1 : 0) + (filters.vencimentoData ? 1 : 0),
+        },
+        {
+            id: 'estrategia',
+            label: 'Estratégia',
+            icon: <Target className="w-3.5 h-3.5" />,
+            badgeCount: filters.preset !== 'TODOS' ? 1 : 0,
+        },
+        {
+            id: 'direcao',
+            label: 'Direção',
+            icon: <ArrowLeftRight className="w-3.5 h-3.5" />,
+            badgeCount: filters.direcao !== 'TODAS' ? 1 : 0,
+        },
+        {
+            id: 'moneyness',
+            label: 'Moneyness',
+            icon: <Layers className="w-3.5 h-3.5" />,
+            badgeCount: filters.moneyness !== 'TODAS' ? 1 : 0,
+        },
+        {
+            id: 'volatilidade',
+            label: 'Volatilidade',
+            icon: <Gauge className="w-3.5 h-3.5" />,
+            badgeCount: filters.volatilidade !== 'TODAS' ? 1 : 0,
+        },
+        {
+            id: 'setup',
+            label: 'Setup',
+            icon: <TrendingUp className="w-3.5 h-3.5" />,
+            badgeCount: filters.filtroSetup !== 'TODOS' ? 1 : 0,
+        },
+        {
+            id: 'risco',
+            label: 'Risco',
+            icon: <Shield className="w-3.5 h-3.5" />,
+            badgeCount: riscoCount,
+        },
+    ];
 
     return (
         <section
-            aria-label="Painel de filtros do scanner"
-            className="rounded-xl bg-white border border-dw-rule shadow-[0_1px_3px_rgba(15,23,42,0.05)] overflow-hidden"
+            aria-label="Filtros do scanner"
+            className="rounded-2xl bg-white border border-slate-200 shadow-[0_1px_3px_rgba(15,23,42,0.05)] p-4 space-y-3"
         >
-            {/* ── Cabeçalho: Resumo + Busca + Limpar ── */}
-            <div className="px-4 py-3 border-b border-dw-rule-soft bg-[#F8FAFC] flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2.5">
-                    <div className="inline-flex items-center gap-2 text-emerald-800 bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200 text-xs font-bold">
-                        <Activity className="w-3.5 h-3.5" />
-                        <span>
-                            {visiveisCount} de {results.length} {results.length === 1 ? 'série' : 'séries'}
-                        </span>
-                        {ativosUnicos > 0 && (
-                            <span className="font-normal text-emerald-700">
-                                ({ativosUnicos} {ativosUnicos === 1 ? 'ativo' : 'ativos'})
-                            </span>
-                        )}
-                        {searchedTicker && (
-                            <span className="font-normal text-emerald-700">· {searchedTicker}</span>
-                        )}
-                        {loading && isBatchScan && (
-                            <span className="font-normal text-emerald-700">· scan em andamento...</span>
-                        )}
-                    </div>
-                    {lastScanLabel && !loading && (
-                        <span className="text-[11px] text-dw-ink">
-                            Em memória desde {lastScanLabel} · filtros instantâneos
-                        </span>
-                    )}
+            {/* ── Linha 1: Cabeçalho + Busca + Limpar ── */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                    <Filter className="w-4 h-4 text-blue-600" />
+                    <h2 className="text-sm font-extrabold text-dw-ink">Filtros do scanner</h2>
+                    <span className="text-xs font-semibold text-dw-ink bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-full">
+                        {visiveisCount} de {results.length} séries
+                    </span>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2.5">
                     <div className="relative">
                         <Search className="w-3.5 h-3.5 text-dw-ink absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
@@ -314,125 +446,138 @@ export default function ScannerFilterPanel({
                             onChange={(e) => onChange('filtroTicker', e.target.value.toUpperCase())}
                             placeholder="Buscar ticker, empresa ou série..."
                             aria-label="Buscar nos resultados"
-                            className="h-8 w-60 sm:w-64 bg-white border border-dw-rule rounded-md pl-8 pr-2.5 font-mono text-xs uppercase text-dw-ink placeholder:normal-case placeholder:font-sans focus:outline-none focus:border-dw-blue"
+                            className="h-8 w-56 sm:w-64 bg-slate-50 border border-slate-200 rounded-lg pl-8 pr-2.5 font-mono text-xs uppercase text-dw-ink placeholder:normal-case placeholder:font-sans focus:outline-none focus:border-blue-500 focus:bg-white"
                         />
                     </div>
 
                     {filtrosAtivos > 0 && (
-                        <button
-                            type="button"
-                            onClick={onReset}
-                            className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md border border-blue-200 bg-blue-50 text-xs font-semibold text-dw-blue hover:bg-blue-100 transition-colors"
-                        >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                            Limpar filtros ({filtrosAtivos})
-                        </button>
+                        <div className="flex items-center gap-2 text-xs font-semibold text-dw-ink">
+                            <span>
+                                {filtrosAtivos} {filtrosAtivos === 1 ? 'ativo' : 'ativos'}
+                            </span>
+                            <button
+                                type="button"
+                                onClick={onReset}
+                                className="inline-flex items-center gap-1 text-blue-700 hover:text-blue-900 font-bold"
+                            >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                Limpar
+                            </button>
+                        </div>
                     )}
                 </div>
             </div>
 
-            {/* ── Corpo: Blocos de Filtros em Grid Estruturado ── */}
-            <div className="p-4 space-y-3">
-                {/* 1. VENCIMENTO (full-width: Tipo + Datas reais Semanais/Mensais) */}
-                <FilterSection
-                    icon={<Calendar className="w-3.5 h-3.5" />}
-                    title="Vencimento"
-                    subtitle={
-                        vencimentosDisponiveis.length > 0
-                            ? `${vencimentosDisponiveis.length} vencimento(s) disponíveis`
-                            : undefined
-                    }
-                >
-                    <div role="group" aria-label="Tipo de vencimento" className="inline-flex items-center gap-1">
-                        {(
-                            [
-                                { id: 'TODOS', label: 'Todos' },
-                                { id: 'SEMANAL', label: `Semanais (${qtdSemanais})` },
-                                { id: 'MENSAL', label: `Mensais (${qtdMensais})` },
-                            ] as const
-                        ).map((op) => {
-                            const ativo = filters.tipoVencimento === op.id;
-                            const isWeekly = op.id === 'SEMANAL';
-                            return (
-                                <button
-                                    key={op.id}
-                                    type="button"
-                                    aria-pressed={ativo}
-                                    onClick={() => {
-                                        onPatch({
-                                            tipoVencimento: op.id,
-                                            vencimentoData: '',
-                                        });
-                                    }}
-                                    className={pillBase}
-                                    style={
-                                        ativo
-                                            ? isWeekly
-                                                ? { background: '#6D28D9', color: '#fff', borderColor: '#6D28D9' }
-                                                : pillBlue
-                                            : pillIdle
-                                    }
+            {/* ── Linha 2: Barra compacta de Dropdown Triggers ── */}
+            <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Categorias de filtro">
+                {categories.map((cat) => {
+                    const isOpen = openTab === cat.id;
+                    const hasActive = cat.badgeCount > 0;
+                    return (
+                        <button
+                            key={cat.id}
+                            type="button"
+                            aria-expanded={isOpen}
+                            onClick={() => toggleTab(cat.id)}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold transition-colors ${
+                                isOpen
+                                    ? 'bg-blue-600 text-white border-blue-600'
+                                    : hasActive
+                                        ? 'bg-blue-50 text-blue-800 border-blue-300 hover:bg-blue-100'
+                                        : 'bg-white text-dw-ink border-slate-200 hover:bg-slate-50 hover:border-slate-300'
+                            }`}
+                        >
+                            <span className={isOpen ? 'text-white' : 'text-blue-600'}>{cat.icon}</span>
+                            <span>{cat.label}</span>
+                            {hasActive && (
+                                <span
+                                    className={`text-[10px] font-extrabold px-1.5 py-0.2 rounded-full ${
+                                        isOpen ? 'bg-white/20 text-white' : 'bg-blue-600 text-white'
+                                    }`}
                                 >
-                                    {op.label}
-                                </button>
-                            );
-                        })}
-                    </div>
+                                    {cat.badgeCount}
+                                </span>
+                            )}
+                            {isOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                        </button>
+                    );
+                })}
+            </div>
 
-                    {vencimentosDisponiveis.length > 0 && (
-                        <>
-                            <span className="h-4 w-px bg-dw-rule mx-1 hidden sm:inline-block" aria-hidden="true" />
-                            <div role="group" aria-label="Data de vencimento" className="flex flex-wrap items-center gap-1.5">
-                                {vencimentosDisponiveis
-                                    .filter(
-                                        (v) =>
-                                            filters.tipoVencimento === 'TODOS' ||
-                                            v.tipo === filters.tipoVencimento
-                                    )
-                                    .map((v) => {
-                                        const ativo = filters.vencimentoData === v.key;
-                                        const isSemanal = v.tipo === 'SEMANAL';
-                                        return (
-                                            <button
-                                                key={v.key}
-                                                type="button"
-                                                aria-pressed={ativo}
-                                                title={`${isSemanal ? `Semanal${v.codigoSemana ? ` ${v.codigoSemana}` : ''}` : 'Mensal (3ª sexta B3)'} · ${v.dte} pregões · ${v.count} série(s)`}
-                                                onClick={() =>
-                                                    onChange('vencimentoData', ativo ? '' : v.key)
-                                                }
-                                                className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full border transition-colors cursor-pointer"
-                                                style={
-                                                    ativo
-                                                        ? isSemanal
-                                                            ? { background: '#6D28D9', color: '#fff', borderColor: '#6D28D9' }
-                                                            : pillBlue
-                                                        : isSemanal
-                                                            ? { background: '#F5F3FF', color: '#6D28D9', borderColor: '#DDD6FE' }
-                                                            : { background: '#F0F9FF', color: '#0369A1', borderColor: '#BAE6FD' }
-                                                }
-                                            >
-                                                <span>{v.label}</span>
-                                                <span className="text-[10px] opacity-80">
-                                                    {isSemanal ? (v.codigoSemana || 'Sem') : 'Men'} · {v.dte}d
-                                                </span>
-                                            </button>
-                                        );
-                                    })}
+            {/* ── Painel contextual da categoria selecionada ── */}
+            {openTab && openTab !== 'avancados' && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 space-y-2.5">
+                    {openTab === 'vencimento' && (
+                        <div className="space-y-2">
+                            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Tipo de vencimento">
+                                {(
+                                    [
+                                        { id: 'TODOS', label: 'Todos' },
+                                        { id: 'SEMANAL', label: `Semanais (${qtdSemanais})` },
+                                        { id: 'MENSAL', label: `Mensais (${qtdMensais})` },
+                                    ] as const
+                                ).map((op) => {
+                                    const ativo = filters.tipoVencimento === op.id;
+                                    const isWeekly = op.id === 'SEMANAL';
+                                    return (
+                                        <button
+                                            key={op.id}
+                                            type="button"
+                                            aria-pressed={ativo}
+                                            onClick={() => onPatch({ tipoVencimento: op.id, vencimentoData: '' })}
+                                            className={pillBase}
+                                            style={
+                                                ativo
+                                                    ? isWeekly
+                                                        ? { background: '#6D28D9', color: '#fff', borderColor: '#6D28D9' }
+                                                        : pillBlue
+                                                    : pillIdle
+                                            }
+                                        >
+                                            {op.label}
+                                        </button>
+                                    );
+                                })}
                             </div>
-                        </>
+                            {vencimentosDisponiveis.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Data de vencimento">
+                                    {vencimentosDisponiveis
+                                        .filter((v) => filters.tipoVencimento === 'TODOS' || v.tipo === filters.tipoVencimento)
+                                        .map((v) => {
+                                            const ativo = filters.vencimentoData === v.key;
+                                            const isSemanal = v.tipo === 'SEMANAL';
+                                            return (
+                                                <button
+                                                    key={v.key}
+                                                    type="button"
+                                                    aria-pressed={ativo}
+                                                    title={`${isSemanal ? `Semanal${v.codigoSemana ? ` ${v.codigoSemana}` : ''}` : 'Mensal (3ª sexta B3)'} · ${v.dte} pregões · ${v.count} série(s)`}
+                                                    onClick={() => onChange('vencimentoData', ativo ? '' : v.key)}
+                                                    className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full border transition-colors cursor-pointer"
+                                                    style={
+                                                        ativo
+                                                            ? isSemanal
+                                                                ? { background: '#6D28D9', color: '#fff', borderColor: '#6D28D9' }
+                                                                : pillBlue
+                                                            : isSemanal
+                                                                ? { background: '#F5F3FF', color: '#6D28D9', borderColor: '#DDD6FE' }
+                                                                : { background: '#F0F9FF', color: '#0369A1', borderColor: '#BAE6FD' }
+                                                    }
+                                                >
+                                                    <span>{v.label}</span>
+                                                    <span className="text-[10px]">
+                                                        {isSemanal ? (v.codigoSemana || 'Sem') : 'Men'} · {v.dte}d
+                                                    </span>
+                                                </button>
+                                            );
+                                        })}
+                                </div>
+                            )}
+                        </div>
                     )}
-                </FilterSection>
 
-                {/* 2. Grid principal (2 colunas): Estratégia | Direção | Moneyness | Volatilidade | Tendência & Setup | Perfil do Investidor */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                    {/* ESTRATÉGIA */}
-                    <FilterSection
-                        icon={<Sparkles className="w-3.5 h-3.5" />}
-                        title="Estratégia"
-                        subtitle="Presets de operação"
-                    >
-                        <div role="group" aria-label="Estratégia" className="flex flex-wrap items-center gap-1.5">
+                    {openTab === 'estrategia' && (
+                        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Estratégia">
                             {PRESETS_ESTRATEGIA.map((p) => {
                                 const ativo = filters.preset === p.id;
                                 return (
@@ -450,15 +595,10 @@ export default function ScannerFilterPanel({
                                 );
                             })}
                         </div>
-                    </FilterSection>
+                    )}
 
-                    {/* DIREÇÃO (CALL / PUT) */}
-                    <FilterSection
-                        icon={<Compass className="w-3.5 h-3.5" />}
-                        title="Direção (CALL / PUT)"
-                        subtitle="Sentido do movimento"
-                    >
-                        <div role="group" aria-label="Direção do sinal" className="flex flex-wrap items-center gap-1.5">
+                    {openTab === 'direcao' && (
+                        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Direção do sinal">
                             {(
                                 [
                                     { id: 'TODAS', label: 'CALL & PUT' },
@@ -489,15 +629,10 @@ export default function ScannerFilterPanel({
                                 );
                             })}
                         </div>
-                    </FilterSection>
+                    )}
 
-                    {/* MONEYNESS */}
-                    <FilterSection
-                        icon={<Layers className="w-3.5 h-3.5" />}
-                        title="Moneyness"
-                        subtitle="ITM · ATM · OTM"
-                    >
-                        <div role="group" aria-label="Moneyness da opção" className="flex flex-wrap items-center gap-1.5">
+                    {openTab === 'moneyness' && (
+                        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Moneyness da opção">
                             {MONEYNESS_OPCOES.map((op) => {
                                 const ativo = filters.moneyness === op.valor;
                                 return (
@@ -515,15 +650,10 @@ export default function ScannerFilterPanel({
                                 );
                             })}
                         </div>
-                    </FilterSection>
+                    )}
 
-                    {/* VOLATILIDADE */}
-                    <FilterSection
-                        icon={<Gauge className="w-3.5 h-3.5" />}
-                        title="Volatilidade"
-                        subtitle="Regime IV Rank / HV"
-                    >
-                        <div role="group" aria-label="Volatilidade" className="flex flex-wrap items-center gap-1.5">
+                    {openTab === 'volatilidade' && (
+                        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Volatilidade">
                             {FILTROS_VOLATILIDADE.map((op) => {
                                 const ativo = filters.volatilidade === op;
                                 return (
@@ -540,15 +670,10 @@ export default function ScannerFilterPanel({
                                 );
                             })}
                         </div>
-                    </FilterSection>
+                    )}
 
-                    {/* TENDÊNCIA & SETUP */}
-                    <FilterSection
-                        icon={<TrendingUp className="w-3.5 h-3.5" />}
-                        title="Tendência & Setup"
-                        subtitle="Racional do sinal"
-                    >
-                        <div role="group" aria-label="Tendência e setup operacional" className="flex flex-wrap items-center gap-1.5">
+                    {openTab === 'setup' && (
+                        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Tendência e setup operacional">
                             {SETUP_FILTER_OPTIONS.map((op) => {
                                 const ativo = filters.filtroSetup === op.id;
                                 return (
@@ -566,340 +691,83 @@ export default function ScannerFilterPanel({
                                 );
                             })}
                         </div>
-                    </FilterSection>
+                    )}
 
-                    {/* PERFIL DO INVESTIDOR */}
-                    <FilterSection
-                        icon={<UserCheck className="w-3.5 h-3.5" />}
-                        title="Perfil do Investidor"
-                        subtitle="Enquadramento de risco"
-                    >
-                        <div role="group" aria-label="Perfil do investidor" className="flex flex-wrap items-center gap-1.5">
-                            {FILTROS_PERFIL.map((op) => {
-                                const ativo = filters.perfil === op;
-                                return (
-                                    <button
-                                        key={op}
-                                        type="button"
-                                        aria-pressed={ativo}
-                                        onClick={() => onChange('perfil', op)}
-                                        className={pillBase}
-                                        style={ativo ? pillBlue : pillIdle}
-                                    >
-                                        {FILTRO_LABEL[op]}
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </FilterSection>
-                </div>
-
-                {/* 3. ANTI-RUÍDO & CONFIRMAÇÕES (full-width) */}
-                <FilterSection
-                    icon={<ShieldCheck className="w-3.5 h-3.5" />}
-                    title="Anti-Ruído & Confirmações"
-                    subtitle="Filtros de qualidade técnica"
-                >
-                    <div role="group" aria-label="Filtros anti-ruído" className="flex flex-wrap items-center gap-1.5">
-                        {[
-                            {
-                                label: 'Sem ruído',
-                                ativo: filters.apenasSemRuido,
-                                toggle: () => onChange('apenasSemRuido', !filters.apenasSemRuido),
-                                title: 'Oculta sinais classificados como Ruidosos (2+ alertas de lateralidade, esticamento ou vetos)',
-                            },
-                            {
-                                label: 'Sem vetos',
-                                ativo: filters.apenasSemVetos,
-                                toggle: () => onChange('apenasSemVetos', !filters.apenasSemVetos),
-                                title: 'Exibe apenas sinais sem vetos técnicos (ADX, SuperTrend, EMA200, Bandas)',
-                            },
-                            {
-                                label: 'Semanal ✓',
-                                ativo: filters.apenasSemanalAlinhado,
-                                toggle: () => onChange('apenasSemanalAlinhado', !filters.apenasSemanalAlinhado),
-                                title: 'Exibe apenas sinais alinhados à tendência semanal (MTF)',
-                            },
-                            {
-                                label: 'RS vs IBOV ✓',
-                                ativo: filters.apenasRsIbov,
-                                toggle: () => onChange('apenasRsIbov', !filters.apenasRsIbov),
-                                title: 'Exibe apenas ativos com Força Relativa 20d a favor do sinal vs IBOV (BOVA11)',
-                            },
-                            {
-                                label: 'Squeeze ⚡',
-                                ativo: filters.apenasSqueeze,
-                                toggle: () => onChange('apenasSqueeze', !filters.apenasSqueeze),
-                                title: 'Exibe apenas ativos em TTM Squeeze (compressão ou disparo)',
-                            },
-                        ].map((f) => (
-                            <button
-                                key={f.label}
-                                type="button"
-                                aria-pressed={f.ativo}
-                                title={f.title}
-                                onClick={f.toggle}
-                                className="text-xs font-semibold px-3 py-1 rounded-full border transition-colors cursor-pointer"
-                                style={
-                                    f.ativo
-                                        ? { background: '#047857', color: '#fff', borderColor: '#047857' }
-                                        : pillIdle
-                                }
-                            >
-                                {f.label}
-                            </button>
-                        ))}
-                    </div>
-                </FilterSection>
-
-                {/* 4. GAVETA RETRÁTIL: FILTROS AVANÇADOS (NUMÉRICOS) */}
-                <div className="rounded-lg border border-dw-rule-soft overflow-hidden">
-                    <button
-                        type="button"
-                        aria-expanded={showAdvanced}
-                        onClick={() => setShowAdvanced((v) => !v)}
-                        className="w-full px-3.5 py-2.5 bg-[#F8FAFC] hover:bg-slate-100/80 flex items-center justify-between gap-2 text-xs font-bold uppercase tracking-wider text-dw-ink transition-colors"
-                    >
-                        <span className="inline-flex items-center gap-2">
-                            <SlidersHorizontal className="w-3.5 h-3.5 text-dw-blue" />
-                            Filtros Avançados (Numéricos)
-                            {avancadosAtivos > 0 && (
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-100 text-dw-blue normal-case tracking-normal">
-                                    {avancadosAtivos} {avancadosAtivos === 1 ? 'ativo' : 'ativos'}
+                    {openTab === 'risco' && (
+                        <div className="space-y-2.5">
+                            <div className="space-y-1">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-dw-ink block">
+                                    Perfil do Investidor
                                 </span>
-                            )}
-                        </span>
-                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold normal-case text-dw-ink">
-                            {showAdvanced ? 'Ocultar' : 'Score · DTE · Delta · Volume · Prêmio'}
-                            {showAdvanced ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                        </span>
-                    </button>
-
-                    {showAdvanced && (
-                        <div className="p-4 bg-white border-t border-dw-rule-soft grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                            {/* Score Mínimo */}
-                            <div className="space-y-2">
-                                <div className="flex items-center justify-between">
-                                    <label className="text-[11px] font-bold uppercase tracking-wider text-dw-ink">
-                                        Score Mínimo
-                                    </label>
-                                    <span className="text-xs font-mono font-bold text-dw-blue">
-                                        {filters.minScore > 0 ? `≥ ${filters.minScore}/100` : 'Qualquer'}
-                                    </span>
-                                </div>
-                                <Slider
-                                    value={[filters.minScore]}
-                                    onValueChange={(v) => onChange('minScore', v[0])}
-                                    max={100}
-                                    step={5}
-                                    className="py-1"
-                                />
-                                <div className="flex flex-wrap gap-1">
-                                    {[0, 50, 65, 75].map((sc) => (
-                                        <button
-                                            key={sc}
-                                            type="button"
-                                            onClick={() => onChange('minScore', sc)}
-                                            className="text-[10px] font-semibold px-2 py-0.5 rounded border transition-colors"
-                                            style={filters.minScore === sc ? pillBlue : pillIdle}
-                                        >
-                                            {sc === 0 ? 'Todos' : `≥ ${sc}`}
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
-
-                            {/* DTE em pregões */}
-                            <div className="space-y-2">
-                                <div className="flex items-center justify-between">
-                                    <label className="text-[11px] font-bold uppercase tracking-wider text-dw-ink">
-                                        DTE (pregões)
-                                    </label>
-                                    <span className="text-xs font-mono font-bold text-dw-blue">
-                                        {filters.minDTE ?? 0}–{filters.maxDTE ?? 90}d
-                                    </span>
-                                </div>
-                                <div className="flex gap-2">
-                                    <div className="flex-1">
-                                        <label className="text-[10px] text-dw-ink block mb-0.5">Mín</label>
-                                        <input
-                                            type="number"
-                                            min={0}
-                                            max={120}
-                                            placeholder="0"
-                                            value={filters.minDTE ?? ''}
-                                            onChange={(e) => onChange('minDTE', parseOptionalNumber(e.target.value))}
-                                            className="w-full h-8 bg-[#F8FAFC] border border-dw-rule rounded px-2 font-mono text-xs text-dw-ink focus:outline-none focus:border-dw-blue"
-                                        />
-                                    </div>
-                                    <div className="flex-1">
-                                        <label className="text-[10px] text-dw-ink block mb-0.5">Máx</label>
-                                        <input
-                                            type="number"
-                                            min={0}
-                                            max={120}
-                                            placeholder="90"
-                                            value={filters.maxDTE ?? ''}
-                                            onChange={(e) => onChange('maxDTE', parseOptionalNumber(e.target.value))}
-                                            className="w-full h-8 bg-[#F8FAFC] border border-dw-rule rounded px-2 font-mono text-xs text-dw-ink focus:outline-none focus:border-dw-blue"
-                                        />
-                                    </div>
-                                </div>
-                                <div className="flex flex-wrap gap-1">
-                                    {[
-                                        { label: 'Todos', min: null, max: null },
-                                        { label: 'Curto ≤12d', min: 1, max: 12 },
-                                        { label: 'Médio 15–35d', min: 15, max: 35 },
-                                        { label: 'Longo 36–85d', min: 36, max: 85 },
-                                    ].map((p) => {
-                                        const ativo = filters.minDTE === p.min && filters.maxDTE === p.max;
+                                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Perfil do investidor">
+                                    {FILTROS_PERFIL.map((op) => {
+                                        const ativo = filters.perfil === op;
                                         return (
                                             <button
-                                                key={p.label}
+                                                key={op}
                                                 type="button"
-                                                onClick={() => onPatch({ minDTE: p.min, maxDTE: p.max })}
-                                                className="text-[10px] font-semibold px-2 py-0.5 rounded border transition-colors"
+                                                aria-pressed={ativo}
+                                                onClick={() => onChange('perfil', op)}
+                                                className={pillBase}
                                                 style={ativo ? pillBlue : pillIdle}
                                             >
-                                                {p.label}
+                                                {FILTRO_LABEL[op]}
                                             </button>
                                         );
                                     })}
                                 </div>
                             </div>
-
-                            {/* Faixa de Delta |Δ| */}
-                            <div className="space-y-2">
-                                <div className="flex items-center justify-between">
-                                    <label className="text-[11px] font-bold uppercase tracking-wider text-dw-ink">
-                                        Faixa de Delta (|Δ|)
-                                    </label>
-                                    <span className="text-xs font-mono font-bold text-dw-blue">
-                                        {(filters.minDelta ?? 0).toFixed(2)}–{(filters.maxDelta ?? 1).toFixed(2)}
-                                    </span>
-                                </div>
-                                <div className="flex gap-2">
-                                    <div className="flex-1">
-                                        <label className="text-[10px] text-dw-ink block mb-0.5">Mín</label>
-                                        <input
-                                            type="number"
-                                            min={0}
-                                            max={1}
-                                            step={0.05}
-                                            placeholder="0.00"
-                                            value={filters.minDelta ?? ''}
-                                            onChange={(e) => onChange('minDelta', parseOptionalNumber(e.target.value))}
-                                            className="w-full h-8 bg-[#F8FAFC] border border-dw-rule rounded px-2 font-mono text-xs text-dw-ink focus:outline-none focus:border-dw-blue"
-                                        />
-                                    </div>
-                                    <div className="flex-1">
-                                        <label className="text-[10px] text-dw-ink block mb-0.5">Máx</label>
-                                        <input
-                                            type="number"
-                                            min={0}
-                                            max={1}
-                                            step={0.05}
-                                            placeholder="1.00"
-                                            value={filters.maxDelta ?? ''}
-                                            onChange={(e) => onChange('maxDelta', parseOptionalNumber(e.target.value))}
-                                            className="w-full h-8 bg-[#F8FAFC] border border-dw-rule rounded px-2 font-mono text-xs text-dw-ink focus:outline-none focus:border-dw-blue"
-                                        />
-                                    </div>
-                                </div>
-                                <div className="flex flex-wrap gap-1">
+                            <div className="space-y-1 pt-2 border-t border-slate-200">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-dw-ink block">
+                                    Anti-Ruído &amp; Confirmações
+                                </span>
+                                <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtros anti-ruído">
                                     {[
-                                        { label: 'Todos', min: null, max: null },
-                                        { label: 'OTM 0.15–0.35', min: 0.15, max: 0.35 },
-                                        { label: 'ATM 0.40–0.60', min: 0.4, max: 0.6 },
-                                        { label: 'ITM 0.65–0.95', min: 0.65, max: 0.95 },
-                                    ].map((p) => {
-                                        const ativo = filters.minDelta === p.min && filters.maxDelta === p.max;
-                                        return (
-                                            <button
-                                                key={p.label}
-                                                type="button"
-                                                onClick={() => onPatch({ minDelta: p.min, maxDelta: p.max })}
-                                                className="text-[10px] font-semibold px-2 py-0.5 rounded border transition-colors"
-                                                style={ativo ? pillBlue : pillIdle}
-                                            >
-                                                {p.label}
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-
-                            {/* Volume Médio da Ação (com unidade explícita) */}
-                            <div className="space-y-2">
-                                <div className="flex items-center justify-between">
-                                    <label className="text-[11px] font-bold uppercase tracking-wider text-dw-ink">
-                                        Volume Médio da Ação
-                                    </label>
-                                    <span className="text-xs font-mono font-bold text-dw-blue">
-                                        {formatVolumeAcoes(filters.minVolumeK)}
-                                    </span>
-                                </div>
-                                <Slider
-                                    value={[filters.minVolumeK]}
-                                    onValueChange={(v) => onChange('minVolumeK', v[0])}
-                                    max={10000}
-                                    step={250}
-                                    className="py-1"
-                                />
-                                <div className="flex flex-wrap gap-1">
-                                    {[
-                                        { label: 'Todos', val: 0 },
-                                        { label: '≥ 500k', val: 500 },
-                                        { label: '≥ 2M', val: 2000 },
-                                        { label: '≥ 5M', val: 5000 },
-                                    ].map((p) => (
+                                        {
+                                            label: 'Sem ruído',
+                                            ativo: filters.apenasSemRuido,
+                                            toggle: () => onChange('apenasSemRuido', !filters.apenasSemRuido),
+                                            title: 'Oculta sinais classificados como Ruidosos (2+ alertas)',
+                                        },
+                                        {
+                                            label: 'Sem vetos',
+                                            ativo: filters.apenasSemVetos,
+                                            toggle: () => onChange('apenasSemVetos', !filters.apenasSemVetos),
+                                            title: 'Exibe apenas sinais sem vetos técnicos',
+                                        },
+                                        {
+                                            label: 'Semanal ✓',
+                                            ativo: filters.apenasSemanalAlinhado,
+                                            toggle: () => onChange('apenasSemanalAlinhado', !filters.apenasSemanalAlinhado),
+                                            title: 'Alinhados à tendência semanal (MTF)',
+                                        },
+                                        {
+                                            label: 'RS vs IBOV ✓',
+                                            ativo: filters.apenasRsIbov,
+                                            toggle: () => onChange('apenasRsIbov', !filters.apenasRsIbov),
+                                            title: 'Força Relativa 20d a favor vs IBOV (BOVA11)',
+                                        },
+                                        {
+                                            label: 'Squeeze ⚡',
+                                            ativo: filters.apenasSqueeze,
+                                            toggle: () => onChange('apenasSqueeze', !filters.apenasSqueeze),
+                                            title: 'TTM Squeeze em compressão ou disparo',
+                                        },
+                                    ].map((f) => (
                                         <button
-                                            key={p.label}
+                                            key={f.label}
                                             type="button"
-                                            onClick={() => onChange('minVolumeK', p.val)}
-                                            className="text-[10px] font-semibold px-2 py-0.5 rounded border transition-colors"
-                                            style={filters.minVolumeK === p.val ? pillBlue : pillIdle}
+                                            aria-pressed={f.ativo}
+                                            title={f.title}
+                                            onClick={f.toggle}
+                                            className="text-xs font-semibold px-3 py-1 rounded-full border transition-colors cursor-pointer"
+                                            style={
+                                                f.ativo
+                                                    ? { background: '#047857', color: '#fff', borderColor: '#047857' }
+                                                    : pillIdle
+                                            }
                                         >
-                                            {p.label}
-                                        </button>
-                                    ))}
-                                </div>
-                            </div>
-
-                            {/* Prêmio Máximo da Opção (R$) */}
-                            <div className="space-y-2">
-                                <div className="flex items-center justify-between">
-                                    <label className="text-[11px] font-bold uppercase tracking-wider text-dw-ink">
-                                        Prêmio Máximo (R$)
-                                    </label>
-                                    <span className="text-xs font-mono font-bold text-dw-blue">
-                                        {filters.maxPremio != null ? `≤ R$ ${filters.maxPremio.toFixed(2)}` : 'Sem limite'}
-                                    </span>
-                                </div>
-                                <input
-                                    type="number"
-                                    min={0.05}
-                                    step={0.25}
-                                    placeholder="Ex: 1.50 (vazio = sem limite)"
-                                    value={filters.maxPremio ?? ''}
-                                    onChange={(e) => onChange('maxPremio', parseOptionalNumber(e.target.value))}
-                                    className="w-full h-8 bg-[#F8FAFC] border border-dw-rule rounded px-2 font-mono text-xs text-dw-ink placeholder:font-sans focus:outline-none focus:border-dw-blue"
-                                />
-                                <div className="flex flex-wrap gap-1">
-                                    {[
-                                        { label: 'Sem limite', val: null },
-                                        { label: '≤ R$ 0,50', val: 0.5 },
-                                        { label: '≤ R$ 1,00', val: 1.0 },
-                                        { label: '≤ R$ 2,50', val: 2.5 },
-                                    ].map((p) => (
-                                        <button
-                                            key={p.label}
-                                            type="button"
-                                            onClick={() => onChange('maxPremio', p.val)}
-                                            className="text-[10px] font-semibold px-2 py-0.5 rounded border transition-colors"
-                                            style={filters.maxPremio === p.val ? pillBlue : pillIdle}
-                                        >
-                                            {p.label}
+                                            {f.label}
                                         </button>
                                     ))}
                                 </div>
@@ -907,24 +775,283 @@ export default function ScannerFilterPanel({
                         </div>
                     )}
                 </div>
+            )}
 
-                {/* Aviso discreto quando filtros ocultam resultados */}
-                {ocultos > 0 && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-dw-ink">
-                        <span>
-                            {ocultos} {ocultos === 1 ? 'série oculta' : 'séries ocultas'} pelos filtros ativos.
+            {/* ── Linha 3: Chips de Filtros Ativos + Gatilho de Filtros Avançados ── */}
+            <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs font-semibold text-dw-ink">Filtros ativos:</span>
+                    {activeChips.length === 0 ? (
+                        <span className="text-xs text-dw-ink">Nenhum (mostrando todas as séries)</span>
+                    ) : (
+                        activeChips.map((chip) => (
+                            <span
+                                key={chip.id}
+                                className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-900 border border-emerald-200"
+                            >
+                                <span>{chip.label}</span>
+                                <button
+                                    type="button"
+                                    aria-label={`Remover filtro ${chip.label}`}
+                                    onClick={chip.onRemove}
+                                    className="hover:text-rose-700 transition-colors"
+                                >
+                                    <X className="w-3 h-3" />
+                                </button>
+                            </span>
+                        ))
+                    )}
+                </div>
+
+                <button
+                    type="button"
+                    aria-expanded={openTab === 'avancados'}
+                    onClick={() => toggleTab('avancados')}
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-dw-ink hover:text-blue-700 transition-colors"
+                >
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-blue-600" />
+                    <span>Filtros avançados: Score · DTE · Delta · Volume · Prêmio</span>
+                    {avancadosAtivos > 0 && (
+                        <span className="px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-blue-600 text-white">
+                            {avancadosAtivos}
                         </span>
-                        <button
-                            type="button"
-                            onClick={onReset}
-                            className="inline-flex items-center gap-1 font-semibold text-dw-blue hover:underline"
-                        >
-                            <RotateCcw className="w-3 h-3" />
-                            Mostrar todas as {results.length} séries
-                        </button>
-                    </div>
-                )}
+                    )}
+                    {openTab === 'avancados' ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                </button>
             </div>
+
+            {/* ── Gaveta de Filtros Avançados (Numéricos) ── */}
+            {openTab === 'avancados' && (
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                    {/* Score Mínimo */}
+                    <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                            <label className="text-[11px] font-bold uppercase tracking-wider text-dw-ink">
+                                Score Mínimo
+                            </label>
+                            <span className="text-xs font-mono font-bold text-blue-700">
+                                {filters.minScore > 0 ? `≥ ${filters.minScore}/100` : 'Qualquer'}
+                            </span>
+                        </div>
+                        <Slider
+                            value={[filters.minScore]}
+                            onValueChange={(v) => onChange('minScore', v[0])}
+                            max={100}
+                            step={5}
+                            className="py-1"
+                        />
+                        <div className="flex flex-wrap gap-1">
+                            {[0, 50, 65, 75].map((sc) => (
+                                <button
+                                    key={sc}
+                                    type="button"
+                                    onClick={() => onChange('minScore', sc)}
+                                    className="text-[10px] font-semibold px-2 py-0.5 rounded border transition-colors"
+                                    style={filters.minScore === sc ? pillBlue : pillIdle}
+                                >
+                                    {sc === 0 ? 'Todos' : `≥ ${sc}`}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* DTE (pregões) */}
+                    <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                            <label className="text-[11px] font-bold uppercase tracking-wider text-dw-ink">
+                                DTE (pregões)
+                            </label>
+                            <span className="text-xs font-mono font-bold text-blue-700">
+                                {filters.minDTE ?? 0}–{filters.maxDTE ?? 90}d
+                            </span>
+                        </div>
+                        <div className="flex gap-2">
+                            <div className="flex-1">
+                                <label className="text-[10px] font-semibold text-dw-ink block mb-0.5">Mín</label>
+                                <input
+                                    type="number"
+                                    min={0}
+                                    max={120}
+                                    placeholder="0"
+                                    value={filters.minDTE ?? ''}
+                                    onChange={(e) => onChange('minDTE', parseOptionalNumber(e.target.value))}
+                                    className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 font-mono text-xs text-dw-ink focus:outline-none focus:border-blue-500"
+                                />
+                            </div>
+                            <div className="flex-1">
+                                <label className="text-[10px] font-semibold text-dw-ink block mb-0.5">Máx</label>
+                                <input
+                                    type="number"
+                                    min={0}
+                                    max={120}
+                                    placeholder="90"
+                                    value={filters.maxDTE ?? ''}
+                                    onChange={(e) => onChange('maxDTE', parseOptionalNumber(e.target.value))}
+                                    className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 font-mono text-xs text-dw-ink focus:outline-none focus:border-blue-500"
+                                />
+                            </div>
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                            {[
+                                { label: 'Todos', min: null, max: null },
+                                { label: 'Curto ≤12d', min: 1, max: 12 },
+                                { label: 'Médio 15–35d', min: 15, max: 35 },
+                                { label: 'Longo 36–85d', min: 36, max: 85 },
+                            ].map((p) => {
+                                const ativo = filters.minDTE === p.min && filters.maxDTE === p.max;
+                                return (
+                                    <button
+                                        key={p.label}
+                                        type="button"
+                                        onClick={() => onPatch({ minDTE: p.min, maxDTE: p.max })}
+                                        className="text-[10px] font-semibold px-2 py-0.5 rounded border transition-colors"
+                                        style={ativo ? pillBlue : pillIdle}
+                                    >
+                                        {p.label}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+
+                    {/* Faixa de Delta */}
+                    <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                            <label className="text-[11px] font-bold uppercase tracking-wider text-dw-ink">
+                                Faixa de Delta (|Δ|)
+                            </label>
+                            <span className="text-xs font-mono font-bold text-blue-700">
+                                {(filters.minDelta ?? 0).toFixed(2)}–{(filters.maxDelta ?? 1).toFixed(2)}
+                            </span>
+                        </div>
+                        <div className="flex gap-2">
+                            <div className="flex-1">
+                                <label className="text-[10px] font-semibold text-dw-ink block mb-0.5">Mín</label>
+                                <input
+                                    type="number"
+                                    min={0}
+                                    max={1}
+                                    step={0.05}
+                                    placeholder="0.00"
+                                    value={filters.minDelta ?? ''}
+                                    onChange={(e) => onChange('minDelta', parseOptionalNumber(e.target.value))}
+                                    className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 font-mono text-xs text-dw-ink focus:outline-none focus:border-blue-500"
+                                />
+                            </div>
+                            <div className="flex-1">
+                                <label className="text-[10px] font-semibold text-dw-ink block mb-0.5">Máx</label>
+                                <input
+                                    type="number"
+                                    min={0}
+                                    max={1}
+                                    step={0.05}
+                                    placeholder="1.00"
+                                    value={filters.maxDelta ?? ''}
+                                    onChange={(e) => onChange('maxDelta', parseOptionalNumber(e.target.value))}
+                                    className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 font-mono text-xs text-dw-ink focus:outline-none focus:border-blue-500"
+                                />
+                            </div>
+                        </div>
+                        <div className="flex flex-wrap gap-1">
+                            {[
+                                { label: 'Todos', min: null, max: null },
+                                { label: 'OTM 0.15–0.35', min: 0.15, max: 0.35 },
+                                { label: 'ATM 0.40–0.60', min: 0.4, max: 0.6 },
+                                { label: 'ITM 0.65–0.95', min: 0.65, max: 0.95 },
+                            ].map((p) => {
+                                const ativo = filters.minDelta === p.min && filters.maxDelta === p.max;
+                                return (
+                                    <button
+                                        key={p.label}
+                                        type="button"
+                                        onClick={() => onPatch({ minDelta: p.min, maxDelta: p.max })}
+                                        className="text-[10px] font-semibold px-2 py-0.5 rounded border transition-colors"
+                                        style={ativo ? pillBlue : pillIdle}
+                                    >
+                                        {p.label}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+
+                    {/* Volume Médio da Ação */}
+                    <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                            <label className="text-[11px] font-bold uppercase tracking-wider text-dw-ink">
+                                Volume Médio da Ação
+                            </label>
+                            <span className="text-xs font-mono font-bold text-blue-700">
+                                {formatVolumeAcoes(filters.minVolumeK)}
+                            </span>
+                        </div>
+                        <Slider
+                            value={[filters.minVolumeK]}
+                            onValueChange={(v) => onChange('minVolumeK', v[0])}
+                            max={10000}
+                            step={250}
+                            className="py-1"
+                        />
+                        <div className="flex flex-wrap gap-1">
+                            {[
+                                { label: 'Todos', val: 0 },
+                                { label: '≥ 500k', val: 500 },
+                                { label: '≥ 2M', val: 2000 },
+                                { label: '≥ 5M', val: 5000 },
+                            ].map((p) => (
+                                <button
+                                    key={p.label}
+                                    type="button"
+                                    onClick={() => onChange('minVolumeK', p.val)}
+                                    className="text-[10px] font-semibold px-2 py-0.5 rounded border transition-colors"
+                                    style={filters.minVolumeK === p.val ? pillBlue : pillIdle}
+                                >
+                                    {p.label}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    {/* Prêmio Máximo (R$) */}
+                    <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                            <label className="text-[11px] font-bold uppercase tracking-wider text-dw-ink">
+                                Prêmio Máximo (R$)
+                            </label>
+                            <span className="text-xs font-mono font-bold text-blue-700">
+                                {filters.maxPremio != null ? `≤ R$ ${filters.maxPremio.toFixed(2)}` : 'Sem limite'}
+                            </span>
+                        </div>
+                        <input
+                            type="number"
+                            min={0.05}
+                            step={0.25}
+                            placeholder="Ex: 1.50 (vazio = sem limite)"
+                            value={filters.maxPremio ?? ''}
+                            onChange={(e) => onChange('maxPremio', parseOptionalNumber(e.target.value))}
+                            className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 font-mono text-xs text-dw-ink placeholder:font-sans focus:outline-none focus:border-blue-500"
+                        />
+                        <div className="flex flex-wrap gap-1">
+                            {[
+                                { label: 'Sem limite', val: null },
+                                { label: '≤ R$ 0,50', val: 0.5 },
+                                { label: '≤ R$ 1,00', val: 1.0 },
+                                { label: '≤ R$ 2,50', val: 2.5 },
+                            ].map((p) => (
+                                <button
+                                    key={p.label}
+                                    type="button"
+                                    onClick={() => onChange('maxPremio', p.val)}
+                                    className="text-[10px] font-semibold px-2 py-0.5 rounded border transition-colors"
+                                    style={filters.maxPremio === p.val ? pillBlue : pillIdle}
+                                >
+                                    {p.label}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            )}
         </section>
     );
 }

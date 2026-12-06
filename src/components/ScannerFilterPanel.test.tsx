@@ -5,6 +5,7 @@ import ScannerFilterPanel, {
   contarFiltrosAtivos,
   type ScannerFiltersState,
 } from './ScannerFilterPanel';
+import OpportunityInspector from './OpportunityInspector';
 import type { Signal } from '@/types/signals';
 
 const makeSignal = (overrides: Partial<Signal> = {}): Signal => ({
@@ -40,6 +41,7 @@ const makeSignal = (overrides: Partial<Signal> = {}): Signal => ({
   rsi: 45,
   vol_ratio: 1.6,
   gatilhos: ['Rompimento Donchian 20D'],
+  greeks: { delta: 0.32, gamma: 0.05, theta: -0.04, vega: 0.03, rho: 0.01, prob_profit: 0.34 },
   ...overrides,
 });
 
@@ -57,69 +59,73 @@ const sampleResults: Signal[] = [
 ];
 
 describe('ScannerFilterPanel', () => {
-  it('exibe todos os grupos de filtro com títulos em destaque e chips de vencimento', () => {
+  it('exibe todas as categorias compactas de filtro e abre Vencimento com chips semanais/mensais', () => {
+    const onChange = vi.fn();
     render(
       <ScannerFilterPanel
         results={sampleResults}
         visiveisCount={2}
         ativosUnicos={1}
-        searchedTicker="PETR4"
-        lastScanLabel="20:45"
-        loading={false}
-        isBatchScan={false}
         filters={DEFAULT_SCANNER_FILTERS}
-        onChange={vi.fn()}
+        onChange={onChange}
         onPatch={vi.fn()}
         onReset={vi.fn()}
       />
     );
 
+    expect(screen.getByText('Filtros do scanner')).toBeInTheDocument();
     expect(screen.getByText('Vencimento')).toBeInTheDocument();
     expect(screen.getByText('Estratégia')).toBeInTheDocument();
-    expect(screen.getByText('Direção (CALL / PUT)')).toBeInTheDocument();
+    expect(screen.getByText('Direção')).toBeInTheDocument();
     expect(screen.getByText('Moneyness')).toBeInTheDocument();
     expect(screen.getByText('Volatilidade')).toBeInTheDocument();
-    expect(screen.getByText('Tendência & Setup')).toBeInTheDocument();
-    expect(screen.getByText('Perfil do Investidor')).toBeInTheDocument();
-    expect(screen.getByText('Anti-Ruído & Confirmações')).toBeInTheDocument();
+    expect(screen.getByText('Setup')).toBeInTheDocument();
+    expect(screen.getByText('Risco')).toBeInTheDocument();
 
+    // Abre a gaveta de Vencimento
+    fireEvent.click(screen.getByText('Vencimento'));
     expect(screen.getByText('Semanais (1)')).toBeInTheDocument();
     expect(screen.getByText('Mensais (1)')).toBeInTheDocument();
-    expect(screen.getByText('11/Dez')).toBeInTheDocument();
-    expect(screen.getByText('15/Jan')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('15/Jan'));
+    expect(onChange).toHaveBeenCalledWith('vencimentoData', '2027-01-15');
   });
 
-  it('filtra por data de vencimento ao clicar no chip e trata Filtros Avançados sem NaN', () => {
+  it('exibe chips removíveis de filtros ativos e abre Filtros avançados', () => {
     const onChange = vi.fn();
     const onPatch = vi.fn();
     render(
       <ScannerFilterPanel
         results={sampleResults}
-        visiveisCount={2}
+        visiveisCount={1}
         ativosUnicos={1}
-        searchedTicker="PETR4"
-        lastScanLabel="20:45"
-        loading={false}
-        isBatchScan={false}
-        filters={DEFAULT_SCANNER_FILTERS}
+        filters={{
+          ...DEFAULT_SCANNER_FILTERS,
+          moneyness: 'OTM',
+          direcao: 'CALL',
+          perfil: 'MODERADO',
+        }}
         onChange={onChange}
         onPatch={onPatch}
         onReset={vi.fn()}
       />
     );
 
-    fireEvent.click(screen.getByText('15/Jan'));
-    expect(onChange).toHaveBeenCalledWith('vencimentoData', '2027-01-15');
+    // Chips removíveis aparecem na linha de Filtros ativos
+    expect(screen.getByText('OTM')).toBeInTheDocument();
+    expect(screen.getByText('CALL Alta')).toBeInTheDocument();
+    expect(screen.getByText('Moderado')).toBeInTheDocument();
 
-    // Expande Filtros Avançados (Numéricos)
-    fireEvent.click(screen.getByText(/Filtros Avançados \(Numéricos\)/i));
+    fireEvent.click(screen.getByLabelText('Remover filtro OTM'));
+    expect(onChange).toHaveBeenCalledWith('moneyness', 'TODAS');
+
+    // Expande Filtros avançados
+    fireEvent.click(screen.getByText(/Filtros avançados:/i));
     expect(screen.getByText('Score Mínimo')).toBeInTheDocument();
     expect(screen.getByText('DTE (pregões)')).toBeInTheDocument();
     expect(screen.getByText('Faixa de Delta (|Δ|)')).toBeInTheDocument();
     expect(screen.getByText('Volume Médio da Ação')).toBeInTheDocument();
     expect(screen.getByText('Prêmio Máximo (R$)')).toBeInTheDocument();
 
-    // Presets de DTE e Volume funcionam corretamente
     fireEvent.click(screen.getByText('Médio 15–35d'));
     expect(onPatch).toHaveBeenCalledWith({ minDTE: 15, maxDTE: 35 });
 
@@ -139,5 +145,18 @@ describe('ScannerFilterPanel', () => {
       maxPremio: 1.5,
     };
     expect(contarFiltrosAtivos(f)).toBe(4);
+  });
+});
+
+describe('OpportunityInspector', () => {
+  it('renderiza indicadores técnicos, gregas, gatilhos e gestão da operação', () => {
+    render(<OpportunityInspector signal={makeSignal()} />);
+    expect(screen.getByText('Análise da oportunidade')).toBeInTheDocument();
+    expect(screen.getByText('Indicadores técnicos')).toBeInTheDocument();
+    expect(screen.getByText('Gregas e Black-Scholes')).toBeInTheDocument();
+    expect(screen.getByText('Gatilhos identificados')).toBeInTheDocument();
+    expect(screen.getByText('Gestão da operação')).toBeInTheDocument();
+    expect(screen.getByText('Rompimento Donchian 20D')).toBeInTheDocument();
+    expect(screen.getByText('Copiar PETRL390W2')).toBeInTheDocument();
   });
 });

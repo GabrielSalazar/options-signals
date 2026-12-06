@@ -63,6 +63,12 @@ All notable changes to this project will be documented in this file.
   Relativa 20d vs IBOV** (`BOVA11` cacheado por 15 min) integrados à `qualidade_sinal`, ao
   [SignalCard.tsx](../src/components/SignalCard.tsx) e aos filtros instantâneos de **Setup** e
   **RS vs IBOV ✓** em `/scanner`.
+- **Redesign institucional do `/scanner` e `SignalCard`** ([SignalCard.tsx](../src/components/SignalCard.tsx), [OpportunityInspector.tsx](../src/components/OpportunityInspector.tsx), [ScannerFilterPanel.tsx](../src/components/ScannerFilterPanel.tsx), [page.tsx](../src/app/scanner/page.tsx)):
+  novo layout cockpit master-detail com barra superior (`Novo scan` + 3 KPIs `Séries`, `Alta qualidade` e `Ativos`),
+  painel compacto de filtros com dropdowns por categoria e chips removíveis de `Filtros ativos`,
+  oportunidades agrupadas por ativo com `Comparação de vencimentos` lado a lado, alternância `Cards / Tabela`,
+  ordenação (`Score`, `DTE`, `Prêmio`, `R/R`), `SignalCard` horizontal com faixa de 6 métricas + `Plano operacional`
+  e painel lateral fixo **Análise da oportunidade** (`OpportunityInspector`).
 - **Multi-vencimentos (Semanais + Mensais) e Painel de Filtros Unificado** ([options_math.py](../backend/domain/options_math.py), [data_providers.py](../backend/services/data_providers.py), [core_engine.py](../backend/services/core_engine.py), [ScannerFilterPanel.tsx](../src/components/ScannerFilterPanel.tsx)):
   `analisar_ativo_todas_series` passa a gerar oportunidades para os próximos 2 vencimentos semanais
   reais da B3 (apenas onde o ativo possui série semanal negociada) + 3 vencimentos mensais (até
