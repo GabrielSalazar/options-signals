@@ -101,10 +101,10 @@ export default function StrategiesBuilder() {
   const profileStyle = PROFILE_STYLE[def.profile] ?? PROFILE_STYLE.neutro;
 
   return (
-    <div className="strategies-builder bg-white border border-dw-rule rounded-xl p-6 shadow-sm mb-6">
-      <div className="mb-6 border-b-2 border-dw-ink pb-2">
-        <h2 className="text-2xl font-serif text-dw-ink mb-1">Construtor de Estratégias</h2>
-        <p className="text-sm text-dw-ink-muted">
+    <div className="strategies-builder bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-sm">
+      <div className="mb-5 border-b border-slate-200 pb-3">
+        <h2 className="text-base font-extrabold tracking-tight text-dw-ink">Construtor de Estratégias</h2>
+        <p className="text-xs font-medium text-dw-ink/75 mt-0.5">
           Simule e compare o payoff de operações estruturadas com múltiplas pernas.
         </p>
       </div>
@@ -113,7 +113,7 @@ export default function StrategiesBuilder() {
       <div className="mb-6 space-y-4">
         {CATEGORIES.map((cat) => (
           <div key={cat.key}>
-            <div className="text-[10px] font-bold text-dw-ink-muted uppercase tracking-widest mb-2">
+            <div className="text-[11px] font-extrabold text-dw-ink/75 uppercase tracking-wider mb-2">
               {cat.label}
             </div>
             <div className="flex flex-wrap gap-2">
@@ -126,23 +126,23 @@ export default function StrategiesBuilder() {
                     key={strat}
                     onClick={() => selectStrategy(strat)}
                     className={[
-                      'flex items-center gap-2 px-3 py-2 rounded-lg border text-left transition-all',
+                      'flex items-center gap-2 px-3 py-2 rounded-xl border text-left transition-all',
                       isSelected
-                        ? 'border-dw-blue bg-dw-blue text-white shadow-md scale-[1.02]'
-                        : 'border-dw-rule bg-white hover:border-dw-blue hover:bg-blue-50 text-dw-ink',
+                        ? 'border-[#0F2440] bg-[#0F2440] text-white shadow-sm'
+                        : 'border-slate-200 bg-white hover:border-blue-500 hover:bg-slate-50 text-dw-ink',
                     ].join(' ')}
                   >
-                    <span className="text-lg leading-none">{m.icon}</span>
+                    <span className="text-base leading-none">{m.icon}</span>
                     <div className="min-w-0">
-                      <div className="text-xs font-bold leading-tight truncate">{m.label}</div>
-                      <div className={`text-[10px] leading-tight truncate ${isSelected ? 'text-blue-100' : 'text-dw-ink-muted'}`}>
+                      <div className="text-xs font-extrabold leading-tight truncate">{m.label}</div>
+                      <div className={`text-[11px] font-medium leading-tight truncate ${isSelected ? 'text-blue-100' : 'text-dw-ink/75'}`}>
                         {m.labelPT}
                       </div>
                     </div>
                     {/* Profile badge — hidden when selected for contrast */}
                     {!isSelected && (
                       <span
-                        className="text-[9px] font-bold rounded px-1.5 py-0.5 ml-1 whitespace-nowrap"
+                        className="text-[10px] font-bold rounded-full px-2 py-0.5 ml-1 whitespace-nowrap"
                         style={{ color: ps.color, background: ps.bg, border: `1px solid ${ps.border}` }}
                       >
                         {m.profile}
@@ -150,7 +150,7 @@ export default function StrategiesBuilder() {
                     )}
                     {/* Unlimited loss warning */}
                     {m.unlimitedLoss && (
-                      <span className="text-[9px] font-bold text-red-600 bg-red-50 border border-red-300 rounded px-1 py-0.5 ml-0.5">
+                      <span className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded px-1 py-0.5 ml-0.5">
                         ⚠️
                       </span>
                     )}
@@ -165,13 +165,13 @@ export default function StrategiesBuilder() {
       {/* ── Selected Strategy Info Banner ─────────────────────────────────── */}
       <div className="flex flex-wrap items-start gap-3 mb-6 p-4 rounded-xl border"
         style={{ background: profileStyle.bg, borderColor: profileStyle.border }}>
-        <div className="text-3xl leading-none">{def.icon}</div>
+        <div className="text-2xl leading-none">{def.icon}</div>
         <div className="flex-1 min-w-0">
-          <div className="font-bold text-dw-ink text-sm">
+          <div className="font-extrabold text-dw-ink text-sm">
             {def.label}
-            <span className="text-dw-ink-muted font-normal ml-2">· {def.labelPT}</span>
+            <span className="text-dw-ink/75 font-semibold ml-2">· {def.labelPT}</span>
           </div>
-          <div className="text-xs text-dw-ink-muted mt-0.5">{def.description}</div>
+          <div className="text-xs font-medium text-dw-ink/85 mt-0.5">{def.description}</div>
         </div>
         <div className="flex flex-wrap gap-1.5 items-center">
           <span
@@ -180,7 +180,7 @@ export default function StrategiesBuilder() {
           >
             {def.profile}
           </span>
-          <span className="text-[10px] text-dw-ink-muted border border-dw-rule-soft rounded-full px-2 py-1 bg-white">
+          <span className="text-[10px] font-bold text-dw-ink border border-slate-200 rounded-full px-2 py-1 bg-white">
             {numLegs} perna{numLegs !== 1 ? 's' : ''}
           </span>
           {def.unlimitedLoss && (
@@ -382,7 +382,7 @@ function SummaryCard({
         highlight ? 'bg-red-50 border-red-200' : 'bg-dw-bg-soft border-dw-rule-soft'
       }`}
     >
-      <div className="text-[11px] text-dw-ink-muted mb-1">{label}</div>
+      <div className="text-[11px] font-bold text-dw-ink/75 mb-1">{label}</div>
       <div
         className={`font-bold ${mono ? 'text-sm font-mono text-dw-ink mt-1' : 'text-lg font-mono'}`}
         style={color ? { color } : undefined}
@@ -402,7 +402,7 @@ function GreekMiniCard({
       style={{ borderLeft: `3px solid ${color}` }}
     >
       <div>
-        <div className="text-[10px] uppercase font-bold text-dw-ink-muted mb-1">{name}</div>
+        <div className="text-[10px] uppercase font-extrabold text-dw-ink/75 mb-1">{name}</div>
         <div className="text-sm font-mono font-bold" style={{ color: 'var(--dw-ink)' }}>
           {value.toFixed(4)}
         </div>

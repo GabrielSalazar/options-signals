@@ -25,7 +25,7 @@ export default function SiteNav() {
                     <div className="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-sm bg-gradient-to-br from-dw-blue to-cyan-500 shadow-sm flex-shrink-0">
                         B3
                     </div>
-                    <span className="font-serif font-bold text-lg text-dw-ink hidden sm:block">
+                    <span className="font-sans font-extrabold tracking-tight text-lg text-dw-ink hidden sm:block">
                         Option Signals
                     </span>
                 </Link>

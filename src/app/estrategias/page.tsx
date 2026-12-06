@@ -202,11 +202,7 @@ export default function EstrategiasPage() {
         {/* ===================================================================
             TAB 1: BUILDER
             =================================================================== */}
-        {activeTab === 'builder' && (
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm">
-            <StrategiesBuilder />
-          </div>
-        )}
+        {activeTab === 'builder' && <StrategiesBuilder />}
 
         {/* ===================================================================
             TAB 2: GUIA VISUAL FILTRÁVEL
