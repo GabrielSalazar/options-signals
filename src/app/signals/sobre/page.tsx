@@ -32,6 +32,7 @@ import {
   TECHNICAL_VETOS,
   TRIGGERS_CATALOG,
 } from '@/lib/metodologia-data';
+import SignalArchitectureDiagram from '@/components/metodologia/SignalArchitectureDiagram';
 
 type TabId = 'pipeline' | 'indicators' | 'triggers' | 'scoring' | 'card';
 
@@ -231,6 +232,8 @@ export default function MetodologiaPage() {
             =================================================================== */}
         {tab === 'pipeline' && (
           <div className="space-y-4">
+            <SignalArchitectureDiagram />
+
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {PIPELINE_STAGES.map((s) => (
                 <div
