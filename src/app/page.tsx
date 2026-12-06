@@ -15,7 +15,6 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import LiveFeed from '@/components/LiveFeed';
-import MarketWidget from '@/components/MarketWidget';
 import DashboardEventsWidget from '@/components/DashboardEventsWidget';
 import { useSignals } from '@/hooks/useSignals';
 import type { Signal } from '@/types/signals';
@@ -274,9 +273,6 @@ export default function Dashboard() {
 
           <div className="space-y-4">
             <DashboardEventsWidget />
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-              <MarketWidget />
-            </div>
           </div>
         </div>
       </div>
