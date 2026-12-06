@@ -747,22 +747,64 @@ export interface InitialSimulatorState {
   mktTk: string;
 }
 
-export function createInitialSimulatorState(): InitialSimulatorState {
+/** Retorna 00:00 UTC da data local atual (para que o simulador sempre abra no dia de hoje). */
+export function todayUtc(): number {
+  const now = new Date();
+  return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
+/** Subtrai `n` dias úteis de uma data UTC. */
+export function subBizDays(t: number, n: number): number {
+  let d = t;
+  let k = 0;
+  while (k < n) {
+    d -= DAY_MS;
+    const w = new Date(d).getUTCDay();
+    if (w !== 0 && w !== 6) k += 1;
+  }
+  return d;
+}
+
+export function createInitialSimulatorState(
+  refDateMs?: number,
+  liveAssets?: Partial<Record<string, Partial<SimAsset>>>
+): InitialSimulatorState {
   let idSeq = 1;
   const nextId = (p: string) => `${p}${idSeq++}`;
 
   const cfg: SimConfig = { selic: 0.1425, fee: 0.0004, brok: 0, slip: 0.01 };
   const assets: Record<string, SimAsset> = {
-    ISEA4:  { spot: 29.29, base: 29.29, iv: 0.234, iv0: 0.234, hv: 0.203, step: 0.5 },
-    BOVA11: { spot: 148,   base: 148,   iv: 0.19,  iv0: 0.19,  hv: 0.17,  step: 1 },
     PETR4:  { spot: 36.8,  base: 36.8,  iv: 0.31,  iv0: 0.31,  hv: 0.28,  step: 0.5 },
+    BOVA11: { spot: 148.0, base: 148.0, iv: 0.19,  iv0: 0.19,  hv: 0.17,  step: 1.0 },
+    VALE3:  { spot: 58.1,  base: 58.1,  iv: 0.29,  iv0: 0.29,  hv: 0.26,  step: 1.0 },
+    ITUB4:  { spot: 33.45, base: 33.45, iv: 0.24,  iv0: 0.24,  hv: 0.22,  step: 0.5 },
+    BBAS3:  { spot: 28.7,  base: 28.7,  iv: 0.27,  iv0: 0.27,  hv: 0.24,  step: 0.5 },
   };
+  if (liveAssets) {
+    for (const [tk, patch] of Object.entries(liveAssets)) {
+      if (!patch) continue;
+      const existing = assets[tk];
+      if (existing) {
+        const spot = patch.spot && patch.spot > 0 ? r2(patch.spot) : existing.spot;
+        const iv = patch.iv && patch.iv >= 0.05 && patch.iv <= 0.9 ? patch.iv : existing.iv;
+        const hv = patch.hv && patch.hv >= 0.05 && patch.hv <= 0.9 ? patch.hv : existing.hv;
+        const step = spot >= 50 ? 1.0 : spot >= 15 ? 0.5 : 0.25;
+        assets[tk] = { spot, base: spot, iv, iv0: iv, hv, step };
+      }
+    }
+  }
+
   const ops: SimOperation[] = [];
   const events: SimEvent[] = [];
 
-  const dec = thirdFriday(2026, 11);
-  const nov = thirdFriday(2026, 10);
-  let simDate = parseUtcDate('2026-09-30');
+  const targetToday = refDateMs ?? todayUtc();
+  const startDate = subBizDays(targetToday, 5);
+  let simDate = startDate;
+
+  // Vencimentos reais futuros da B3 (3ª sexta-feira) sempre à frente da data atual
+  const futureExps = listExpiries(targetToday, 4);
+  const expShort = bizDays(targetToday, futureExps[0]) >= 10 ? futureExps[0] : futureExps[1];
+  const expLong = expShort === futureExps[0] ? futureExps[1] : futureExps[2];
 
   const openSeed = (
     tk: string,
@@ -812,42 +854,52 @@ export function createInitialSimulatorState(): InitialSimulatorState {
     }
   };
 
-  const op1 = openSeed('ISEA4', 'Long Straddle', [
-    [1, 'P', 29.29, 10_000, dec],
-    [1, 'C', 29.29, 10_000, dec],
+  const p0 = assets.PETR4.base;
+  const b0 = assets.BOVA11.base;
+  const pK = roundStep(p0, assets.PETR4.step);
+  const bK = roundStep(b0, assets.BOVA11.step);
+  const bW = Math.max(2, roundStep(b0 * 0.03, assets.BOVA11.step));
+
+  // Inicia 5 dias úteis atrás com leve deslocamento para gerar sparkline até o spot real de hoje
+  assets.PETR4.spot = r2(p0 * 0.975);
+  assets.BOVA11.spot = r2(b0 * 0.992);
+
+  const op1 = openSeed('PETR4', 'Long Straddle', [
+    [1, 'P', pK, 1000, expLong],
+    [1, 'C', pK, 1000, expLong],
   ]);
 
-  simDate = parseUtcDate('2026-10-01');
-  assets.ISEA4.spot = 29.52;
+  simDate = addBizDays(startDate, 1);
+  assets.PETR4.spot = r2(p0 * 0.982);
   recordAll();
 
   openSeed('BOVA11', 'Iron Condor', [
-    [1, 'P', 140, 1000, nov],
-    [-1, 'P', 144, 1000, nov],
-    [-1, 'C', 152, 1000, nov],
-    [1, 'C', 156, 1000, nov],
+    [1, 'P', r2(bK - 2 * bW), 1000, expShort],
+    [-1, 'P', r2(bK - bW), 1000, expShort],
+    [-1, 'C', r2(bK + bW), 1000, expShort],
+    [1, 'C', r2(bK + 2 * bW), 1000, expShort],
   ]);
 
-  const path: [string, number, number][] = [
-    ['2026-10-02', 29.41, 148.9],
-    ['2026-10-05', 29.86, 149.6],
-    ['2026-10-06', 30.12, 148.7],
-    ['2026-10-07', 30.38, 149.3],
+  const factors: [number, number][] = [
+    [0.986, 0.996],
+    [0.993, 1.002],
+    [0.997, 0.998],
+    [1.0, 1.0],
   ];
-  for (const [d, aSpot, bSpot] of path) {
-    simDate = parseUtcDate(d);
-    assets.ISEA4.spot = aSpot;
-    assets.BOVA11.spot = bSpot;
+  factors.forEach(([fp, fb], idx) => {
+    simDate = idx === factors.length - 1 ? targetToday : addBizDays(startDate, idx + 2);
+    assets.PETR4.spot = r2(p0 * fp);
+    assets.BOVA11.spot = r2(b0 * fb);
     recordAll();
-  }
+  });
 
   return {
-    simDate,
+    simDate: targetToday,
     cfg,
     assets,
     ops,
     events,
     sel: op1.id,
-    mktTk: 'ISEA4',
+    mktTk: 'PETR4',
   };
 }

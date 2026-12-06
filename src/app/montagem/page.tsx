@@ -112,6 +112,10 @@ export default function MontagemPage() {
   const [execModal, setExecModal] = useState<ExecModalSpec | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastSeq = useRef(0);
+  const userModifiedRef = useRef(false);
+  const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'live' | 'offline'>('syncing');
+  const [syncTime, setSyncTime] = useState<string | null>(null);
+  const [syncedCount, setSyncedCount] = useState(0);
 
   const pushToasts = useCallback((items: SimToast[]) => {
     if (!items.length) return;
@@ -127,8 +131,111 @@ export default function MontagemPage() {
     });
   }, []);
 
+  const syncLiveB3 = useCallback(
+    async (tickersToFetch: string[], manual = false) => {
+      if (!tickersToFetch.length) return;
+      if (manual) setSyncStatus('syncing');
+      try {
+        const results = await Promise.allSettled(
+          tickersToFetch.map(async (tk) => {
+            const res = await fetch(`/api/market/indicators/${encodeURIComponent(tk)}`, {
+              cache: 'no-store',
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const data = (await res.json()) as {
+              preco_atual?: number;
+              iv_atm?: number | null;
+              hv_20?: number | null;
+              hora?: string;
+            };
+            return { tk, data };
+          })
+        );
+
+        const patches: Record<string, { spot: number; iv: number; hv: number }> = {};
+        let latestHora: string | null = null;
+
+        for (const r of results) {
+          if (r.status !== 'fulfilled') continue;
+          const { tk, data } = r.value;
+          const spot = Number(data.preco_atual);
+          if (!Number.isFinite(spot) || spot <= 0) continue;
+          const hvRaw = Number(data.hv_20);
+          const hv = Number.isFinite(hvRaw) && hvRaw >= 0.05 && hvRaw <= 0.9 ? hvRaw : 0.25;
+          const ivRaw = data.iv_atm != null ? Number(data.iv_atm) : NaN;
+          const iv = Number.isFinite(ivRaw) && ivRaw >= 0.05 && ivRaw <= 0.9 ? ivRaw : hv;
+          patches[tk] = { spot: r2(spot), iv, hv };
+          if (data.hora) latestHora = data.hora;
+        }
+
+        const count = Object.keys(patches).length;
+        if (count === 0) {
+          setSyncStatus('offline');
+          if (manual) {
+            pushToasts([{ msg: 'Não foi possível obter cotações reais da B3 no momento.', kind: 'warn' }]);
+          }
+          return;
+        }
+
+        setSyncedCount(count);
+        setSyncTime(
+          latestHora ??
+            new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+        );
+        setSyncStatus('live');
+
+        if (!userModifiedRef.current && !manual) {
+          const fresh = createSimState(undefined, patches);
+          setState(fresh);
+          setDraft(createDraft(fresh.mktTk, fresh.assets[fresh.mktTk], fresh.simDate));
+        } else {
+          setState((prev) => {
+            const next = cloneState(prev);
+            for (const [tk, p] of Object.entries(patches)) {
+              if (next.assets[tk]) {
+                next.assets[tk].spot = p.spot;
+                next.assets[tk].base = p.spot;
+                next.assets[tk].iv = p.iv;
+                next.assets[tk].iv0 = p.iv;
+                next.assets[tk].hv = p.hv;
+                next.assets[tk].step = p.spot >= 50 ? 1.0 : p.spot >= 15 ? 0.5 : 0.25;
+              }
+            }
+            checkTriggers(next);
+            return next;
+          });
+        }
+
+        if (manual) {
+          pushToasts([
+            {
+              msg: `Dados reais B3 atualizados para ${count} ativo(s).`,
+              kind: 'pos',
+            },
+          ]);
+        }
+      } catch {
+        setSyncStatus('offline');
+        if (manual) {
+          pushToasts([{ msg: 'Falha ao conectar com os dados reais da B3.', kind: 'warn' }]);
+        }
+      }
+    },
+    [pushToasts]
+  );
+
+  // Sincroniza automaticamente com os dados reais da B3 ao abrir a página
+  useEffect(() => {
+    const initialTickers = Object.keys(createSimState().assets);
+    const timer = setTimeout(() => {
+      void syncLiveB3(initialTickers, false);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [syncLiveB3]);
+
   const mutate = useCallback(
     (fn: (s: SimState) => SimToast[] | void) => {
+      userModifiedRef.current = true;
       const pending: SimToast[] = [];
       setState((prev) => {
         const next = cloneState(prev);
@@ -447,16 +554,53 @@ export default function MontagemPage() {
                 <Layers className="w-4 h-4" />
               </div>
               <div>
-                <h1 className="text-base font-bold text-dw-ink leading-tight">
-                  Montagem &amp; Simulador de Opções B3
-                </h1>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-base font-bold text-dw-ink leading-tight">
+                    Montagem &amp; Simulador de Opções B3
+                  </h1>
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                      syncStatus === 'live'
+                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                        : syncStatus === 'syncing'
+                          ? 'bg-blue-50 text-blue-800 border-blue-200'
+                          : 'bg-amber-50 text-amber-800 border-amber-200'
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        syncStatus === 'live'
+                          ? 'bg-emerald-600'
+                          : syncStatus === 'syncing'
+                            ? 'bg-blue-600 animate-pulse'
+                            : 'bg-amber-500'
+                      }`}
+                    />
+                    {syncStatus === 'live'
+                      ? `Dados reais B3 (${syncedCount} ativos · ${syncTime})`
+                      : syncStatus === 'syncing'
+                        ? 'Sincronizando cotações B3…'
+                        : 'Cotações de referência (offline)'}
+                  </span>
+                </div>
                 <p className="text-[11px] font-medium text-dw-ink/75">
-                  Black-Scholes 252 DU · Mercado simulado com carteira, desmontagem e rolagem
+                  Black-Scholes 252 DU · Cotações B3 em tempo real com simulação de cenários, desmontagem e rolagem
                 </p>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={syncStatus === 'syncing'}
+                onClick={() => void syncLiveB3(Object.keys(state.assets), true)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60 transition"
+                title="Buscar preço à vista, IV ATM e HV 20d reais da B3 para os ativos listados"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
+                Atualizar B3
+              </button>
+
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-xs font-bold tabular-nums text-dw-ink">
                 <Calendar className="w-3.5 h-3.5 text-blue-700" />
                 {fmtDateWithWeekday(state.simDate)}

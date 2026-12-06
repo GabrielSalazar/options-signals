@@ -69,11 +69,19 @@ describe('montagem-engine', () => {
     }
   });
 
-  it('seeds initial state with ISEA4 Long Straddle and BOVA11 Iron Condor and analyzes positions', () => {
+  it('seeds initial state with today date, real B3 tickers (PETR4 + BOVA11), and future expiries', () => {
     const s = createSimState();
+    const now = new Date();
+    const expectedToday = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    expect(s.simDate).toBe(expectedToday);
     expect(s.ops.length).toBe(2);
-    expect(s.ops[0].tk).toBe('ISEA4');
+    expect(s.ops[0].tk).toBe('PETR4');
     expect(s.ops[1].tk).toBe('BOVA11');
+    for (const op of s.ops) {
+      for (const l of op.legs) {
+        expect(l.exp).toBeGreaterThan(s.simDate);
+      }
+    }
 
     const op = s.ops[0];
     const asset = s.assets[op.tk];

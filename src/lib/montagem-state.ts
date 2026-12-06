@@ -49,8 +49,11 @@ export interface SimToast {
   kind: ToastKind;
 }
 
-export function createSimState(): SimState {
-  const init = createInitialSimulatorState();
+export function createSimState(
+  refDateMs?: number,
+  liveAssets?: Partial<Record<string, Partial<SimAsset>>>
+): SimState {
+  const init = createInitialSimulatorState(refDateMs, liveAssets);
   return { ...init, seq: 1000 };
 }
 
