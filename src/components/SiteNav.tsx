@@ -9,6 +9,7 @@ const navLinks = [
     { href: "/signals",       label: "Sinais"         },
     { href: "/signals/sobre", label: "Metodologia"    },
     { href: "/estrategias",   label: "Estratégias"    },
+    { href: "/montagem",      label: "Montagem"       },
     { href: "/portfolio",     label: "Portfólio"      },
     { href: "/backtest",      label: "Backtest"       },
     { href: "/analytics",     label: "Analytics"      },

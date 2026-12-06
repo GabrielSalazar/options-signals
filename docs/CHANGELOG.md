@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Não lançado]
 
+### Added (Montagem — Simulador de Opções B3)
+- **Novo menu `Montagem` (`/montagem`)** ([page.tsx](../src/app/montagem/page.tsx), [SiteNav.tsx](../src/components/SiteNav.tsx), [SiteFooter.tsx](../src/components/SiteFooter.tsx)):
+  simulador interativo de estruturas de opções B3 com motor Black-Scholes 252 DU ([montagem-engine.ts](../src/lib/montagem-engine.ts)),
+  gestão de carteira e simulação estocástica GBM ([montagem-state.ts](../src/lib/montagem-state.ts)), gráficos SVG responsivos de payoff/POP/sparkline
+  ([MontagemCharts.tsx](../src/components/montagem/MontagemCharts.tsx)) e 5 abas completas ([MontagemTabs.tsx](../src/components/montagem/MontagemTabs.tsx)):
+  - **Visão geral**: KPIs com POP, gráfico de payoff (`No vencimento`/`Hoje`/`Ambos`), leitura rápida, Gregas + volatilidade (`IV/VH`), pernas, cenários de preço e evolução até o vencimento.
+  - **Montagem**: 12 templates de estratégias, edição perna a perna com série B3, cadastro de novos ativos, prévia de payoff/taxas e modal animado de execução.
+  - **Desmontagem**: total, parcial por pernas/% ou por alvo automático (`TP`/`SL`) com disparo automático na simulação.
+  - **Rolagem**: tradicional, com ajuste de strike ou parcial, multiplicador de quantidade, comparativo de 3 curvas de payoff e impacto líquido.
+  - **Histórico**: registro completo de montagens, desmontagens, rolagens, vencimentos e alvos por operação ou carteira inteira.
+
 ### Fixed
 - **Gatilhos G24–G28/B24–B28 em shadow** ([core_engine.py](../backend/services/core_engine.py), [settings.py](../backend/core/settings.py)):
   os gatilhos de cobertura v3 somavam até +16 pts direto no score e suprimiam `G3`/`G8`/`B3`/`B11`
