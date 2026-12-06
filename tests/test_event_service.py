@@ -90,3 +90,13 @@ def test_verificar_exaustao_calendario_avisa_quando_perto_do_fim():
 
     assert verificar_exaustao_calendario(hoje=ultima) is True
     assert verificar_exaustao_calendario(hoje=ultima - timedelta(days=200)) is False
+
+
+def test_copom_2027_datas_oficiais_bcb():
+    """Trava as 2 reuniões oficiais de set/out 2027 divulgadas pelo BCB."""
+    assert date(2027, 9, 21) in COPOM_DATAS_2027
+    assert date(2027, 9, 22) in COPOM_DATAS_2027
+    assert date(2027, 10, 26) in COPOM_DATAS_2027
+    assert date(2027, 10, 27) in COPOM_DATAS_2027
+    assert date(2027, 9, 15) not in COPOM_DATAS_2027
+    assert date(2027, 11, 3) not in COPOM_DATAS_2027

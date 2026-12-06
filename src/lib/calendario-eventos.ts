@@ -119,7 +119,20 @@ function nearestBizDayIso(year: number, month0: number, targetDay: number): stri
   return toIsoDate(year, month0, d);
 }
 
-// Datas oficiais COPOM 2026 (alinhadas a backend/services/event_service.py) + estimativa 2027
+/** Retorna true se a data ISO cai no horário de verão dos EUA (EDT: 2º dom mar → 1º dom nov). */
+function isUsDst(iso: string): boolean {
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = Date.UTC(y, m - 1, d);
+  // 2º domingo de março
+  const mar1Dow = new Date(Date.UTC(y, 2, 1)).getUTCDay();
+  const secondSunMar = 1 + ((7 - mar1Dow) % 7) + 7;
+  // 1º domingo de novembro
+  const nov1Dow = new Date(Date.UTC(y, 10, 1)).getUTCDay();
+  const firstSunNov = 1 + ((7 - nov1Dow) % 7);
+  return dt >= Date.UTC(y, 2, secondSunMar) && dt < Date.UTC(y, 10, firstSunNov);
+}
+
+// Datas oficiais COPOM 2026 e 2027 (BCB — alinhadas 1:1 a backend/services/event_service.py)
 const COPOM_DECISION_DATES: { day1: string; day2: string }[] = [
   // 2026 (Oficial BCB)
   { day1: '2026-01-27', day2: '2026-01-28' },
@@ -130,24 +143,65 @@ const COPOM_DECISION_DATES: { day1: string; day2: string }[] = [
   { day1: '2026-09-15', day2: '2026-09-16' },
   { day1: '2026-11-03', day2: '2026-11-04' },
   { day1: '2026-12-08', day2: '2026-12-09' },
-  // 2027 (Calendário previsto BCB — 8 reuniões)
+  // 2027 (Oficial BCB publicado em 23/06/2026 — 8 reuniões)
   { day1: '2027-01-26', day2: '2027-01-27' },
   { day1: '2027-03-16', day2: '2027-03-17' },
   { day1: '2027-04-27', day2: '2027-04-28' },
   { day1: '2027-06-15', day2: '2027-06-16' },
   { day1: '2027-08-03', day2: '2027-08-04' },
-  { day1: '2027-09-14', day2: '2027-09-15' },
-  { day1: '2027-11-02', day2: '2027-11-03' },
+  { day1: '2027-09-21', day2: '2027-09-22' },
+  { day1: '2027-10-26', day2: '2027-10-27' },
   { day1: '2027-12-07', day2: '2027-12-08' },
 ];
 
-// Datas FOMC (Federal Reserve EUA) 2026 e 2027
+// Datas oficiais FOMC (Federal Reserve — calendário 2027 revisado em 12/11/2026;
+// 26–27/10/2027 é reunião apenas de estratégia, sem decisão de taxa de juros)
 const FOMC_DECISION_DATES: string[] = [
   '2026-01-28', '2026-03-18', '2026-04-29', '2026-06-17',
-  '2026-07-29', '2026-09-16', '2026-10-28', '2026-12-16',
-  '2027-01-27', '2027-03-17', '2027-04-28', '2027-06-16',
-  '2027-07-28', '2027-09-15', '2027-10-27', '2027-12-15',
+  '2026-07-29', '2026-09-16', '2026-10-28', '2026-12-09',
+  '2027-01-27', '2027-03-17', '2027-04-28', '2027-06-09',
+  '2027-07-28', '2027-09-15', '2027-11-17',
 ];
+
+// Datas oficiais BLS — Consumer Price Index (CPI EUA, 08:30 ET)
+const BLS_CPI_OFFICIAL: Record<string, string> = {
+  '2026-12': '2026-12-10',
+  '2027-01': '2027-01-13',
+  '2027-02': '2027-02-11',
+  '2027-03': '2027-03-10',
+  '2027-04': '2027-04-13',
+  '2027-05': '2027-05-12',
+  '2027-06': '2027-06-10',
+  '2027-07': '2027-07-14',
+  '2027-08': '2027-08-11',
+  '2027-09': '2027-09-14',
+  '2027-10': '2027-10-14',
+  '2027-11': '2027-11-10',
+  '2027-12': '2027-12-10',
+};
+
+// Datas oficiais BLS — Employment Situation (Payroll EUA, 08:30 ET; evita feriados como 01/01/2027)
+const BLS_PAYROLL_OFFICIAL: Record<string, string> = {
+  '2026-12': '2026-12-04',
+  '2027-01': '2027-01-08',
+  '2027-02': '2027-02-05',
+  '2027-03': '2027-03-05',
+  '2027-04': '2027-04-02',
+  '2027-05': '2027-05-07',
+  '2027-06': '2027-06-04',
+  '2027-07': '2027-07-02',
+  '2027-08': '2027-08-06',
+  '2027-09': '2027-09-03',
+  '2027-10': '2027-10-08',
+  '2027-11': '2027-11-05',
+  '2027-12': '2027-12-03',
+};
+
+// Datas oficiais confirmadas do IPCA (IBGE)
+const IBGE_IPCA_OFFICIAL: Record<string, string> = {
+  '2026-12': '2026-12-10',
+  '2027-01': '2027-01-12',
+};
 
 const EARNINGS_WINDOWS: { date: string; title: string; quarter: string }[] = [
   { date: '2026-02-18', title: 'Pico Temporada de Balanços 4T25 (B3)', quarter: '4T25' },
@@ -197,7 +251,7 @@ export function generateMarketCalendarEvents(years: number[] = [2026, 2027]): Ma
     });
   }
 
-  // 2. FOMC (FED EUA)
+  // 2. FOMC (FED EUA — comunicado oficial às 14h ET: 16h00 BRT em EST / 15h00 BRT em EDT)
   for (const dt of FOMC_DECISION_DATES) {
     const y = Number(dt.slice(0, 4));
     if (!years.includes(y)) continue;
@@ -208,7 +262,7 @@ export function generateMarketCalendarEvents(years: number[] = [2026, 2027]): Ma
       category: 'juros',
       impact: 'critico',
       region: 'EUA',
-      timeBrt: '15h00–16h00 BRT',
+      timeBrt: isUsDst(dt) ? '15h00 BRT (14h ET)' : '16h00 BRT (14h ET)',
       affectedSectors: ['ETFs', 'Mineração & Siderurgia', 'Petróleo & Gás', 'Financeiro & Bancos'],
       optionsEffect:
         'Picos agudos de volatilidade intraday em BOVA11, IVVB11, dólar e ADRs (VALE3/PETR4) durante a coletiva do FED.',
@@ -295,8 +349,10 @@ export function generateMarketCalendarEvents(years: number[] = [2026, 2027]): Ma
           'Observe o rompimento de volatilidade nas exportadoras entre 10h e 13h15.',
       });
 
-      // Payroll EUA (1ª sexta-feira)
-      const payroll = firstFridayIso(year, m0);
+      const ym = `${year}-${pad(m0 + 1)}`;
+
+      // Payroll EUA (calendário oficial BLS quando disponível; fallback 1ª sexta-feira)
+      const payroll = BLS_PAYROLL_OFFICIAL[ym] ?? firstFridayIso(year, m0);
       events.push({
         id: `payroll-${payroll}`,
         date: payroll,
@@ -304,7 +360,7 @@ export function generateMarketCalendarEvents(years: number[] = [2026, 2027]): Ma
         category: 'macro',
         impact: 'alto',
         region: 'EUA',
-        timeBrt: '09h30 / 10h30 BRT',
+        timeBrt: isUsDst(payroll) ? '09h30 BRT (08h30 ET)' : '10h30 BRT (08h30 ET)',
         affectedSectors: ['ETFs', 'Financeiro & Bancos', 'Varejo', 'Mineração & Siderurgia'],
         optionsEffect:
           'Um dos maiores geradores de gap na abertura da B3 e reprecificação imediata da curva de juros.',
@@ -312,12 +368,15 @@ export function generateMarketCalendarEvents(years: number[] = [2026, 2027]): Ma
           'Avalie reduzir exposição direcional overnight na quinta-feira se estiver muito alavancado em OTM.',
       });
 
-      // IPCA Brasil (aprox. dia 10)
-      const ipca = nearestBizDayIso(year, m0, 10);
+      // IPCA Brasil (data oficial IBGE quando confirmada; fallback ~dia 10 útil)
+      const ipcaOfficial = IBGE_IPCA_OFFICIAL[ym];
+      const ipca = ipcaOfficial ?? nearestBizDayIso(year, m0, 10);
       events.push({
         id: `ipca-${ipca}`,
         date: ipca,
-        title: 'IPCA (Inflação Oficial Brasil — IBGE)',
+        title: ipcaOfficial
+          ? 'IPCA (Inflação Oficial Brasil — IBGE)'
+          : 'IPCA (Inflação Brasil — IBGE, data estimada)',
         category: 'macro',
         impact: 'alto',
         region: 'BR',
@@ -329,8 +388,8 @@ export function generateMarketCalendarEvents(years: number[] = [2026, 2027]): Ma
           'Abertura das 10h costuma ter spread largo em opções de varejo; aguarde 10–15 min para precificação estabilizar.',
       });
 
-      // CPI EUA (aprox. dia 13)
-      const cpi = nearestBizDayIso(year, m0, 13);
+      // CPI EUA (datas oficiais BLS para Dez/2026 e 2027; fallback ~dia 13 útil)
+      const cpi = BLS_CPI_OFFICIAL[ym] ?? nearestBizDayIso(year, m0, 13);
       events.push({
         id: `cpi-${cpi}`,
         date: cpi,
@@ -338,7 +397,7 @@ export function generateMarketCalendarEvents(years: number[] = [2026, 2027]): Ma
         category: 'macro',
         impact: 'alto',
         region: 'EUA',
-        timeBrt: '09h30 / 10h30 BRT',
+        timeBrt: isUsDst(cpi) ? '09h30 BRT (08h30 ET)' : '10h30 BRT (08h30 ET)',
         affectedSectors: ['ETFs', 'Tech & Serviços', 'Financeiro & Bancos'],
         optionsEffect:
           'Impacta Treasuries e apetite global a risco, elevando a volatilidade implícita de BOVA11 e IVVB11.',

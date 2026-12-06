@@ -28,4 +28,37 @@ describe('calendario-eventos', () => {
       expect(events[i].date >= events[i - 1].date).toBe(true);
     }
   });
+
+  it('locks official Dec/2026 FOMC (09/12 16h00 BRT) and CPI (10/12 10h30 BRT) dates', () => {
+    const events = generateMarketCalendarEvents([2026]);
+    const fomcDec = events.find((e) => e.id === 'fomc-2026-12-09');
+    expect(fomcDec).toBeDefined();
+    expect(fomcDec?.timeBrt).toBe('16h00 BRT (14h ET)');
+    expect(events.find((e) => e.id === 'fomc-2026-12-16')).toBeUndefined();
+
+    const cpiDec = events.find((e) => e.id === 'cpi-2026-12-10');
+    expect(cpiDec).toBeDefined();
+    expect(cpiDec?.timeBrt).toBe('10h30 BRT (08h30 ET)');
+  });
+
+  it('locks revised 2027 FOMC, official 2027 COPOM and holiday-adjusted 2027 Payroll', () => {
+    const events = generateMarketCalendarEvents([2027]);
+
+    // FOMC 2027 revisado em 12/11/2026
+    expect(events.find((e) => e.id === 'fomc-2027-06-09')).toBeDefined();
+    expect(events.find((e) => e.id === 'fomc-2027-11-17')).toBeDefined();
+    expect(events.find((e) => e.id === 'fomc-2027-06-16')).toBeUndefined();
+    expect(events.find((e) => e.id === 'fomc-2027-10-27')).toBeUndefined();
+    expect(events.find((e) => e.id === 'fomc-2027-12-15')).toBeUndefined();
+
+    // COPOM 2027 oficial BCB
+    expect(events.find((e) => e.id === 'copom-d2-2027-09-22')).toBeDefined();
+    expect(events.find((e) => e.id === 'copom-d2-2027-10-27')).toBeDefined();
+    expect(events.find((e) => e.id === 'copom-d2-2027-09-15')).toBeUndefined();
+    expect(events.find((e) => e.id === 'copom-d2-2027-11-03')).toBeUndefined();
+
+    // Payroll Jan/2027 ajustado para 08/01 (01/01 é feriado)
+    expect(events.find((e) => e.id === 'payroll-2027-01-08')).toBeDefined();
+    expect(events.find((e) => e.id === 'payroll-2027-01-01')).toBeUndefined();
+  });
 });
