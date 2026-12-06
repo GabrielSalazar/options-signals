@@ -16,13 +16,23 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
-import SignalCard from '@/components/SignalCard';
+import SignalCard, { LIFECYCLE_BADGE } from '@/components/SignalCard';
 import { useSignals } from '@/hooks/useSignals';
-import { Signal } from '@/types/signals';
+import { LifecycleStatus, Signal } from '@/types/signals';
 import { getTickerSector, SECTORS } from '@/lib/tickers';
 
 type SortKey = 'score' | 'dte' | 'rr' | 'premio';
 type ViewMode = 'cards' | 'table';
+type StatusFilter = 'TODOS' | LifecycleStatus;
+
+const STATUS_FILTERS: { key: StatusFilter; label: string }[] = [
+  { key: 'TODOS', label: 'Todos status' },
+  { key: 'ACTIVE', label: 'Ativo' },
+  { key: 'TARGET_1', label: 'Alvo 1 ✓' },
+  { key: 'TARGET_2', label: 'Alvo 2 ✓' },
+  { key: 'STOPPED', label: 'Stop' },
+  { key: 'EXPIRED', label: 'Expirado' },
+];
 
 const ALL_STOCKS = Object.entries(SECTORS)
   .filter(([s]) => s !== 'Todos')
@@ -103,6 +113,7 @@ export default function SignalsPage() {
   const [selectedSector, setSelectedSector] = useState('Todos');
   const [selectedTicker, setSelectedTicker] = useState('');
   const [tipoSinal, setTipoSinal] = useState<'Todos' | 'CALL' | 'PUT'>('Todos');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('TODOS');
   const [minScore, setMinScore] = useState(5);
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<SortKey>('score');
@@ -135,6 +146,7 @@ export default function SignalsPage() {
     const list = activeSignals.filter((s) => {
       if (selectedTicker && s.ticker !== selectedTicker) return false;
       if (tipoSinal !== 'Todos' && s.tipo_sinal !== tipoSinal) return false;
+      if (statusFilter !== 'TODOS' && (s.lifecycle_status ?? 'ACTIVE') !== statusFilter) return false;
       if (s.score < minScore) return false;
       if (selectedSector !== 'Todos' && getTickerSector(s.ticker) !== selectedSector) return false;
       if (q) {
@@ -150,7 +162,7 @@ export default function SignalsPage() {
       if (sortBy === 'rr') return (b.rr_alvo2 ?? 0) - (a.rr_alvo2 ?? 0);
       return (a.preco_tela ?? a.premio_est ?? 999) - (b.preco_tela ?? b.premio_est ?? 999);
     });
-  }, [activeSignals, selectedSector, selectedTicker, tipoSinal, minScore, query, sortBy]);
+  }, [activeSignals, selectedSector, selectedTicker, tipoSinal, statusFilter, minScore, query, sortBy]);
 
   const calls = filtered.filter((s) => s.tipo_sinal === 'CALL').length;
   const puts = filtered.filter((s) => s.tipo_sinal === 'PUT').length;
@@ -165,6 +177,7 @@ export default function SignalsPage() {
     selectedSector !== 'Todos' ||
     Boolean(selectedTicker) ||
     tipoSinal !== 'Todos' ||
+    statusFilter !== 'TODOS' ||
     minScore !== 5 ||
     query.trim() !== '';
 
@@ -172,6 +185,7 @@ export default function SignalsPage() {
     setSelectedSector('Todos');
     setSelectedTicker('');
     setTipoSinal('Todos');
+    setStatusFilter('TODOS');
     setMinScore(5);
     setQuery('');
   };
@@ -410,6 +424,32 @@ export default function SignalsPage() {
                   className="w-24 accent-[#0F2440]"
                 />
               </label>
+
+              <div className="flex flex-wrap items-center gap-1">
+                {STATUS_FILTERS.map((st) => {
+                  const active = statusFilter === st.key;
+                  const tone = st.key !== 'TODOS' ? LIFECYCLE_BADGE[st.key] : null;
+                  return (
+                    <button
+                      key={st.key}
+                      type="button"
+                      onClick={() => setStatusFilter(st.key)}
+                      className={`px-2 py-1 rounded-lg text-[11px] font-bold border transition ${
+                        active
+                          ? 'bg-[#0F2440] text-white border-[#0F2440]'
+                          : 'bg-white text-dw-ink border-slate-200 hover:bg-slate-50'
+                      }`}
+                      style={
+                        !active && tone
+                          ? { borderColor: tone.border, color: tone.color, background: tone.bg }
+                          : undefined
+                      }
+                    >
+                      {st.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="flex items-center gap-2">

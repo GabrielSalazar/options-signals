@@ -4,6 +4,7 @@ export type Moneyness = 'ITM' | 'ATM' | 'OTM'
 export type TipoVencimento = 'SEMANAL' | 'MENSAL'
 export type NivelVolatilidade = 'BAIXISSIMA' | 'BAIXA' | 'ALTA' | 'ALTISSIMA'
 export type NivelQualidade = 'ALTA' | 'MEDIA' | 'BAIXA'
+export type LifecycleStatus = 'ACTIVE' | 'TARGET_1' | 'TARGET_2' | 'STOPPED' | 'EXPIRED'
 export type SetupOperacional =
   | 'ROMPIMENTO_DONCHIAN'
   | 'PULLBACK_TENDENCIA'
@@ -118,6 +119,10 @@ export interface Signal {
   // Camada PUCK (níveis no ativo subjacente + telemetria, shadow)
   ativo_entrada?: number | null
   ativo_stop?: number | null
+  // Ciclo de vida automático do sinal (Fase 3)
+  lifecycle_status?: LifecycleStatus | null
+  resultado_final_pct?: number | null
+  status_updated_at?: string | null
   ativo_tp1?: number | null
   ativo_tp2?: number | null
   absorcao?: boolean | null

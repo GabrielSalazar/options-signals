@@ -176,3 +176,13 @@ def signals_outcomes(days: int = Query(default=30, ge=1, le=365)):
 @router.get("/signals/strategies")
 def get_strategies():
     return {"strategies": ["CALL OTM", "PUT OTM", "CALL ATM", "PUT ATM"]}
+
+
+@router.post("/signals/lifecycle/refresh")
+def refresh_lifecycle(
+    days: int = Query(default=30, ge=1, le=180),
+    dry_run: bool = Query(default=False),
+):
+    """Reavalia sinais recentes contra cotações atuais e atualiza status (ACTIVE/TARGET_1/TARGET_2/STOPPED/EXPIRED)."""
+    from backend.services.signal_lifecycle import refresh_signals_lifecycle
+    return refresh_signals_lifecycle(days=days, dry_run=dry_run)

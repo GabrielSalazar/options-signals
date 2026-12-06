@@ -10,6 +10,7 @@ from apscheduler.triggers.cron import CronTrigger
 
 from backend.services.iv_history_service import coletar_iv_diaria
 from backend.services.liquidity_service import coletar_liquidity_diaria
+from backend.services.signal_lifecycle import refresh_signals_lifecycle
 from backend.services.signal_service import cleanup_old_signals, run_scan
 
 logger = logging.getLogger("b3_api")
@@ -59,6 +60,14 @@ def start():
         trigger=CronTrigger(day_of_week="mon-fri", hour=21, minute=30, timezone="America/Sao_Paulo"),
         id="liquidity_job_retry",
         name="Retry da coleta de OI/bid-ask/VXBR (publicacao tardia do PR)",
+        replace_existing=True,
+        max_instances=1,
+    )
+    scheduler.add_job(
+        refresh_signals_lifecycle,
+        trigger=CronTrigger(day_of_week="mon-fri", hour="12,15,18", minute=15, timezone="America/Sao_Paulo"),
+        id="signals_lifecycle_job",
+        name="Atualização de ciclo de vida dos sinais (ACTIVE/TARGET/STOP/EXPIRED)",
         replace_existing=True,
         max_instances=1,
     )

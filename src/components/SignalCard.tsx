@@ -20,7 +20,7 @@ import {
     Target,
     TrendingUp,
 } from 'lucide-react'
-import { Moneyness, NivelQualidade, NivelVolatilidade, SerieComparativo, Signal } from '@/types/signals'
+import { LifecycleStatus, Moneyness, NivelQualidade, NivelVolatilidade, SerieComparativo, Signal } from '@/types/signals'
 import { FILTRO_LABEL, PERFIS, descreverAvaliacao } from '@/lib/risk-profile'
 import { classificarVolatilidade } from '@/lib/volatility-filter'
 import { buildMontagemUrl } from '@/lib/montagem-link'
@@ -61,6 +61,14 @@ const QUALIDADE_BADGE: Record<NivelQualidade, { label: string; bg: string; color
     ALTA: { label: 'Sinal limpo', bg: '#ECFDF5', color: '#047857', border: '#A7F3D0' },
     MEDIA: { label: 'Atenção', bg: '#FFFBEB', color: '#B45309', border: '#FDE68A' },
     BAIXA: { label: 'Ruidoso', bg: '#FEF2F2', color: '#B91C1C', border: '#FECACA' },
+}
+
+export const LIFECYCLE_BADGE: Record<LifecycleStatus, { label: string; bg: string; color: string; border: string }> = {
+    ACTIVE: { label: 'Ativo', bg: '#EFF6FF', color: '#1D4ED8', border: '#BFDBFE' },
+    TARGET_1: { label: 'Alvo 1 ✓', bg: '#ECFDF5', color: '#047857', border: '#A7F3D0' },
+    TARGET_2: { label: 'Alvo 2 ✓', bg: '#DCFCE7', color: '#065F46', border: '#6EE7B7' },
+    STOPPED: { label: 'Stop', bg: '#FEF2F2', color: '#B91C1C', border: '#FECACA' },
+    EXPIRED: { label: 'Expirado', bg: '#F1F5F9', color: '#475569', border: '#CBD5E1' },
 }
 
 const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']
@@ -232,6 +240,26 @@ export default function SignalCard({
                                         title={MONEYNESS_BADGE[signal.moneyness].title}
                                     >
                                         {signal.moneyness}
+                                    </span>
+                                )}
+                                {signal.lifecycle_status && LIFECYCLE_BADGE[signal.lifecycle_status] && (
+                                    <span
+                                        className="text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider leading-none"
+                                        style={{
+                                            background: LIFECYCLE_BADGE[signal.lifecycle_status].bg,
+                                            color: LIFECYCLE_BADGE[signal.lifecycle_status].color,
+                                            border: `1px solid ${LIFECYCLE_BADGE[signal.lifecycle_status].border}`,
+                                        }}
+                                        title={
+                                            signal.resultado_final_pct != null
+                                                ? `Status do sinal: ${LIFECYCLE_BADGE[signal.lifecycle_status].label} (${signal.resultado_final_pct > 0 ? '+' : ''}${signal.resultado_final_pct.toFixed(1)}%)`
+                                                : `Status do sinal: ${LIFECYCLE_BADGE[signal.lifecycle_status].label}`
+                                        }
+                                    >
+                                        {LIFECYCLE_BADGE[signal.lifecycle_status].label}
+                                        {signal.resultado_final_pct != null
+                                            ? ` ${signal.resultado_final_pct > 0 ? '+' : ''}${signal.resultado_final_pct.toFixed(0)}%`
+                                            : ''}
                                     </span>
                                 )}
                                 {hasRealOptionTicker && (
