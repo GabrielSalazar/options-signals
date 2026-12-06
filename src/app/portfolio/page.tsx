@@ -44,9 +44,7 @@ export default function PortfolioPage() {
 
       {/* Main Content */}
       <div className="max-w-[1380px] mx-auto px-4 sm:px-6 pt-5">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm">
-          <PortfolioDashboard />
-        </div>
+        <PortfolioDashboard />
       </div>
     </div>
   );

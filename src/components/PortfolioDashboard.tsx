@@ -1,12 +1,33 @@
 'use client';
 
-import { useState, useMemo } from 'react';
-import { Plus, Trash2, ShieldAlert } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  Activity,
+  ArrowRight,
+  Clock,
+  Gauge,
+  Plus,
+  RotateCcw,
+  ShieldCheck,
+  Trash2,
+  TrendingDown,
+  TrendingUp,
+} from 'lucide-react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Legend,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { calcAll } from '@/lib/black-scholes';
 import { fmtCcy, fmtNum } from '@/lib/format';
-import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, ReferenceLine, Legend
-} from 'recharts';
+import { B3_CATALOG_MAP } from '@/lib/montagem-b3-catalog';
 
 type PosType = 'call' | 'put' | 'stock';
 
@@ -14,35 +35,41 @@ interface Position {
   id: string;
   ticker: string;
   type: PosType;
-  quantity: number; // positive = long, negative = short
+  quantity: number; // positivo = comprado, negativo = vendido
   strike?: number;
-  T?: number; // days to expiry
-  sigma?: number; // implied vol
-  S0: number; // current price
+  T?: number; // dias até vencimento
+  sigma?: number; // volatilidade implícita (%)
+  S0: number; // preço à vista
 }
 
-export default function PortfolioDashboard() {
-  const [positions, setPositions] = useState<Position[]>([
-    { id: '1', ticker: 'PETR4', type: 'call', quantity: 1000, strike: 35, T: 30, sigma: 25, S0: 36.5 },
-    { id: '2', ticker: 'PETR4', type: 'stock', quantity: -500, S0: 36.5 }, // partial hedge
-    { id: '3', ticker: 'VALE3', type: 'put', quantity: 2000, strike: 60, T: 45, sigma: 30, S0: 62.0 },
-  ]);
+const INITIAL_POSITIONS: Position[] = [
+  { id: '1', ticker: 'PETR4', type: 'call', quantity: 1000, strike: 37, T: 30, sigma: 31, S0: 36.8 },
+  { id: '2', ticker: 'PETR4', type: 'stock', quantity: -500, S0: 36.8 },
+  { id: '3', ticker: 'VALE3', type: 'put', quantity: 2000, strike: 58, T: 45, sigma: 29, S0: 58.1 },
+];
 
+const QUICK_TICKERS = ['PETR4', 'VALE3', 'BOVA11', 'ITUB4', 'BBAS3', 'MGLU3'];
+
+export default function PortfolioDashboard() {
+  const [positions, setPositions] = useState<Position[]>(INITIAL_POSITIONS);
   const [newTicker, setNewTicker] = useState('BOVA11');
   const [newType, setNewType] = useState<PosType>('call');
 
-  const r = 10.75 / 100;
-  const q = 0; // simple dividend assumption
+  const r = 14.25 / 100;
+  const q = 0;
 
-  // Calculate Greeks per position
   const evaluatedPositions = useMemo(() => {
-    return positions.map(pos => {
-      let delta = 0, gamma = 0, theta = 0, vega = 0, value = 0;
+    return positions.map((pos) => {
+      let delta = 0;
+      let gamma = 0;
+      let theta = 0;
+      let vega = 0;
+      let value = 0;
 
       if (pos.type === 'stock') {
         value = pos.S0 * pos.quantity;
-        delta = 1 * pos.quantity;
-      } else if (pos.T && pos.sigma && pos.strike) {
+        delta = pos.quantity;
+      } else if (pos.T && pos.sigma && pos.strike && pos.S0 > 0) {
         const bs = calcAll(pos.S0, pos.strike, pos.T / 365, pos.sigma / 100, r, q, pos.type);
         value = bs.price * pos.quantity;
         delta = bs.delta * pos.quantity;
@@ -51,136 +78,378 @@ export default function PortfolioDashboard() {
         vega = bs.vega * pos.quantity;
       }
 
-      return {
-        ...pos,
-        value,
-        delta,
-        gamma,
-        theta,
-        vega
-      };
+      return { ...pos, value, delta, gamma, theta, vega };
     });
   }, [positions, r, q]);
 
-  // Aggregate Greeks (Note: Delta is technically per underlying, but we sum them for a naive view, ideally should be Beta-weighted)
   const totalValue = evaluatedPositions.reduce((acc, p) => acc + p.value, 0);
   const totalDelta = evaluatedPositions.reduce((acc, p) => acc + p.delta, 0);
   const totalGamma = evaluatedPositions.reduce((acc, p) => acc + p.gamma, 0);
   const totalTheta = evaluatedPositions.reduce((acc, p) => acc + p.theta, 0);
   const totalVega = evaluatedPositions.reduce((acc, p) => acc + p.vega, 0);
 
-  // Group Greeks by Ticker
   const greeksByTicker = useMemo(() => {
-    const map = new Map<string, { delta: number, gamma: number, vega: number, theta: number }>();
+    const map = new Map<
+      string,
+      { delta: number; gamma: number; vega: number; theta: number; spot: number; value: number }
+    >();
     for (const p of evaluatedPositions) {
-      if (!map.has(p.ticker)) map.set(p.ticker, { delta: 0, gamma: 0, vega: 0, theta: 0 });
-      const obj = map.get(p.ticker)!;
-      obj.delta += p.delta;
-      obj.gamma += p.gamma;
-      obj.vega += p.vega;
-      obj.theta += p.theta;
+      const cur = map.get(p.ticker) ?? {
+        delta: 0,
+        gamma: 0,
+        vega: 0,
+        theta: 0,
+        spot: p.S0,
+        value: 0,
+      };
+      cur.delta += p.delta;
+      cur.gamma += p.gamma;
+      cur.vega += p.vega;
+      cur.theta += p.theta;
+      cur.value += p.value;
+      map.set(p.ticker, cur);
     }
-    return Array.from(map.entries()).map(([ticker, g]) => ({ ticker, ...g }));
+    return Array.from(map.entries()).map(([ticker, g]) => ({
+      ticker,
+      delta: Number(g.delta.toFixed(0)),
+      gamma: Number(g.gamma.toFixed(1)),
+      theta: Number(g.theta.toFixed(2)),
+      vega: Number(g.vega.toFixed(2)),
+      spot: g.spot,
+      value: g.value,
+    }));
   }, [evaluatedPositions]);
 
   const addPosition = () => {
+    const tk = newTicker.trim().toUpperCase() || 'BOVA11';
+    const ref = B3_CATALOG_MAP[tk];
+    const spot = ref?.spot ?? 50;
+    const ivPct = ref ? Math.round(ref.iv * 100) : 28;
     const p: Position = {
-      id: Date.now().toString(),
-      ticker: newTicker,
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      ticker: tk,
       type: newType,
       quantity: 100,
-      S0: 100,
-      ...(newType !== 'stock' ? { strike: 100, T: 30, sigma: 20 } : {})
+      S0: spot,
+      ...(newType !== 'stock' ? { strike: Math.round(spot), T: 30, sigma: ivPct } : {}),
     };
-    setPositions([...positions, p]);
+    setPositions((prev) => [...prev, p]);
+  };
+
+  const applyDeltaHedge = (ticker: string, delta: number, spot: number) => {
+    const hedgeQty = -Math.round(delta);
+    if (hedgeQty === 0) return;
+    setPositions((prev) => [
+      ...prev,
+      {
+        id: `hedge-${Date.now()}`,
+        ticker,
+        type: 'stock',
+        quantity: hedgeQty,
+        S0: spot,
+      },
+    ]);
   };
 
   const removePosition = (id: string) => {
-    setPositions(positions.filter(p => p.id !== id));
+    setPositions((prev) => prev.filter((p) => p.id !== id));
   };
 
   const updatePosition = (id: string, field: keyof Position, val: string | number) => {
-    setPositions(positions.map(p => {
-      if (p.id === id) {
-        return { ...p, [field]: typeof val === 'string' && field !== 'ticker' && field !== 'type' ? Number(val) : val };
-      }
-      return p;
-    }));
+    setPositions((prev) =>
+      prev.map((p) => {
+        if (p.id !== id) return p;
+        return {
+          ...p,
+          [field]: typeof val === 'string' && field !== 'ticker' && field !== 'type' ? Number(val) : val,
+        };
+      })
+    );
   };
 
   return (
-    <div className="portfolio-dashboard">
-      
-      <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mb-6">
-        <RiskCard label="Net Liquidation Value" value={fmtCcy(totalValue)} color="var(--dw-ink)" />
-        <RiskCard label="Total Delta (Ações)" value={fmtNum(totalDelta)} color={totalDelta > 0 ? "var(--dw-green)" : "var(--dw-red)"} desc="Beta-weighted proxy" />
-        <RiskCard label="Total Gamma" value={fmtNum(totalGamma)} color={totalGamma > 0 ? "var(--dw-green)" : "var(--dw-red)"} />
-        <RiskCard label="Total Vega" value={fmtCcy(totalVega)} color={totalVega > 0 ? "var(--dw-green)" : "var(--dw-red)"} desc="Impacto de +1% na Vol" />
-        <RiskCard label="Total Theta" value={fmtCcy(totalTheta)} color={totalTheta > 0 ? "var(--dw-green)" : "var(--dw-red)"} desc="Decay Diário" />
-      </div>
+    <div className="space-y-5">
+      {/* ── 1. FAIXA DE KPIs INSTITUCIONAIS ── */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="rounded-xl bg-[#0F2440] text-white p-4 shadow-sm flex flex-col justify-between">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-blue-200">
+            Valor Líquido do Book
+          </div>
+          <div className="text-2xl font-extrabold font-mono tabular-nums mt-1">
+            {fmtCcy(totalValue)}
+          </div>
+          <div className="text-[11px] font-medium text-blue-100/90 mt-1">
+            {positions.length} perna(s) · {greeksByTicker.length} ativo(s)
+          </div>
+        </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
-        
-        {/* Positions Table */}
-        <div className="lg:col-span-2 card">
-          <div className="flex justify-between items-center mb-4">
-            <h3 className="font-serif text-lg">Livro de Posições</h3>
-            <div className="flex gap-2 items-center">
-              <input type="text" value={newTicker} onChange={e => setNewTicker(e.target.value.toUpperCase())} className="border border-dw-rule rounded px-2 py-1 text-sm font-mono w-24" />
-              <select value={newType} onChange={e => setNewType(e.target.value as PosType)} className="border border-dw-rule rounded px-2 py-1 text-sm bg-white">
+        <div className="rounded-xl bg-white border border-slate-200 p-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-dw-ink/70">
+              Delta Líquido
+            </span>
+            {totalDelta >= 0 ? (
+              <TrendingUp className="w-4 h-4 text-emerald-600" />
+            ) : (
+              <TrendingDown className="w-4 h-4 text-rose-600" />
+            )}
+          </div>
+          <div
+            className={`text-2xl font-extrabold font-mono tabular-nums mt-1 ${
+              totalDelta >= 0 ? 'text-emerald-700' : 'text-rose-700'
+            }`}
+          >
+            {totalDelta >= 0 ? '+' : ''}
+            {fmtNum(totalDelta)}
+          </div>
+          <div className="text-[11px] font-medium text-dw-ink/75 mt-1">
+            Exposição direcional equivalente em ações
+          </div>
+        </div>
+
+        <div className="rounded-xl bg-white border border-slate-200 p-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-dw-ink/70">
+              Gamma Total
+            </span>
+            <Activity className="w-4 h-4 text-blue-700" />
+          </div>
+          <div
+            className={`text-2xl font-extrabold font-mono tabular-nums mt-1 ${
+              totalGamma >= 0 ? 'text-emerald-700' : 'text-rose-700'
+            }`}
+          >
+            {totalGamma >= 0 ? '+' : ''}
+            {fmtNum(totalGamma)}
+          </div>
+          <div className="text-[11px] font-medium text-dw-ink/75 mt-1">
+            {totalGamma >= 0 ? 'Acelera ganhos em movimentos fortes' : 'Acelera perdas em movimentos fortes'}
+          </div>
+        </div>
+
+        <div className="rounded-xl bg-white border border-slate-200 p-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-dw-ink/70">
+              Theta (Tempo / Dia)
+            </span>
+            <Clock className="w-4 h-4 text-amber-600" />
+          </div>
+          <div
+            className={`text-2xl font-extrabold font-mono tabular-nums mt-1 ${
+              totalTheta >= 0 ? 'text-emerald-700' : 'text-rose-700'
+            }`}
+          >
+            {fmtCcy(totalTheta)}
+          </div>
+          <div className="text-[11px] font-medium text-dw-ink/75 mt-1">
+            {totalTheta >= 0 ? 'Recebe com a passagem do tempo' : 'Custo diário de carregamento'}
+          </div>
+        </div>
+
+        <div className="rounded-xl bg-white border border-slate-200 p-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-dw-ink/70">
+              Vega (+1% IV)
+            </span>
+            <Gauge className="w-4 h-4 text-indigo-600" />
+          </div>
+          <div
+            className={`text-2xl font-extrabold font-mono tabular-nums mt-1 ${
+              totalVega >= 0 ? 'text-blue-700' : 'text-rose-700'
+            }`}
+          >
+            {fmtCcy(totalVega)}
+          </div>
+          <div className="text-[11px] font-medium text-dw-ink/75 mt-1">
+            Impacto para cada +1 pp na volatilidade
+          </div>
+        </div>
+      </section>
+
+      {/* ── 2. LIVRO DE POSIÇÕES + GESTÃO DE RISCO POR ATIVO ── */}
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 items-start">
+        {/* Livro de Posições */}
+        <div className="xl:col-span-2 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+            <div>
+              <h2 className="text-sm font-extrabold text-dw-ink">Livro de Posições</h2>
+              <p className="text-xs text-dw-ink/75">
+                Edite quantidades (negativo = vendido), strikes, DTE e volatilidade para simular o impacto no book
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={newTicker}
+                onChange={(e) => setNewTicker(e.target.value.toUpperCase())}
+                placeholder="Ticker"
+                aria-label="Novo ativo"
+                className="h-8 w-24 rounded-lg border border-slate-300 bg-slate-50 px-2.5 font-mono text-xs font-bold uppercase text-dw-ink focus:bg-white focus:border-blue-500 outline-none"
+              />
+              <select
+                value={newType}
+                onChange={(e) => setNewType(e.target.value as PosType)}
+                aria-label="Tipo de ativo"
+                className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs font-bold text-dw-ink"
+              >
                 <option value="call">Call</option>
                 <option value="put">Put</option>
                 <option value="stock">Ação</option>
               </select>
-              <button onClick={addPosition} className="btn-secondary py-1 px-2 flex items-center gap-1"><Plus className="w-4 h-4"/> Add</button>
+              <button
+                type="button"
+                onClick={addPosition}
+                className="h-8 px-3 rounded-lg bg-[#0F2440] hover:bg-[#1a365d] text-white text-xs font-bold inline-flex items-center gap-1 transition"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Adicionar
+              </button>
+              <button
+                type="button"
+                onClick={() => setPositions(INITIAL_POSITIONS)}
+                title="Restaurar book exemplo"
+                className="h-8 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-dw-ink inline-flex items-center gap-1"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
             </div>
           </div>
-          
+
+          {/* Atalhos rápidos de tickers */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-bold text-dw-ink/70 mr-1">Atalhos B3:</span>
+            {QUICK_TICKERS.map((tk) => (
+              <button
+                key={tk}
+                type="button"
+                onClick={() => setNewTicker(tk)}
+                className={`px-2 py-0.5 rounded text-[11px] font-mono font-bold border transition ${
+                  newTicker === tk
+                    ? 'bg-blue-700 text-white border-blue-700'
+                    : 'bg-slate-50 text-dw-ink border-slate-200 hover:border-blue-400'
+                }`}
+              >
+                {tk}
+              </button>
+            ))}
+          </div>
+
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="border-b border-dw-rule text-left text-xs uppercase text-dw-ink-muted">
-                <tr>
-                  <th className="pb-2">Ativo</th>
-                  <th className="pb-2">Qtd</th>
-                  <th className="pb-2">S₀</th>
-                  <th className="pb-2">Strike</th>
-                  <th className="pb-2">DTE</th>
-                  <th className="pb-2">Vol(%)</th>
-                  <th className="pb-2 text-right">Valor</th>
-                  <th className="pb-2"></th>
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 font-extrabold text-dw-ink">
+                  <th className="py-2.5 px-2.5">Ativo</th>
+                  <th className="py-2.5 px-2">Qtd</th>
+                  <th className="py-2.5 px-2">Spot (R$)</th>
+                  <th className="py-2.5 px-2">Strike</th>
+                  <th className="py-2.5 px-2">DTE</th>
+                  <th className="py-2.5 px-2">IV (%)</th>
+                  <th className="py-2.5 px-2 text-right">Delta</th>
+                  <th className="py-2.5 px-2 text-right">Valor</th>
+                  <th className="py-2.5 px-2" />
                 </tr>
               </thead>
-              <tbody>
-                {evaluatedPositions.map(pos => (
-                  <tr key={pos.id} className="border-b border-dw-rule-soft last:border-0 hover:bg-dw-bg-soft transition-colors">
-                    <td className="py-2">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono font-bold">{pos.ticker}</span>
-                        <span className={`text-[10px] uppercase px-1.5 py-0.5 rounded font-bold ${
-                          pos.type==='call'?'bg-green-100 text-green-700':pos.type==='put'?'bg-red-100 text-red-700':'bg-blue-100 text-blue-700'
-                        }`}>{pos.type}</span>
+              <tbody className="divide-y divide-slate-200 tabular-nums text-dw-ink">
+                {evaluatedPositions.map((pos) => (
+                  <tr key={pos.id} className="hover:bg-slate-50/70">
+                    <td className="py-2 px-2.5 whitespace-nowrap">
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono font-extrabold text-dw-ink">{pos.ticker}</span>
+                        <span
+                          className={`text-[10px] uppercase px-1.5 py-0.5 rounded font-extrabold ${
+                            pos.type === 'call'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : pos.type === 'put'
+                                ? 'bg-rose-100 text-rose-800'
+                                : 'bg-blue-100 text-blue-800'
+                          }`}
+                        >
+                          {pos.type === 'stock' ? 'AÇÃO' : pos.type}
+                        </span>
                       </div>
                     </td>
-                    <td className="py-2">
-                      <input type="number" value={pos.quantity} onChange={e => updatePosition(pos.id, 'quantity', e.target.value)} className="w-20 border rounded px-1 font-mono text-xs" />
+                    <td className="py-2 px-2">
+                      <input
+                        type="number"
+                        step={100}
+                        value={pos.quantity}
+                        onChange={(e) => updatePosition(pos.id, 'quantity', e.target.value)}
+                        className="w-20 h-7 rounded-md border border-slate-300 bg-white px-2 font-mono text-xs font-bold text-dw-ink"
+                      />
                     </td>
-                    <td className="py-2">
-                      <input type="number" value={pos.S0} onChange={e => updatePosition(pos.id, 'S0', e.target.value)} className="w-16 border rounded px-1 font-mono text-xs" />
+                    <td className="py-2 px-2">
+                      <input
+                        type="number"
+                        step={0.1}
+                        value={pos.S0}
+                        onChange={(e) => updatePosition(pos.id, 'S0', e.target.value)}
+                        className="w-16 h-7 rounded-md border border-slate-300 bg-white px-1.5 font-mono text-xs text-dw-ink"
+                      />
                     </td>
-                    <td className="py-2">
-                      {pos.type !== 'stock' && <input type="number" value={pos.strike} onChange={e => updatePosition(pos.id, 'strike', e.target.value)} className="w-16 border rounded px-1 font-mono text-xs" />}
+                    <td className="py-2 px-2">
+                      {pos.type !== 'stock' ? (
+                        <input
+                          type="number"
+                          step={0.5}
+                          value={pos.strike ?? ''}
+                          onChange={(e) => updatePosition(pos.id, 'strike', e.target.value)}
+                          className="w-16 h-7 rounded-md border border-slate-300 bg-white px-1.5 font-mono text-xs text-dw-ink"
+                        />
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
                     </td>
-                    <td className="py-2">
-                      {pos.type !== 'stock' && <input type="number" value={pos.T} onChange={e => updatePosition(pos.id, 'T', e.target.value)} className="w-12 border rounded px-1 font-mono text-xs" />}
+                    <td className="py-2 px-2">
+                      {pos.type !== 'stock' ? (
+                        <input
+                          type="number"
+                          min={1}
+                          value={pos.T ?? ''}
+                          onChange={(e) => updatePosition(pos.id, 'T', e.target.value)}
+                          className="w-14 h-7 rounded-md border border-slate-300 bg-white px-1.5 font-mono text-xs text-dw-ink"
+                        />
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
                     </td>
-                    <td className="py-2">
-                      {pos.type !== 'stock' && <input type="number" value={pos.sigma} onChange={e => updatePosition(pos.id, 'sigma', e.target.value)} className="w-12 border rounded px-1 font-mono text-xs" />}
+                    <td className="py-2 px-2">
+                      {pos.type !== 'stock' ? (
+                        <input
+                          type="number"
+                          min={1}
+                          value={pos.sigma ?? ''}
+                          onChange={(e) => updatePosition(pos.id, 'sigma', e.target.value)}
+                          className="w-14 h-7 rounded-md border border-slate-300 bg-white px-1.5 font-mono text-xs text-dw-ink"
+                        />
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
                     </td>
-                    <td className="py-2 text-right font-mono font-bold" style={{ color: pos.value >= 0 ? 'var(--dw-ink)' : 'var(--dw-red)' }}>
+                    <td
+                      className={`py-2 px-2 text-right font-mono font-bold whitespace-nowrap ${
+                        pos.delta >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                      }`}
+                    >
+                      {pos.delta >= 0 ? '+' : ''}
+                      {fmtNum(pos.delta)}
+                    </td>
+                    <td
+                      className={`py-2 px-2 text-right font-mono font-extrabold whitespace-nowrap ${
+                        pos.value >= 0 ? 'text-dw-ink' : 'text-rose-700'
+                      }`}
+                    >
                       {fmtCcy(pos.value)}
                     </td>
-                    <td className="py-2 text-right">
-                      <button onClick={() => removePosition(pos.id)} className="text-dw-ink-muted hover:text-dw-red transition-colors"><Trash2 className="w-4 h-4"/></button>
+                    <td className="py-2 px-2 text-right">
+                      <button
+                        type="button"
+                        aria-label={`Remover posição ${pos.ticker}`}
+                        onClick={() => removePosition(pos.id)}
+                        className="p-1 rounded text-slate-400 hover:text-rose-700 hover:bg-rose-50 transition"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -189,84 +458,181 @@ export default function PortfolioDashboard() {
           </div>
         </div>
 
-        {/* Re-Hedging Global */}
-        <div className="card bg-dw-bg-soft border border-dw-rule flex flex-col justify-between">
-          <div>
-            <h3 className="font-serif text-lg mb-2 flex items-center gap-2">
-              <ShieldAlert className="w-5 h-5 text-dw-blue" />
-              Gestão de Risco Global
-            </h3>
-            <p className="text-sm text-dw-ink-light mb-4">
-              Monitoramento das concentrações de gregas por ativo base. Se o Delta estiver muito distorcido, você deve realocar comprando ou vendendo a ação.
+        {/* Gestão de Risco & Sugestão de Hedge */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+          <div className="border-b border-slate-100 pb-3">
+            <h2 className="text-sm font-extrabold text-dw-ink flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-blue-700" />
+              Diagnóstico de Risco &amp; Delta Hedge
+            </h2>
+            <p className="text-xs text-dw-ink/75 mt-0.5">
+              Concentração por ativo-objeto com sugestão automática de neutralização de Delta
             </p>
-            
-            <div className="space-y-3">
-              {greeksByTicker.map(g => (
-                <div key={g.ticker} className="bg-white border border-dw-rule-soft rounded-lg p-3">
-                  <div className="font-mono font-bold text-sm mb-1">{g.ticker}</div>
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div>Delta: <span className={g.delta > 0 ? "text-dw-green" : "text-dw-red font-bold"}>{fmtNum(g.delta)}</span></div>
-                    <div>Gamma: <span className={g.gamma > 0 ? "text-dw-green" : "text-dw-red font-bold"}>{fmtNum(g.gamma)}</span></div>
+          </div>
+
+          <div className="space-y-3">
+            {greeksByTicker.map((g) => {
+              const needsHedge = Math.abs(g.delta) > 300;
+              return (
+                <div
+                  key={g.ticker}
+                  className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-sm font-extrabold text-dw-ink">{g.ticker}</span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                        needsHedge
+                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                          : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      }`}
+                    >
+                      {needsHedge ? 'Delta concentrado' : 'Equilibrado'}
+                    </span>
                   </div>
-                  {Math.abs(g.delta) > 500 && (
-                    <div className="mt-2 pt-2 border-t border-dw-rule-soft text-xs text-dw-blue font-semibold">
-                      → Sugestão: {g.delta > 0 ? `Vender ${fmtNum(g.delta)} ações` : `Comprar ${fmtNum(Math.abs(g.delta))} ações`}
+
+                  <div className="grid grid-cols-2 gap-2 text-xs tabular-nums">
+                    <div className="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5">
+                      <span className="text-[10px] font-bold text-dw-ink/65 block">Delta</span>
+                      <span
+                        className={`font-mono font-extrabold ${
+                          g.delta >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                        }`}
+                      >
+                        {g.delta >= 0 ? '+' : ''}
+                        {fmtNum(g.delta)}
+                      </span>
                     </div>
+                    <div className="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5">
+                      <span className="text-[10px] font-bold text-dw-ink/65 block">Gamma</span>
+                      <span
+                        className={`font-mono font-extrabold ${
+                          g.gamma >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                        }`}
+                      >
+                        {g.gamma >= 0 ? '+' : ''}
+                        {fmtNum(g.gamma)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {needsHedge && (
+                    <button
+                      type="button"
+                      onClick={() => applyDeltaHedge(g.ticker, g.delta, g.spot)}
+                      className="w-full py-1.5 px-3 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-xs font-bold text-blue-800 inline-flex items-center justify-between transition"
+                    >
+                      <span>
+                        {g.delta > 0
+                          ? `Vender ${fmtNum(g.delta)} ações`
+                          : `Comprar ${fmtNum(Math.abs(g.delta))} ações`}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[11px]">
+                        Simular hedge
+                        <ArrowRight className="w-3 h-3" />
+                      </span>
+                    </button>
                   )}
                 </div>
-              ))}
-            </div>
+              );
+            })}
           </div>
         </div>
       </div>
 
-      {/* Heatmap/Charts */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="card" style={{ height: 350 }}>
-          <h3 className="text-xs font-bold uppercase tracking-widest text-dw-blue mb-4">Exposição Delta por Ativo</h3>
-          <ResponsiveContainer width="100%" height="90%">
-            <BarChart data={greeksByTicker} layout="vertical" margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
-              <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-              <XAxis type="number" fontSize={11} />
-              <YAxis dataKey="ticker" type="category" fontSize={11} width={80} />
-              <Tooltip formatter={fmtNum} contentStyle={{ fontSize: 12, borderRadius: 8 }} />
-              <ReferenceLine x={0} stroke="var(--dw-ink)" />
-              <Bar dataKey="delta">
-                {greeksByTicker.map((entry, index) => (
-                  <Cell key={`cell-${index}`} fill={entry.delta >= 0 ? 'var(--dw-green)' : 'var(--dw-red)'} />
-                ))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
+      {/* ── 3. GRÁFICOS DE EXPOSIÇÃO NO PADRÃO SCANNER ── */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-extrabold text-dw-ink">Exposição Direcional (Delta) por Ativo</h3>
+              <p className="text-xs text-dw-ink/75">
+                Verde = exposição comprada (lucra na alta) · Vermelho = exposição vendida (lucra na queda)
+              </p>
+            </div>
+          </div>
+
+          <div className="h-64">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={greeksByTicker}
+                layout="vertical"
+                margin={{ top: 8, right: 24, left: 8, bottom: 8 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#E2E8F0" />
+                <XAxis type="number" fontSize={11} stroke="#475569" tickLine={false} />
+                <YAxis
+                  dataKey="ticker"
+                  type="category"
+                  fontSize={12}
+                  fontWeight={700}
+                  stroke="#111218"
+                  width={64}
+                  tickLine={false}
+                />
+                <Tooltip
+                  formatter={(v: number | undefined) => [
+                    `${(v ?? 0) >= 0 ? '+' : ''}${fmtNum(v ?? 0)} ações`,
+                    'Delta',
+                  ]}
+                  contentStyle={{
+                    background: '#fff',
+                    border: '1px solid #CBD5E1',
+                    borderRadius: 10,
+                    fontSize: 12,
+                  }}
+                />
+                <ReferenceLine x={0} stroke="#0F2440" strokeWidth={1.5} />
+                <Bar dataKey="delta" barSize={32} radius={[0, 6, 6, 0]}>
+                  {greeksByTicker.map((entry, idx) => (
+                    <Cell key={`delta-${idx}`} fill={entry.delta >= 0 ? '#059669' : '#DC2626'} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
         </div>
 
-        <div className="card" style={{ height: 350 }}>
-          <h3 className="text-xs font-bold uppercase tracking-widest text-dw-blue mb-4">Decay (Theta) vs Vega por Ativo</h3>
-          <ResponsiveContainer width="100%" height="90%">
-            <BarChart data={greeksByTicker} margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} />
-              <XAxis dataKey="ticker" fontSize={11} />
-              <YAxis fontSize={11} />
-              <Tooltip formatter={fmtCcy} contentStyle={{ fontSize: 12, borderRadius: 8 }} />
-              <ReferenceLine y={0} stroke="var(--dw-ink)" />
-              <Legend />
-              <Bar dataKey="theta" name="Theta (Dia)" fill="var(--dw-red)" />
-              <Bar dataKey="vega" name="Vega (1%)" fill="var(--dw-blue)" />
-            </BarChart>
-          </ResponsiveContainer>
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+          <div>
+            <h3 className="text-sm font-extrabold text-dw-ink">
+              Carregamento Diário (Theta) vs Volatilidade (Vega)
+            </h3>
+            <p className="text-xs text-dw-ink/75">
+              Compare quanto cada ativo perde/ganha por dia (Theta) frente ao impacto de +1% na IV (Vega)
+            </p>
+          </div>
+
+          <div className="h-64">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={greeksByTicker} margin={{ top: 8, right: 20, left: 8, bottom: 8 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+                <XAxis
+                  dataKey="ticker"
+                  fontSize={12}
+                  fontWeight={700}
+                  stroke="#111218"
+                  tickLine={false}
+                />
+                <YAxis fontSize={11} stroke="#475569" tickLine={false} tickFormatter={(v) => `R$${v}`} />
+                <Tooltip
+                  formatter={(v: number | undefined) => fmtCcy(v ?? 0)}
+                  contentStyle={{
+                    background: '#fff',
+                    border: '1px solid #CBD5E1',
+                    borderRadius: 10,
+                    fontSize: 12,
+                  }}
+                />
+                <ReferenceLine y={0} stroke="#0F2440" strokeWidth={1.5} />
+                <Legend wrapperStyle={{ fontSize: 12, fontWeight: 600 }} />
+                <Bar dataKey="theta" name="Theta (R$/dia)" fill="#E11D48" radius={[6, 6, 0, 0]} maxBarSize={44} />
+                <Bar dataKey="vega" name="Vega (R$ por +1% IV)" fill="#1D4ED8" radius={[6, 6, 0, 0]} maxBarSize={44} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
         </div>
       </div>
-
-    </div>
-  );
-}
-
-function RiskCard({ label, value, color, desc }: { label: string; value: string; color: string; desc?: string }) {
-  return (
-    <div className="bg-white border border-dw-rule rounded-xl p-4 flex flex-col justify-center">
-      <div className="text-[11px] text-dw-ink-muted mb-1 uppercase font-bold tracking-widest">{label}</div>
-      <div className="text-xl font-mono font-bold" style={{ color }}>{value}</div>
-      {desc && <div className="text-[10px] text-dw-ink-light mt-1">{desc}</div>}
     </div>
   );
 }
