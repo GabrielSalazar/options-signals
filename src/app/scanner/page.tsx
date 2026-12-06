@@ -304,6 +304,8 @@ export default function ScannerPage() {
         setLoading(true);
         setError('');
         setScanInterrompido(null);
+        // A data da execução anterior (cache) não vale para um scan novo ou interrompido.
+        setLastScanAt(null);
         setResults([]);
         setSearchedTicker('');
         setSelectedUid(null);
