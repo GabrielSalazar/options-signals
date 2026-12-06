@@ -449,59 +449,59 @@ export default function SignalCard({
                 )}
 
                 {/* ── 3. FAIXA DE 6 MÉTRICAS-CHAVE (Ação · Strike · Prêmio · Breakeven · DTE · R/R) ── */}
-                <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-                    <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
-                        <div className="px-2.5 py-2">
-                            <p className="inline-flex items-center gap-1 text-[10px] font-semibold text-dw-ink">
-                                <TrendingUp className="w-3 h-3 text-slate-600" />
+                <div className="rounded-xl border border-slate-200 bg-slate-200 overflow-hidden">
+                    <div className="grid grid-cols-[repeat(auto-fit,minmax(112px,1fr))] gap-px">
+                        <div className="bg-white px-3 py-2.5 min-w-0">
+                            <p className="inline-flex items-center gap-1 text-[10px] font-semibold text-dw-ink whitespace-nowrap">
+                                <TrendingUp className="w-3 h-3 text-slate-600 shrink-0" />
                                 Preço da ação
                             </p>
-                            <p className="font-mono text-sm font-bold text-dw-ink mt-0.5">
+                            <p className="font-mono text-sm font-bold text-dw-ink mt-0.5 whitespace-nowrap tabular-nums">
                                 R$ {signal.preco_acao?.toFixed(2)}
                             </p>
                         </div>
 
-                        <div className="px-2.5 py-2">
-                            <p className="inline-flex items-center gap-1 text-[10px] font-semibold text-dw-ink">
-                                <Target className="w-3 h-3 text-slate-600" />
+                        <div className="bg-white px-3 py-2.5 min-w-0">
+                            <p className="inline-flex items-center gap-1 text-[10px] font-semibold text-dw-ink whitespace-nowrap">
+                                <Target className="w-3 h-3 text-slate-600 shrink-0" />
                                 {formatStrikeLabel(signal)}
                             </p>
-                            <p className="font-mono text-sm font-bold text-dw-ink mt-0.5">
+                            <p className="font-mono text-sm font-bold text-dw-ink mt-0.5 whitespace-nowrap tabular-nums">
                                 R$ {signal.strike_ref?.toFixed(2)}
                             </p>
                         </div>
 
                         <div
-                            className="px-2.5 py-2"
+                            className="bg-white px-3 py-2.5 min-w-0"
                             title={signal.preco_tela != null ? 'Cotação real na B3 (opcoes.net.br)' : 'Prêmio estimado via Black-Scholes'}
                         >
-                            <p className="inline-flex items-center gap-1 text-[10px] font-semibold text-dw-ink">
-                                <Coins className="w-3 h-3 text-slate-600" />
+                            <p className="inline-flex items-center gap-1 text-[10px] font-semibold text-dw-ink whitespace-nowrap">
+                                <Coins className="w-3 h-3 text-slate-600 shrink-0" />
                                 Prêmio
                             </p>
-                            <p className="font-mono text-sm font-bold text-dw-ink mt-0.5">
+                            <p className="font-mono text-sm font-bold text-dw-ink mt-0.5 whitespace-nowrap tabular-nums">
                                 R$ {fmtNum(premioRef)}
-                                {signal.premio_pct_spot != null && (
-                                    <span className="text-[10px] font-semibold text-blue-700 ml-1">
-                                        {signal.premio_pct_spot.toFixed(1)}%
-                                    </span>
-                                )}
                             </p>
+                            {signal.premio_pct_spot != null && (
+                                <p className="text-[10px] font-mono font-semibold text-blue-700 whitespace-nowrap">
+                                    {signal.premio_pct_spot.toFixed(1)}%
+                                </p>
+                            )}
                         </div>
 
                         <div
-                            className="px-2.5 py-2"
+                            className="bg-white px-3 py-2.5 min-w-0"
                             title="Preço de equilíbrio no vencimento comparado ao movimento esperado (1σ implícito)"
                         >
-                            <p className="inline-flex items-center gap-1 text-[10px] font-semibold text-dw-ink">
-                                <Scale className="w-3 h-3 text-slate-600" />
+                            <p className="inline-flex items-center gap-1 text-[10px] font-semibold text-dw-ink whitespace-nowrap">
+                                <Scale className="w-3 h-3 text-slate-600 shrink-0" />
                                 Breakeven
                             </p>
-                            <p className="font-mono text-sm font-bold text-dw-ink mt-0.5">
+                            <p className="font-mono text-sm font-bold text-dw-ink mt-0.5 whitespace-nowrap tabular-nums">
                                 {signal.breakeven_preco != null ? `R$ ${fmtNum(signal.breakeven_preco)}` : '—'}
                             </p>
                             {signal.expected_move_pct != null && (
-                                <p className={`text-[10px] font-mono ${beImprovavel ? 'font-bold text-rose-600' : 'text-dw-ink'}`}>
+                                <p className={`text-[10px] font-mono whitespace-nowrap ${beImprovavel ? 'font-bold text-rose-600' : 'text-dw-ink/80'}`}>
                                     EM ±{signal.expected_move_pct.toFixed(1)}%
                                     {signal.breakeven_em_sigmas != null && ` · ${signal.breakeven_em_sigmas.toFixed(1)}σ`}
                                     {beImprovavel && ' ⚠'}
@@ -509,18 +509,18 @@ export default function SignalCard({
                             )}
                         </div>
 
-                        <div className="px-2.5 py-2">
-                            <p className="inline-flex items-center gap-1 text-[10px] font-semibold text-dw-ink">
-                                <Calendar className="w-3 h-3 text-slate-600" />
+                        <div className="bg-white px-3 py-2.5 min-w-0">
+                            <p className="inline-flex items-center gap-1 text-[10px] font-semibold text-dw-ink whitespace-nowrap">
+                                <Calendar className="w-3 h-3 text-slate-600 shrink-0" />
                                 DTE
                             </p>
-                            <p className="font-mono text-sm font-bold text-dw-ink mt-0.5">
+                            <p className="font-mono text-sm font-bold text-dw-ink mt-0.5 whitespace-nowrap tabular-nums">
                                 {signal.dte} dias
                             </p>
                         </div>
 
                         <div
-                            className="px-2.5 py-2"
+                            className="px-3 py-2.5 min-w-0"
                             style={
                                 rrBaixo
                                     ? { background: '#FFF7ED' }
@@ -528,14 +528,14 @@ export default function SignalCard({
                             }
                         >
                             <p
-                                className="inline-flex items-center gap-1 text-[10px] font-semibold"
+                                className="inline-flex items-center gap-1 text-[10px] font-semibold whitespace-nowrap"
                                 style={{ color: rrBaixo ? '#C2410C' : '#047857' }}
                             >
-                                {rrBaixo && <AlertTriangle className="w-3 h-3" />}
+                                {rrBaixo && <AlertTriangle className="w-3 h-3 shrink-0" />}
                                 R/R alvo 1
                             </p>
                             <p
-                                className="font-mono text-sm font-extrabold mt-0.5"
+                                className="font-mono text-sm font-extrabold mt-0.5 whitespace-nowrap tabular-nums"
                                 style={{ color: rrBaixo ? '#DC2626' : '#047857' }}
                             >
                                 {signal.rr_alvo1?.toFixed(1)}x
@@ -559,13 +559,13 @@ export default function SignalCard({
                             )}
                         </div>
 
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <div className="grid grid-cols-[repeat(auto-fit,minmax(135px,1fr))] gap-2">
                             <div className="rounded-lg bg-white border border-slate-200 px-2.5 py-2">
                                 <p className="inline-flex items-center gap-1 text-[10px] font-semibold text-dw-ink">
                                     <ArrowRight className="w-3 h-3 text-slate-600" />
                                     Entrada
                                 </p>
-                                <p className="font-mono text-sm font-bold text-dw-ink mt-0.5">
+                                <p className="font-mono text-sm font-bold text-dw-ink mt-0.5 whitespace-nowrap tabular-nums">
                                     R$ {signal.entrada_min?.toFixed(2)} – {signal.entrada_max?.toFixed(2)}
                                 </p>
                             </div>
