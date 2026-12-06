@@ -11,9 +11,6 @@ const navLinks = [
     { href: "/estrategias",   label: "Estratégias"    },
     { href: "/montagem",      label: "Montagem"       },
     { href: "/portfolio",     label: "Portfólio"      },
-    { href: "/backtest",      label: "Backtest"       },
-    { href: "/analytics",     label: "Analytics"      },
-    { href: "/alerts",        label: "Alertas"        },
 ]
 
 export default function SiteNav() {

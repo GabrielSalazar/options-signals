@@ -24,9 +24,10 @@ export default function SiteFooter() {
                         <Link href="/"               className="site-footer-link">Dashboard</Link>
                         <Link href="/scanner"        className="site-footer-link">Scanner</Link>
                         <Link href="/signals"        className="site-footer-link">Sinais</Link>
-                        <Link href="/signals/sobre"  className="site-footer-link">Como funciona</Link>
+                        <Link href="/signals/sobre"  className="site-footer-link">Metodologia</Link>
+                        <Link href="/estrategias"    className="site-footer-link">Estratégias</Link>
                         <Link href="/montagem"       className="site-footer-link">Montagem</Link>
-                        <Link href="/analytics"      className="site-footer-link">Analytics</Link>
+                        <Link href="/portfolio"      className="site-footer-link">Portfólio</Link>
                     </nav>
                 </div>
 
@@ -44,8 +45,6 @@ export default function SiteFooter() {
                            className="site-footer-link">
                             Status do Backend
                         </a>
-                        <Link href="/backtest"  className="site-footer-link">Backtesting</Link>
-                        <Link href="/alerts"    className="site-footer-link">Histórico de Alertas</Link>
                     </nav>
                 </div>
 

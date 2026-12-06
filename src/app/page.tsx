@@ -5,10 +5,7 @@ import Link from 'next/link';
 import {
   Activity,
   ArrowRight,
-  BarChart2,
-  Bell,
   Briefcase,
-  FlaskConical,
   Layers,
   LayoutDashboard,
   Network,
@@ -52,22 +49,6 @@ const QUICK_MODULES = [
     desc: 'Acompanhe exposição de Delta, Gamma, Theta e Vega consolidada da sua carteira.',
     icon: Briefcase,
     accent: 'bg-amber-50 text-amber-800 border-amber-200',
-  },
-  {
-    href: '/backtest',
-    title: 'Laboratório de Backtest',
-    badge: 'Histórico B3',
-    desc: 'Valide win rate, Sharpe, drawdown máximo e curva de equity em dados históricos.',
-    icon: FlaskConical,
-    accent: 'bg-purple-50 text-purple-700 border-purple-200',
-  },
-  {
-    href: '/analytics',
-    title: 'Analytics & Volatilidade',
-    badge: 'IV Smile & 3D',
-    desc: 'Superfície de volatilidade, skew, calculadora de Gregas e análise de ativos.',
-    icon: BarChart2,
-    accent: 'bg-cyan-50 text-cyan-800 border-cyan-200',
   },
 ] as const;
 
@@ -122,13 +103,6 @@ export default function Dashboard() {
             >
               <Layers className="w-3.5 h-3.5 text-blue-700" />
               Montagem B3
-            </Link>
-            <Link
-              href="/alerts"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-dw-ink hover:bg-slate-50 transition"
-            >
-              <Bell className="w-3.5 h-3.5 text-amber-700" />
-              Alertas
             </Link>
           </div>
         </div>
@@ -221,7 +195,7 @@ export default function Dashboard() {
         </section>
 
         {/* Quick Modules Grid */}
-        <section aria-label="Módulos da plataforma" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+        <section aria-label="Módulos da plataforma" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3.5">
           {QUICK_MODULES.map((m) => {
             const Icon = m.icon;
             return (
