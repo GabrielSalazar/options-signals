@@ -358,7 +358,7 @@ export default function ScannerPage() {
             <div className="page-header">
                 <div>
                     <h1 className="font-serif">Opportunity Scanner</h1>
-                    <p className="mt-2 text-dw-ink-light text-lg">
+                    <p className="mt-2 text-dw-ink text-lg">
                         Scan em tempo real para High IV, RSI Reversions e Gamma Squeezes em opções da B3.
                     </p>
                 </div>
@@ -396,9 +396,9 @@ export default function ScannerPage() {
                         </div>
                         <div>
                             <p className="text-sm font-semibold" style={{ color: '#92400E' }}>Verificando backend...</p>
-                            <p className="text-xs text-dw-ink-muted">Conectando ao servidor FastAPI</p>
+                            <p className="text-xs text-dw-ink">Conectando ao servidor FastAPI</p>
                         </div>
-                        <Activity className="w-4 h-4 animate-spin ml-auto text-dw-ink-muted" />
+                        <Activity className="w-4 h-4 animate-spin ml-auto text-dw-ink" />
                     </div>
                 </div>
             )}
@@ -414,13 +414,13 @@ export default function ScannerPage() {
                                 <p className="text-sm font-semibold" style={{ color: '#92400E' }}>Backend acordando...</p>
                                 <span className="font-mono text-sm font-bold" style={{ color: '#D97706' }}>{wakeElapsed}s</span>
                             </div>
-                            <p className="text-xs text-dw-ink-muted mb-3">
+                            <p className="text-xs text-dw-ink mb-3">
                                 O Render free tier hiberna após 15 min. O servidor leva ~45s para iniciar. Tentando a cada {HEALTH_RETRY_INTERVAL_S}s.
                             </p>
                             <div className="w-full h-1.5 rounded-full" style={{ background: 'var(--dw-bg-soft)' }}>
                                 <div className="h-1.5 rounded-full transition-all duration-1000" style={{ width: `${progressPct}%`, background: '#F59E0B' }} />
                             </div>
-                            <p className="text-[10px] text-dw-ink-muted mt-1.5 text-right">{Math.max(0, WAKE_TIMEOUT_S - wakeElapsed)}s restantes até timeout</p>
+                            <p className="text-[10px] text-dw-ink mt-1.5 text-right">{Math.max(0, WAKE_TIMEOUT_S - wakeElapsed)}s restantes até timeout</p>
                         </div>
                     </div>
                 </div>
@@ -435,7 +435,7 @@ export default function ScannerPage() {
                             </div>
                             <div className="flex-1">
                                 <p className="text-sm font-semibold text-dw-red">Backend offline</p>
-                                <p className="text-xs text-dw-ink-muted">Não foi possível conectar após {WAKE_TIMEOUT_S}s.</p>
+                                <p className="text-xs text-dw-ink">Não foi possível conectar após {WAKE_TIMEOUT_S}s.</p>
                             </div>
                             <button onClick={retryWake} className="btn-secondary text-sm flex-shrink-0">Tentar novamente</button>
                         </div>
@@ -472,9 +472,9 @@ export default function ScannerPage() {
                 <form onSubmit={handleScan} className="space-y-4">
                     <div className="flex flex-col sm:flex-row gap-4 items-end">
                         <div className="w-full sm:flex-1">
-                            <label className="block text-sm font-semibold text-dw-ink-mid mb-1">
+                            <label className="block text-sm font-semibold text-dw-ink mb-1">
                                 Ticker{' '}
-                                <span className="font-normal text-dw-ink-muted">
+                                <span className="font-normal text-dw-ink">
                                     {ticker.trim()
                                         ? '— scan individual (semanais reais + 3 mensais · ITM, ATM e OTM)'
                                         : `— vazio = todos os ${ALL_B3_TICKERS.length} ativos B3 (semanais reais + 3 mensais · ITM, ATM e OTM)`}
@@ -487,7 +487,7 @@ export default function ScannerPage() {
                                 className="w-full bg-dw-bg-soft border border-dw-rule rounded-md px-3 py-2 font-mono text-lg uppercase tracking-wider text-dw-ink focus:outline-none focus:border-dw-blue transition-colors"
                             />
                             {backendStatus === 'online' && (
-                                <p className="text-[11px] text-dw-ink-muted mt-1">
+                                <p className="text-[11px] text-dw-ink mt-1">
                                     Um único scan carrega semanais + mensais (até ~2,5 meses) em ITM, ATM e OTM — depois filtre instantaneamente abaixo sem recarregar.
                                 </p>
                             )}
@@ -519,7 +519,7 @@ export default function ScannerPage() {
                 {loading && isBatchScan && sseProgress.total > 0 && (
                     <div className="mt-4 pt-4 border-t border-dw-rule-soft">
                         <div className="flex items-center justify-between mb-1">
-                            <span className="text-xs text-dw-ink-muted">
+                            <span className="text-xs text-dw-ink">
                                 Analisando{sseProgress.lastTicker ? ` · ${sseProgress.lastTicker}` : '...'}
                             </span>
                             <span className="text-xs font-mono font-bold text-dw-blue">

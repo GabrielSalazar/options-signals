@@ -184,7 +184,7 @@ function FilterSection({ icon, title, subtitle, children, className = '' }: Filt
                     {title}
                 </span>
                 {subtitle && (
-                    <span className="text-[10px] text-dw-ink-muted">{subtitle}</span>
+                    <span className="text-[10px] text-dw-ink">{subtitle}</span>
                 )}
             </div>
             <div className="flex flex-wrap items-center gap-1.5">{children}</div>
@@ -264,7 +264,7 @@ export default function ScannerFilterPanel({
         'text-xs font-semibold px-2.5 py-1 rounded-md border transition-colors cursor-pointer';
     const pillIdle = {
         background: '#FFFFFF',
-        color: 'var(--dw-ink-mid)',
+        color: 'var(--dw-ink)',
         borderColor: 'var(--dw-rule)',
     };
     const pillBlue = {
@@ -299,7 +299,7 @@ export default function ScannerFilterPanel({
                         )}
                     </div>
                     {lastScanLabel && !loading && (
-                        <span className="text-[11px] text-dw-ink-muted">
+                        <span className="text-[11px] text-dw-ink">
                             Em memória desde {lastScanLabel} · filtros instantâneos
                         </span>
                     )}
@@ -307,7 +307,7 @@ export default function ScannerFilterPanel({
 
                 <div className="flex flex-wrap items-center gap-2">
                     <div className="relative">
-                        <Search className="w-3.5 h-3.5 text-dw-ink-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <Search className="w-3.5 h-3.5 text-dw-ink absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
                             value={filters.filtroTicker}
                             onChange={(e) => onChange('filtroTicker', e.target.value.toUpperCase())}
@@ -668,7 +668,7 @@ export default function ScannerFilterPanel({
                                 </span>
                             )}
                         </span>
-                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold normal-case text-dw-ink-muted">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold normal-case text-dw-ink">
                             {showAdvanced ? 'Ocultar' : 'Score · DTE · Delta · Volume · Prêmio'}
                             {showAdvanced ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                         </span>
@@ -720,7 +720,7 @@ export default function ScannerFilterPanel({
                                 </div>
                                 <div className="flex gap-2">
                                     <div className="flex-1">
-                                        <label className="text-[10px] text-dw-ink-muted block mb-0.5">Mín</label>
+                                        <label className="text-[10px] text-dw-ink block mb-0.5">Mín</label>
                                         <input
                                             type="number"
                                             min={0}
@@ -732,7 +732,7 @@ export default function ScannerFilterPanel({
                                         />
                                     </div>
                                     <div className="flex-1">
-                                        <label className="text-[10px] text-dw-ink-muted block mb-0.5">Máx</label>
+                                        <label className="text-[10px] text-dw-ink block mb-0.5">Máx</label>
                                         <input
                                             type="number"
                                             min={0}
@@ -779,7 +779,7 @@ export default function ScannerFilterPanel({
                                 </div>
                                 <div className="flex gap-2">
                                     <div className="flex-1">
-                                        <label className="text-[10px] text-dw-ink-muted block mb-0.5">Mín</label>
+                                        <label className="text-[10px] text-dw-ink block mb-0.5">Mín</label>
                                         <input
                                             type="number"
                                             min={0}
@@ -792,7 +792,7 @@ export default function ScannerFilterPanel({
                                         />
                                     </div>
                                     <div className="flex-1">
-                                        <label className="text-[10px] text-dw-ink-muted block mb-0.5">Máx</label>
+                                        <label className="text-[10px] text-dw-ink block mb-0.5">Máx</label>
                                         <input
                                             type="number"
                                             min={0}
@@ -909,7 +909,7 @@ export default function ScannerFilterPanel({
 
                 {/* Aviso discreto quando filtros ocultam resultados */}
                 {ocultos > 0 && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-dw-ink-muted">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-dw-ink">
                         <span>
                             {ocultos} {ocultos === 1 ? 'série oculta' : 'séries ocultas'} pelos filtros ativos.
                         </span>
