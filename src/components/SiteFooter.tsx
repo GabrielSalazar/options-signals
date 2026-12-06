@@ -27,6 +27,7 @@ export default function SiteFooter() {
                         <Link href="/signals/sobre"  className="site-footer-link">Metodologia</Link>
                         <Link href="/estrategias"    className="site-footer-link">Estratégias</Link>
                         <Link href="/montagem"       className="site-footer-link">Montagem</Link>
+                        <Link href="/calendario"     className="site-footer-link">Calendário</Link>
                         <Link href="/portfolio"      className="site-footer-link">Portfólio</Link>
                     </nav>
                 </div>
