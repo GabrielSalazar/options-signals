@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import {
     ArrowLeftRight,
     Calendar,
@@ -194,6 +194,7 @@ export default function ScannerFilterPanel({
     onReset,
 }: Props) {
     const [openTab, setOpenTab] = useState<FilterTabId | null>(null);
+    const uid = useId();
 
     const toggleTab = (tab: FilterTabId) => {
         setOpenTab((prev) => (prev === tab ? null : tab));
@@ -834,17 +835,19 @@ export default function ScannerFilterPanel({
                             </span>
                         </div>
                         <Slider
+                            aria-label="Score mínimo"
                             value={[filters.minScore]}
                             onValueChange={(v) => onChange('minScore', v[0])}
                             max={100}
                             step={5}
                             className="py-1"
                         />
-                        <div className="flex flex-wrap gap-1">
+                        <div className="flex flex-wrap gap-1" role="group" aria-label="Atalhos de score mínimo">
                             {[0, 50, 65, 75].map((sc) => (
                                 <button
                                     key={sc}
                                     type="button"
+                                    aria-pressed={filters.minScore === sc}
                                     onClick={() => onChange('minScore', sc)}
                                     className="text-[10px] font-semibold px-2 py-0.5 rounded border transition-colors"
                                     style={filters.minScore === sc ? pillBlue : pillIdle}
@@ -867,8 +870,10 @@ export default function ScannerFilterPanel({
                         </div>
                         <div className="flex gap-2">
                             <div className="flex-1">
-                                <label className="text-[10px] font-semibold text-dw-ink block mb-0.5">Mín</label>
+                                <label htmlFor={`${uid}-dte-min`} className="text-[10px] font-semibold text-dw-ink block mb-0.5">Mín</label>
                                 <input
+                                    id={`${uid}-dte-min`}
+                                    aria-label="DTE mínimo"
                                     type="number"
                                     min={0}
                                     max={120}
@@ -879,8 +884,10 @@ export default function ScannerFilterPanel({
                                 />
                             </div>
                             <div className="flex-1">
-                                <label className="text-[10px] font-semibold text-dw-ink block mb-0.5">Máx</label>
+                                <label htmlFor={`${uid}-dte-max`} className="text-[10px] font-semibold text-dw-ink block mb-0.5">Máx</label>
                                 <input
+                                    id={`${uid}-dte-max`}
+                                    aria-label="DTE máximo"
                                     type="number"
                                     min={0}
                                     max={120}
@@ -891,7 +898,7 @@ export default function ScannerFilterPanel({
                                 />
                             </div>
                         </div>
-                        <div className="flex flex-wrap gap-1">
+                        <div className="flex flex-wrap gap-1" role="group" aria-label="Atalhos de DTE">
                             {[
                                 { label: 'Todos', min: null, max: null },
                                 { label: 'Curto ≤12d', min: 1, max: 12 },
@@ -903,6 +910,7 @@ export default function ScannerFilterPanel({
                                     <button
                                         key={p.label}
                                         type="button"
+                                        aria-pressed={ativo}
                                         onClick={() => onPatch({ minDTE: p.min, maxDTE: p.max })}
                                         className="text-[10px] font-semibold px-2 py-0.5 rounded border transition-colors"
                                         style={ativo ? pillBlue : pillIdle}
@@ -926,8 +934,10 @@ export default function ScannerFilterPanel({
                         </div>
                         <div className="flex gap-2">
                             <div className="flex-1">
-                                <label className="text-[10px] font-semibold text-dw-ink block mb-0.5">Mín</label>
+                                <label htmlFor={`${uid}-delta-min`} className="text-[10px] font-semibold text-dw-ink block mb-0.5">Mín</label>
                                 <input
+                                    id={`${uid}-delta-min`}
+                                    aria-label="Delta mínimo"
                                     type="number"
                                     min={0}
                                     max={1}
@@ -939,8 +949,10 @@ export default function ScannerFilterPanel({
                                 />
                             </div>
                             <div className="flex-1">
-                                <label className="text-[10px] font-semibold text-dw-ink block mb-0.5">Máx</label>
+                                <label htmlFor={`${uid}-delta-max`} className="text-[10px] font-semibold text-dw-ink block mb-0.5">Máx</label>
                                 <input
+                                    id={`${uid}-delta-max`}
+                                    aria-label="Delta máximo"
                                     type="number"
                                     min={0}
                                     max={1}
@@ -952,7 +964,7 @@ export default function ScannerFilterPanel({
                                 />
                             </div>
                         </div>
-                        <div className="flex flex-wrap gap-1">
+                        <div className="flex flex-wrap gap-1" role="group" aria-label="Atalhos de delta">
                             {[
                                 { label: 'Todos', min: null, max: null },
                                 { label: 'OTM 0.15–0.35', min: 0.15, max: 0.35 },
@@ -964,6 +976,7 @@ export default function ScannerFilterPanel({
                                     <button
                                         key={p.label}
                                         type="button"
+                                        aria-pressed={ativo}
                                         onClick={() => onPatch({ minDelta: p.min, maxDelta: p.max })}
                                         className="text-[10px] font-semibold px-2 py-0.5 rounded border transition-colors"
                                         style={ativo ? pillBlue : pillIdle}
@@ -986,13 +999,14 @@ export default function ScannerFilterPanel({
                             </span>
                         </div>
                         <Slider
+                            aria-label="Volume médio mínimo"
                             value={[filters.minVolumeK]}
                             onValueChange={(v) => onChange('minVolumeK', v[0])}
                             max={10000}
                             step={250}
                             className="py-1"
                         />
-                        <div className="flex flex-wrap gap-1">
+                        <div className="flex flex-wrap gap-1" role="group" aria-label="Atalhos de volume médio">
                             {[
                                 { label: 'Todos', val: 0 },
                                 { label: '≥ 500k', val: 500 },
@@ -1002,6 +1016,7 @@ export default function ScannerFilterPanel({
                                 <button
                                     key={p.label}
                                     type="button"
+                                    aria-pressed={filters.minVolumeK === p.val}
                                     onClick={() => onChange('minVolumeK', p.val)}
                                     className="text-[10px] font-semibold px-2 py-0.5 rounded border transition-colors"
                                     style={filters.minVolumeK === p.val ? pillBlue : pillIdle}
@@ -1015,7 +1030,10 @@ export default function ScannerFilterPanel({
                     {/* Prêmio Máximo (R$) */}
                     <div className="space-y-2">
                         <div className="flex items-center justify-between">
-                            <label className="text-[11px] font-bold uppercase tracking-wider text-dw-ink">
+                            <label
+                                htmlFor={`${uid}-premio-max`}
+                                className="text-[11px] font-bold uppercase tracking-wider text-dw-ink"
+                            >
                                 Prêmio Máximo (R$)
                             </label>
                             <span className="text-xs font-mono font-bold text-blue-700">
@@ -1023,6 +1041,8 @@ export default function ScannerFilterPanel({
                             </span>
                         </div>
                         <input
+                            id={`${uid}-premio-max`}
+                            aria-label="Prêmio máximo"
                             type="number"
                             min={0.05}
                             step={0.25}
@@ -1031,7 +1051,7 @@ export default function ScannerFilterPanel({
                             onChange={(e) => onChange('maxPremio', parseOptionalNumber(e.target.value))}
                             className="w-full h-8 bg-white border border-slate-300 rounded-md px-2 font-mono text-xs text-dw-ink placeholder:font-sans focus:outline-none focus:border-blue-500"
                         />
-                        <div className="flex flex-wrap gap-1">
+                        <div className="flex flex-wrap gap-1" role="group" aria-label="Atalhos de prêmio máximo">
                             {[
                                 { label: 'Sem limite', val: null },
                                 { label: '≤ R$ 0,50', val: 0.5 },
@@ -1041,6 +1061,7 @@ export default function ScannerFilterPanel({
                                 <button
                                     key={p.label}
                                     type="button"
+                                    aria-pressed={filters.maxPremio === p.val}
                                     onClick={() => onChange('maxPremio', p.val)}
                                     className="text-[10px] font-semibold px-2 py-0.5 rounded border transition-colors"
                                     style={filters.maxPremio === p.val ? pillBlue : pillIdle}

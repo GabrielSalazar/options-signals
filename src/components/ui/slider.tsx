@@ -8,7 +8,8 @@ import { cn } from "@/lib/utils"
 const Slider = React.forwardRef<
     React.ElementRef<typeof SliderPrimitive.Root>,
     React.ComponentPropsWithoutRef<typeof SliderPrimitive.Root>
->(({ className, ...props }, ref) => (
+>(({ className, "aria-label": ariaLabel, "aria-labelledby": ariaLabelledBy, ...props }, ref) => (
+    // O Radix põe role="slider" no Thumb; por isso o nome acessível vai nele, não no Root.
     <SliderPrimitive.Root
         ref={ref}
         className={cn(
@@ -23,6 +24,8 @@ const Slider = React.forwardRef<
             <SliderPrimitive.Range className="absolute h-full bg-slate-900 dark:bg-slate-50" />
         </SliderPrimitive.Track>
         <SliderPrimitive.Thumb
+            aria-label={ariaLabel}
+            aria-labelledby={ariaLabelledBy}
             className="block h-5 w-5 rounded-full border-2 border-slate-900 bg-white ring-offset-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-950 focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 dark:border-slate-50 dark:bg-slate-950 dark:ring-offset-slate-950 dark:focus-visible:ring-slate-300"
         />
     </SliderPrimitive.Root>

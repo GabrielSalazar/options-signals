@@ -148,6 +148,61 @@ describe('ScannerFilterPanel', () => {
   });
 });
 
+describe('ScannerFilterPanel — acessibilidade dos filtros avançados', () => {
+  const renderAvancados = (filters: ScannerFiltersState = DEFAULT_SCANNER_FILTERS) => {
+    const onChange = vi.fn();
+    const onPatch = vi.fn();
+    render(
+      <ScannerFilterPanel
+        results={sampleResults}
+        visiveisCount={2}
+        ativosUnicos={1}
+        filters={filters}
+        onChange={onChange}
+        onPatch={onPatch}
+        onReset={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByText(/Filtros avançados:/i));
+    return { onChange, onPatch };
+  };
+
+  it('dá nome acessível a cada campo numérico', () => {
+    renderAvancados();
+    for (const nome of ['DTE mínimo', 'DTE máximo', 'Delta mínimo', 'Delta máximo', 'Prêmio máximo']) {
+      const campo = screen.getByLabelText(nome);
+      expect(campo).toHaveAttribute('type', 'number');
+      expect(screen.getByRole('spinbutton', { name: nome })).toBe(campo);
+    }
+  });
+
+  it('o campo nomeado continua editável', () => {
+    const { onChange } = renderAvancados();
+    fireEvent.change(screen.getByLabelText('DTE mínimo'), { target: { value: '7' } });
+    expect(onChange).toHaveBeenCalledWith('minDTE', 7);
+    fireEvent.change(screen.getByLabelText('Prêmio máximo'), { target: { value: '1.5' } });
+    expect(onChange).toHaveBeenCalledWith('maxPremio', 1.5);
+  });
+
+  it('dá nome acessível aos dois sliders', () => {
+    renderAvancados({ ...DEFAULT_SCANNER_FILTERS, minScore: 65 });
+    const score = screen.getByRole('slider', { name: 'Score mínimo' });
+    expect(score).toHaveAttribute('aria-valuenow', '65');
+    expect(screen.getByRole('slider', { name: 'Volume médio mínimo' })).toBeInTheDocument();
+  });
+
+  it('atalhos de valor indicam o estado ativo com aria-pressed', () => {
+    renderAvancados({ ...DEFAULT_SCANNER_FILTERS, minScore: 65, minDTE: 15, maxDTE: 35, maxPremio: 1.0 });
+    expect(screen.getByRole('button', { name: '≥ 65' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: '≥ 75' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'Médio 15–35d' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Curto ≤12d' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: '≤ R$ 1,00' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: '≥ 2M' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'ITM 0.65–0.95' })).toHaveAttribute('aria-pressed', 'false');
+  });
+});
+
 describe('OpportunityInspector', () => {
   it('renderiza indicadores técnicos, gregas, gatilhos e gestão da operação', () => {
     render(<OpportunityInspector signal={makeSignal()} />);
