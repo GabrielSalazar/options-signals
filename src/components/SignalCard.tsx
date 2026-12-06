@@ -1,8 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import { ChevronDown, ChevronUp } from 'lucide-react'
-import { Moneyness, NivelQualidade, NivelVolatilidade, Signal } from '@/types/signals'
+import { Check, ChevronDown, ChevronUp, Copy } from 'lucide-react'
+import { Moneyness, NivelQualidade, NivelVolatilidade, SerieComparativo, Signal } from '@/types/signals'
 import { FILTRO_LABEL, PERFIS, descreverAvaliacao } from '@/lib/risk-profile'
 import { classificarVolatilidade } from '@/lib/volatility-filter'
 
@@ -95,10 +95,31 @@ function PerfilStrip({ signal }: { signal: Signal }) {
     )
 }
 
-export default function SignalCard({ signal }: { signal: Signal }) {
+export default function SignalCard({
+    signal,
+    seriesComparativo,
+}: {
+    signal: Signal
+    seriesComparativo?: SerieComparativo[]
+}) {
     const [expanded, setExpanded] = useState(false)
+    const [copiedCode, setCopiedCode] = useState<string | null>(null)
     const isCall = signal.tipo_sinal === 'CALL'
     const accentColor = isCall ? 'var(--dw-green)' : 'var(--dw-red)'
+
+    const handleCopyTicker = (code: string, e: React.MouseEvent) => {
+        e.stopPropagation()
+        try {
+            navigator.clipboard?.writeText(code)
+            setCopiedCode(code)
+            setTimeout(() => setCopiedCode((prev) => (prev === code ? null : prev)), 1500)
+        } catch {
+            // ignore clipboard errors in restricted environments
+        }
+    }
+
+    const seriesLista = seriesComparativo ?? signal.series_comparativo ?? []
+    const showSeriesTable = seriesLista.length >= 2
 
     const temDadosLiquidez = signal.oi != null || signal.spread_pct != null
     const liquidez = signal.filtro_liquidez_decisao && (signal.filtro_liquidez_decisao !== 'normal' || temDadosLiquidez)
@@ -168,12 +189,22 @@ export default function SignalCard({ signal }: { signal: Signal }) {
                                 </span>
                             )}
                             {hasRealOptionTicker && (
-                                <span
-                                    className="font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-dw-ink border border-slate-200 leading-none"
-                                    title="Código da série na B3"
+                                <button
+                                    type="button"
+                                    onClick={(e) => handleCopyTicker(signal.ticker_opcao, e)}
+                                    className="inline-flex items-center gap-1 font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-blue-50 text-dw-ink border border-blue-200 hover:bg-blue-100 leading-none transition-colors"
+                                    title={`Série B3: ${signal.ticker_opcao} — clique para copiar`}
                                 >
-                                    {signal.ticker_opcao}
-                                </span>
+                                    <span className="text-[9px] font-sans font-bold uppercase tracking-wider text-dw-blue">
+                                        Série
+                                    </span>
+                                    <span>{signal.ticker_opcao}</span>
+                                    {copiedCode === signal.ticker_opcao ? (
+                                        <Check className="w-3 h-3 text-emerald-700" />
+                                    ) : (
+                                        <Copy className="w-2.5 h-2.5 text-dw-ink" />
+                                    )}
+                                </button>
                             )}
                         </div>
                         <p className="text-xs text-dw-ink mt-1 truncate">{signal.nome}</p>
@@ -471,6 +502,95 @@ export default function SignalCard({ signal }: { signal: Signal }) {
                                 <p className="font-mono text-xs font-bold text-rose-600 mt-0.5">R$ {fmtNum(signal.ativo_stop)}</p>
                                 <p className="text-[10px] text-dw-ink">invalidação</p>
                             </div>
+                        </div>
+                    </div>
+                )}
+
+                {/* ── 5B. COMPARATIVO DE SÉRIES NO MESMO VENCIMENTO (ITM · ATM · OTM) ── */}
+                {showSeriesTable && (
+                    <div
+                        className="rounded-lg border border-dw-rule-soft bg-[#F8FAFC] p-2.5 space-y-1.5"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-dw-ink">
+                                Séries no mesmo vencimento
+                            </span>
+                            <span className="text-[10px] font-mono text-dw-ink">
+                                {formatVencimentoCurto(signal)}
+                            </span>
+                        </div>
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-left border-collapse">
+                                <thead>
+                                    <tr className="border-b border-dw-rule-soft text-[9px] font-bold uppercase tracking-wider text-dw-ink">
+                                        <th className="py-1 pr-1.5">Série</th>
+                                        <th className="py-1 px-1 text-right">Strike</th>
+                                        <th className="py-1 px-1 text-right">Prêmio</th>
+                                        <th className="py-1 px-1 text-right">Delta</th>
+                                        <th className="py-1 pl-1 text-right">Stop</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-dw-rule-soft text-[11px] font-mono text-dw-ink">
+                                    {seriesLista.map((item) => {
+                                        const isCurrent =
+                                            item.moneyness === (signal.moneyness ?? 'OTM') &&
+                                            item.ticker_opcao === signal.ticker_opcao
+                                        const hasRealCode = Boolean(
+                                            item.ticker_opcao && !item.ticker_opcao.startsWith('N/A')
+                                        )
+                                        const mStyle = MONEYNESS_BADGE[item.moneyness]
+                                        return (
+                                            <tr
+                                                key={`${item.moneyness}-${item.ticker_opcao}-${item.strike_ref}`}
+                                                className={isCurrent ? 'bg-blue-50/80 font-bold' : 'bg-white/70'}
+                                            >
+                                                <td className="py-1 pr-1.5 whitespace-nowrap">
+                                                    <div className="inline-flex items-center gap-1">
+                                                        <span
+                                                            className="text-[9px] font-sans font-bold px-1 py-0.5 rounded leading-none"
+                                                            style={{
+                                                                background: mStyle.bg,
+                                                                color: mStyle.color,
+                                                                border: `1px solid ${mStyle.border}`,
+                                                            }}
+                                                        >
+                                                            {item.moneyness}
+                                                        </span>
+                                                        {hasRealCode ? (
+                                                            <button
+                                                                type="button"
+                                                                onClick={(e) => handleCopyTicker(item.ticker_opcao, e)}
+                                                                className="inline-flex items-center gap-0.5 hover:text-dw-blue transition-colors"
+                                                                title={`Copiar ${item.ticker_opcao}`}
+                                                            >
+                                                                <span>{item.ticker_opcao}</span>
+                                                                {copiedCode === item.ticker_opcao && (
+                                                                    <Check className="w-2.5 h-2.5 text-emerald-700" />
+                                                                )}
+                                                            </button>
+                                                        ) : (
+                                                            <span className="font-sans text-[10px]">Est.</span>
+                                                        )}
+                                                    </div>
+                                                </td>
+                                                <td className="py-1 px-1 text-right whitespace-nowrap">
+                                                    {fmtNum(item.strike_ref)}
+                                                </td>
+                                                <td className="py-1 px-1 text-right whitespace-nowrap">
+                                                    {fmtNum(item.premio)}
+                                                </td>
+                                                <td className="py-1 px-1 text-right whitespace-nowrap">
+                                                    {item.delta != null ? fmtNum(item.delta, 2) : '—'}
+                                                </td>
+                                                <td className="py-1 pl-1 text-right whitespace-nowrap text-rose-600">
+                                                    {item.stop_pct != null ? `${item.stop_pct.toFixed(0)}%` : '—'}
+                                                </td>
+                                            </tr>
+                                        )
+                                    })}
+                                </tbody>
+                            </table>
                         </div>
                     </div>
                 )}

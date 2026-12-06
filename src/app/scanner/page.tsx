@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { fetchScan, getBackendUrl } from '@/lib/api';
 import { BACKEND_URL } from '@/lib/config';
 import { ALL_B3_TICKERS } from '@/lib/tickers';
-import { Signal } from '@/types/signals';
+import { Moneyness, SerieComparativo, Signal } from '@/types/signals';
 import SignalCard from '@/components/SignalCard';
 import ScannerFilterPanel, {
     DEFAULT_SCANNER_FILTERS,
@@ -348,6 +348,33 @@ export default function ScannerPage() {
     const ssePct = sseProgress.total > 0 ? Math.round((sseProgress.completed / sseProgress.total) * 100) : 0;
     const visiveis = results.filter(isMatchesFilters);
     const ativosUnicos = new Set(results.map((s) => s.ticker)).size;
+
+    // Agrupa séries visíveis por (ticker, vencimento) em ordem ITM → ATM → OTM.
+    // Quando os filtros deixam apenas 1 série no grupo, o card mostra só o selo
+    // "SÉRIE <código>"; quando restam 2+, exibe também a mini-tabela comparativa.
+    const ORDEM_MONEYNESS: Record<Moneyness, number> = { ITM: 0, ATM: 1, OTM: 2 };
+    const seriesPorGrupo = new Map<string, SerieComparativo[]>();
+    for (const s of visiveis) {
+        const gKey = `${s.ticker}::${getSignalVencimentoKey(s)}`;
+        const lista = seriesPorGrupo.get(gKey) ?? [];
+        const moneyness: Moneyness = s.moneyness ?? 'OTM';
+        lista.push({
+            moneyness,
+            ticker_opcao: s.ticker_opcao,
+            strike_ref: s.strike_ref,
+            premio: s.preco_tela ?? s.premio_est,
+            cotacao_real: s.preco_tela != null,
+            delta: s.greeks?.delta ?? null,
+            stop_pct: s.stop_pct ?? null,
+            alvo1: s.alvo1,
+            alvo2: s.alvo2,
+            stop: s.stop,
+        });
+        seriesPorGrupo.set(gKey, lista);
+    }
+    seriesPorGrupo.forEach((lista) => {
+        lista.sort((a, b) => ORDEM_MONEYNESS[a.moneyness] - ORDEM_MONEYNESS[b.moneyness]);
+    });
     const lastScanLabel = lastScanAt
         ? new Date(lastScanAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
         : null;
@@ -563,12 +590,17 @@ export default function ScannerPage() {
                     />
 
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                        {visiveis.map((signal, idx) => (
-                            <SignalCard
-                                key={`${signal.ticker}-${getSignalVencimentoKey(signal)}-${signal.moneyness ?? 'OTM'}-${idx}`}
-                                signal={signal}
-                            />
-                        ))}
+                        {visiveis.map((signal, idx) => {
+                            const vKey = getSignalVencimentoKey(signal);
+                            const grupoSeries = seriesPorGrupo.get(`${signal.ticker}::${vKey}`) ?? [];
+                            return (
+                                <SignalCard
+                                    key={`${signal.ticker}-${vKey}-${signal.moneyness ?? 'OTM'}-${idx}`}
+                                    signal={signal}
+                                    seriesComparativo={grupoSeries}
+                                />
+                            );
+                        })}
                     </div>
                 </div>
             )}

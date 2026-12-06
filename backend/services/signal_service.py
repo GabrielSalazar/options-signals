@@ -282,18 +282,25 @@ def sinais_novos(sinais: list[dict]) -> list[dict]:
 
 
 def scan_single_all_series(ticker: str) -> list[dict]:
-    """Scan único retornando todas as séries (OTM, ATM, ITM) de uma vez.
+    """Scan único retornando todas as séries (OTM, ATM, ITM) nos vencimentos-alvo.
 
-    Apenas o sinal OTM novo (fora de cooldown) é persistido/notificado no fluxo
-    oficial, preservando a telemetria e evitando alertas duplicados."""
+    Apenas 1 sinal OTM canônico novo (preferindo MENSAL com DTE >= 15, fora de
+    cooldown) é persistido/notificado no fluxo oficial, evitando alertas duplicados."""
     ticker_sa = _normalize_ticker(ticker)
     nome = nome_ativo(ticker_sa)
     sinais = analisar_ativo_todas_series(ticker_sa, nome, verbose=True, incluir_em_cooldown=True)
-    for sinal in sinais:
-        if sinal.get("moneyness", "OTM") == "OTM" and not sinal.get("em_cooldown"):
-            persist_signals([sinal])
-            enviar_telegram(sinal)
-            _maybe_broadcast(sinal)
+    candidatos_otm = [
+        s for s in sinais
+        if s.get("moneyness", "OTM") == "OTM" and not s.get("em_cooldown")
+    ]
+    if candidatos_otm:
+        canonico = next(
+            (s for s in candidatos_otm if s.get("tipo_vencimento", "MENSAL") == "MENSAL" and (s.get("dte") or 0) >= 15),
+            candidatos_otm[0],
+        )
+        persist_signals([canonico])
+        enviar_telegram(canonico)
+        _maybe_broadcast(canonico)
     return sinais
 
 

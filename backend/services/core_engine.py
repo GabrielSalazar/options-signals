@@ -1287,6 +1287,38 @@ def _analisar_ativo_modos(
                     except Exception as e:
                         logger.warning(f"Falha ao classificar setup/gestão de {ticker_base}: {e}")
                     sinais_emitidos.append(sinal)
+
+            # Anexa mini-tabela comparativa (ITM · ATM · OTM) do mesmo vencimento em cada sinal
+            if len(sinais_emitidos) > 1:
+                ordem_m = {"ITM": 0, "ATM": 1, "OTM": 2}
+                por_venc: dict[str, list[dict]] = {}
+                for s in sinais_emitidos:
+                    vkey = s.get("vencimento_data") or f"{s.get('ano_venc')}-{s.get('mes_venc')}"
+                    por_venc.setdefault(vkey, []).append(s)
+                for grupo in por_venc.values():
+                    if len(grupo) <= 1:
+                        continue
+                    grupo_ord = sorted(grupo, key=lambda x: ordem_m.get(x.get("moneyness", "OTM"), 9))
+                    comparativo = [
+                        {
+                            "moneyness": g.get("moneyness", "OTM"),
+                            "ticker_opcao": g.get("ticker_opcao"),
+                            "strike_ref": g.get("strike_ref"),
+                            "premio": g.get("preco_tela") if g.get("preco_tela") is not None else g.get("premio_est"),
+                            "cotacao_real": g.get("preco_tela") is not None,
+                            "delta": round(float((g.get("greeks") or {}).get("delta")), 2)
+                            if (g.get("greeks") or {}).get("delta") is not None
+                            else None,
+                            "stop_pct": g.get("stop_pct"),
+                            "alvo1": g.get("alvo1"),
+                            "alvo2": g.get("alvo2"),
+                            "stop": g.get("stop"),
+                        }
+                        for g in grupo_ord
+                    ]
+                    for g in grupo:
+                        g["series_comparativo"] = comparativo
+
             return sinais_emitidos
 
     except Exception as e:

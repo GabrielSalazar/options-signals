@@ -258,6 +258,8 @@ def test_analisar_ativo_todas_series_e_api_moneyness_all(monkeypatch):
     assert len(vencs_unicos) == 3
     assert all(s["tipo_vencimento"] == "MENSAL" for s in series_multi)
     assert {s["moneyness"] for s in series_multi} == {"OTM", "ATM", "ITM"}
+    # Cada sinal carrega a mini-tabela comparativa ITM/ATM/OTM do mesmo vencimento
+    assert [c["moneyness"] for c in series_multi[0]["series_comparativo"]] == ["ITM", "ATM", "OTM"]
 
     # Modo single-expiration mantém exatamente [OTM, ATM, ITM]
     series_single = core_engine.analisar_ativo_todas_series(

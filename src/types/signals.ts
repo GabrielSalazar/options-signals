@@ -30,6 +30,19 @@ export interface AvaliacaoPerfil {
   ressalvas: string[]
 }
 
+export interface SerieComparativo {
+  moneyness: Moneyness
+  ticker_opcao: string
+  strike_ref: number
+  premio: number
+  cotacao_real: boolean
+  delta?: number | null
+  stop_pct?: number | null
+  alvo1?: number | null
+  alvo2?: number | null
+  stop?: number | null
+}
+
 export interface Signal {
   ticker: string
   nome: string
@@ -134,6 +147,7 @@ export interface Signal {
   premio_pct_spot?: number | null
   plano_gestao?: string | null
   alerta_rolagem?: boolean | null
+  series_comparativo?: SerieComparativo[] | null
   // From Supabase rows
   id?: string
   timestamp?: string

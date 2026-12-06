@@ -356,4 +356,34 @@ describe('SignalCard — perfis de risco e liquidez sem dados', () => {
     expect(screen.getByText('Mensal · 15/Jan')).toBeInTheDocument();
     expect(screen.getByText('15/Jan')).toBeInTheDocument();
   });
+
+  it('exibe mini-tabela comparativa quando há 2+ séries e oculta quando filtrada para 1 série', () => {
+    const comparativo = [
+      { moneyness: 'ITM' as const, ticker_opcao: 'BOVAX171W2', strike_ref: 171, premio: 3.86, cotacao_real: true, delta: -0.73, stop_pct: -20 },
+      { moneyness: 'ATM' as const, ticker_opcao: 'BOVAX168W2', strike_ref: 168, premio: 2.15, cotacao_real: true, delta: -0.5, stop_pct: -30 },
+      { moneyness: 'OTM' as const, ticker_opcao: 'BOVAX165W2', strike_ref: 165, premio: 1.03, cotacao_real: true, delta: -0.29, stop_pct: -43 },
+    ];
+    const bovaSignal: Signal = {
+      ...baseSignal,
+      ticker: 'BOVA11',
+      tipo_sinal: 'PUT',
+      moneyness: 'OTM',
+      ticker_opcao: 'BOVAX165W2',
+      vencimento_data: '2026-12-11',
+      tipo_vencimento: 'SEMANAL',
+      codigo_semana: 'W2',
+      series_comparativo: comparativo,
+    };
+
+    const { rerender } = render(<SignalCard signal={bovaSignal} seriesComparativo={comparativo} />);
+    expect(screen.getByText('Séries no mesmo vencimento')).toBeInTheDocument();
+    expect(screen.getByText('BOVAX171W2')).toBeInTheDocument();
+    expect(screen.getByText('BOVAX168W2')).toBeInTheDocument();
+    expect(screen.getAllByText('BOVAX165W2').length).toBeGreaterThanOrEqual(2);
+
+    // Quando os filtros deixam apenas 1 série visível, oculta a mini-tabela e mantém apenas o selo SÉRIE BOVAX165W2
+    rerender(<SignalCard signal={bovaSignal} seriesComparativo={[comparativo[2]]} />);
+    expect(screen.queryByText('Séries no mesmo vencimento')).not.toBeInTheDocument();
+    expect(screen.getByText('BOVAX165W2')).toBeInTheDocument();
+  });
 });
