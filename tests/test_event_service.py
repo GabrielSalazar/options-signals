@@ -5,6 +5,7 @@ from unittest.mock import MagicMock
 import backend.services.event_service as es
 from backend.services.event_service import (
     COPOM_DATAS_2026,
+    COPOM_DATAS_2027,
     obter_evento_na_data,
     registrar_copom_datas,
 )
@@ -17,14 +18,14 @@ def test_registrar_sem_supabase_nao_explode(monkeypatch):
 
 
 def test_registrar_faz_upsert_das_datas(monkeypatch):
-    """Registrar faz um upsert idempotente por data Copom."""
+    """Registrar faz um upsert idempotente por data Copom (2026+)."""
     mock_supabase = MagicMock()
     monkeypatch.setattr(es, "get_supabase", lambda: mock_supabase)
 
     registrar_copom_datas(ano=2026)
 
     upsert = mock_supabase.table.return_value.upsert
-    assert upsert.call_count == len(COPOM_DATAS_2026)
+    assert upsert.call_count == len(COPOM_DATAS_2026) + len(COPOM_DATAS_2027)
     _, kwargs = upsert.call_args
     assert kwargs["on_conflict"] == "data,label"
     payload = upsert.call_args[0][0]
@@ -36,7 +37,7 @@ def test_registrar_ano_desconhecido_nao_upserta(monkeypatch):
     mock_supabase = MagicMock()
     monkeypatch.setattr(es, "get_supabase", lambda: mock_supabase)
 
-    registrar_copom_datas(ano=2027)
+    registrar_copom_datas(ano=2030)
 
     mock_supabase.table.return_value.upsert.assert_not_called()
 

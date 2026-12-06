@@ -475,10 +475,22 @@ export default function SignalCard({
                             className="bg-white px-3 py-2.5 min-w-0"
                             title={signal.preco_tela != null ? 'Cotação real na B3 (opcoes.net.br)' : 'Prêmio estimado via Black-Scholes'}
                         >
-                            <p className="inline-flex items-center gap-1 text-[10px] font-semibold text-dw-ink whitespace-nowrap">
-                                <Coins className="w-3 h-3 text-slate-600 shrink-0" />
-                                Prêmio
-                            </p>
+                            <div className="flex items-center justify-between gap-1">
+                                <p className="inline-flex items-center gap-1 text-[10px] font-semibold text-dw-ink whitespace-nowrap">
+                                    <Coins className="w-3 h-3 text-slate-600 shrink-0" />
+                                    Prêmio
+                                </p>
+                                <span
+                                    className="text-[9px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wide whitespace-nowrap"
+                                    style={
+                                        signal.preco_tela != null
+                                            ? { background: '#ECFDF5', color: '#047857', border: '1px solid #A7F3D0' }
+                                            : { background: '#FFFBEB', color: '#B45309', border: '1px solid #FDE68A' }
+                                    }
+                                >
+                                    {signal.preco_tela != null ? 'Book B3' : 'Estimado BS'}
+                                </span>
+                            </div>
                             <p className="font-mono text-sm font-bold text-dw-ink mt-0.5 whitespace-nowrap tabular-nums">
                                 R$ {fmtNum(premioRef)}
                             </p>

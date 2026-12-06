@@ -1,7 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { BACKEND_URL } from "@/lib/config"
+import { useCallback, useEffect, useState } from "react"
 
 interface TickerItem {
     name: string
@@ -11,17 +10,15 @@ interface TickerItem {
 }
 
 const FALLBACK: TickerItem[] = [
-    { name: "IBOV",   price: "131.420",  change: "+0,84%",  positive: true  },
-    { name: "IBRA",   price: "3.218,50", change: "+0,71%",  positive: true  },
-    { name: "VALE3",  price: "58,12",    change: "-0,43%",  positive: false },
-    { name: "PETR4",  price: "36,88",    change: "+1,12%",  positive: true  },
-    { name: "ITUB4",  price: "33,45",    change: "+0,30%",  positive: true  },
-    { name: "WEGE3",  price: "52,70",    change: "-0,19%",  positive: false },
-    { name: "ABEV3",  price: "11,94",    change: "+0,59%",  positive: true  },
-    { name: "BBAS3",  price: "28,72",    change: "-0,28%",  positive: false },
-    { name: "MGLU3",  price: "4,35",     change: "+2,11%",  positive: true  },
-    { name: "USD/BRL", price: "5,1420",  change: "-0,15%",  positive: false },
-    { name: "DI Jan26", price: "14,87%", change: "+0,02pp", positive: false },
+    { name: "IBOV",   price: "131.420",  change: "+0,84%", positive: true  },
+    { name: "PETR4",  price: "36,88",    change: "+1,12%", positive: true  },
+    { name: "VALE3",  price: "58,12",    change: "-0,43%", positive: false },
+    { name: "ITUB4",  price: "33,45",    change: "+0,30%", positive: true  },
+    { name: "WEGE3",  price: "52,70",    change: "-0,19%", positive: false },
+    { name: "ABEV3",  price: "11,94",    change: "+0,59%", positive: true  },
+    { name: "BBAS3",  price: "28,72",    change: "-0,28%", positive: false },
+    { name: "MGLU3",  price: "4,35",     change: "+2,11%", positive: true  },
+    { name: "RENT3",  price: "42,10",    change: "+0,45%", positive: true  },
 ]
 
 interface MarketQuote {
@@ -30,57 +27,96 @@ interface MarketQuote {
     chg_pct: number
 }
 
+const REFRESH_MS = 5 * 60 * 1000
+
 export default function TickerBar() {
     const [items, setItems] = useState<TickerItem[]>(FALLBACK)
-    const [isFallback, setIsFallback] = useState(true)
+    const [isOffline, setIsOffline] = useState(true)
+
+    const fetchQuotes = useCallback(async () => {
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), 14000)
+
+        try {
+            const res = await fetch("/api/market", {
+                signal: controller.signal,
+                cache: "no-store",
+            })
+            if (!res.ok) return
+            const data = await res.json()
+            const list: TickerItem[] = []
+
+            const pushQuote = (q: MarketQuote, isIndex: boolean) => {
+                const formattedPrice =
+                    typeof q.price === "number"
+                        ? q.price.toLocaleString("pt-BR", {
+                              minimumFractionDigits: isIndex ? 0 : 2,
+                              maximumFractionDigits: isIndex ? 0 : 2,
+                          })
+                        : String(q.price)
+                list.push({
+                    name: q.ticker,
+                    price: formattedPrice,
+                    change: `${q.chg_pct >= 0 ? "+" : ""}${q.chg_pct.toFixed(2).replace(".", ",")}%`,
+                    positive: q.chg_pct >= 0,
+                })
+            }
+
+            if (Array.isArray(data.indices)) {
+                data.indices.forEach((ind: MarketQuote) => pushQuote(ind, true))
+            }
+            if (Array.isArray(data.acoes)) {
+                data.acoes.forEach((ac: MarketQuote) => pushQuote(ac, false))
+            }
+
+            if (list.length > 0) {
+                setItems(list)
+                setIsOffline(false)
+            }
+        } catch {
+            // Mantém últimas cotações válidas ou referência offline
+        } finally {
+            clearTimeout(timer)
+        }
+    }, [])
 
     useEffect(() => {
-        const controller = new AbortController()
-        const timer = setTimeout(() => controller.abort(), 8000)
-
-        fetch(`${BACKEND_URL}/market`, { signal: controller.signal })
-            .then((r) => r.json())
-            .then((data) => {
-                const list: TickerItem[] = []
-                if (data.indices) {
-                    data.indices.forEach((ind: MarketQuote) => {
-                        list.push({
-                            name: ind.ticker,
-                            price: typeof ind.price === "number" 
-                                ? ind.price.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-                                : ind.price,
-                            change: `${ind.chg_pct >= 0 ? "+" : ""}${ind.chg_pct.toFixed(2)}%`,
-                            positive: ind.chg_pct >= 0,
-                        })
-                    })
-                }
-                if (data.acoes) {
-                    data.acoes.forEach((ac: MarketQuote) => {
-                        list.push({
-                            name: ac.ticker,
-                            price: typeof ac.price === "number"
-                                ? ac.price.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-                                : ac.price,
-                            change: `${ac.chg_pct >= 0 ? "+" : ""}${ac.chg_pct.toFixed(2)}%`,
-                            positive: ac.chg_pct >= 0,
-                        })
-                    })
-                }
-                if (list.length > 0) {
-                    setItems(list)
-                    setIsFallback(false)
-                }
-            })
-            .catch(() => {})
-            .finally(() => clearTimeout(timer))
-    }, [])
+        const initialTimer = setTimeout(() => {
+            void fetchQuotes()
+        }, 0)
+        const interval = setInterval(() => {
+            void fetchQuotes()
+        }, REFRESH_MS)
+        return () => {
+            clearTimeout(initialTimer)
+            clearInterval(interval)
+        }
+    }, [fetchQuotes])
 
     const doubled = [...items, ...items]
 
     return (
         <div className="ticker-bar" aria-label="Dados de mercado">
-            <span className="ticker-bar-label">
-                Mercado {isFallback && <span style={{ fontSize: "10px", opacity: 0.6, marginLeft: "4px", fontWeight: "normal" }}>(Simulado)</span>}
+            <span
+                className="ticker-bar-label"
+                title={
+                    isOffline
+                        ? "Sem resposta do backend B3 no momento — exibindo cotações de referência"
+                        : "Cotações reais sincronizadas com a B3"
+                }
+            >
+                <span
+                    style={{
+                        display: "inline-block",
+                        width: "6px",
+                        height: "6px",
+                        borderRadius: "9999px",
+                        marginRight: "6px",
+                        verticalAlign: "middle",
+                        backgroundColor: isOffline ? "#F59E0B" : "#10B981",
+                    }}
+                />
+                {isOffline ? "Referência (Offline)" : "Mercado B3"}
             </span>
             <div className="ticker-track-wrap">
                 <div className="ticker-track">

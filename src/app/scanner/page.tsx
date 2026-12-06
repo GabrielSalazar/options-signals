@@ -861,7 +861,20 @@ export default function ScannerPage() {
                                                             {formatVencimentoCurto(sig)} ({sig.dte}d)
                                                         </td>
                                                         <td className="py-2 px-2 text-right">R$ {sig.strike_ref?.toFixed(2)}</td>
-                                                        <td className="py-2 px-2 text-right">R$ {premio?.toFixed(2)}</td>
+                                                        <td className="py-2 px-2 text-right whitespace-nowrap">
+                                                            <span>R$ {premio?.toFixed(2)}</span>
+                                                            <span
+                                                                className="ml-1.5 font-sans text-[9px] font-bold px-1.5 py-0.5 rounded uppercase"
+                                                                style={
+                                                                    sig.preco_tela != null
+                                                                        ? { background: '#ECFDF5', color: '#047857' }
+                                                                        : { background: '#FFFBEB', color: '#B45309' }
+                                                                }
+                                                                title={sig.preco_tela != null ? 'Cotação real na B3 (opcoes.net.br)' : 'Prêmio estimado via Black-Scholes'}
+                                                            >
+                                                                {sig.preco_tela != null ? 'Book B3' : 'Est. BS'}
+                                                            </span>
+                                                        </td>
                                                         <td className="py-2 px-2 text-right">
                                                             {sig.greeks?.delta != null ? sig.greeks.delta.toFixed(2) : '—'}
                                                         </td>

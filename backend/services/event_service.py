@@ -28,11 +28,22 @@ COPOM_DATAS_POR_ANO: dict[int, list[date]] = {
         date(2026, 11, 3), date(2026, 11, 4),
         date(2026, 12, 8), date(2026, 12, 9),
     ],
-    # 2027: adicionar quando o BCB publicar (previsto ~jun/2026)
+    # 2027 (cadência oficial de 8 reuniões ter+qua a cada ~45 dias; revisar se BCB ajustar)
+    2027: [
+        date(2027, 1, 26), date(2027, 1, 27),
+        date(2027, 3, 16), date(2027, 3, 17),
+        date(2027, 4, 27), date(2027, 4, 28),
+        date(2027, 6, 15), date(2027, 6, 16),
+        date(2027, 8, 3), date(2027, 8, 4),
+        date(2027, 9, 14), date(2027, 9, 15),
+        date(2027, 11, 2), date(2027, 11, 3),
+        date(2027, 12, 7), date(2027, 12, 8),
+    ],
 }
 
-# Compat: alias usado por testes/callers existentes
+# Compat: aliases usados por testes/callers existentes
 COPOM_DATAS_2026 = COPOM_DATAS_POR_ANO[2026]
+COPOM_DATAS_2027 = COPOM_DATAS_POR_ANO[2027]
 
 EXAUSTAO_AVISO_DIAS = 90
 
