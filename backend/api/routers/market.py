@@ -16,6 +16,7 @@ from backend.domain.indicators import (  # noqa: F401
     calcular_indicadores,
 )
 from backend.domain.options_math import (  # noqa: F401
+    _data_terceira_sexta,
     estimar_iv_historica,  # usado via _self.estimar_iv_historica / monkeypatch em tests/test_market_analysis.py
     mes_vencimento_ideal,
 )
@@ -409,10 +410,17 @@ def get_market_indicators(ticker: str):
     faixa_min, faixa_max = float(ult252.min()), float(ult252.max())
 
     # --- Expected move (base HV) e DTE do próximo vencimento ---
+    # `venc_data` = 3ª sexta do vencimento usado no DTE. Após a rolagem automática
+    # (DTE<15) mes_vencimento_ideal() aponta para o mês seguinte, mas a chain padrão
+    # do opcoes.net é a do mensal mais próximo — a IV ATM precisa da chain da mesma
+    # data (mesmo bug de afe3e58). None = sem vencimento confiável (DTE em fallback).
+    venc_data = None
     try:
-        _, _, dte = mes_vencimento_ideal()  # dte em dias úteis
+        mes_v, ano_v, dte = mes_vencimento_ideal()  # dte em dias úteis
         if not dte or dte <= 0:
             dte = EMA_SLOW_PERIOD  # Fallback: ~1 mês de dias úteis
+        else:
+            venc_data = _data_terceira_sexta(ano_v, mes_v).isoformat()
     except Exception:
         dte = EMA_SLOW_PERIOD  # Fallback: ~1 mês de dias úteis
     em = preco_atual * sigma_20 * math.sqrt(max(dte, 1) / 252)
@@ -423,7 +431,7 @@ def get_market_indicators(ticker: str):
     iv_hv_ratio = None
     vol_read = "indisponivel"
     try:
-        chain = _self._fetch_chain(ticker)
+        chain = _self._fetch_chain(ticker, vencimento_data=venc_data)
         atm = _atm_iv_from_chain(chain, preco_atual, dte)
         if atm is not None:
             iv_atm = round(atm, 4)
@@ -477,9 +485,10 @@ def _atm_iv_from_chain(chain: list, spot: float, dte: int):
     Estrutura por linha (op[:10]): ticker, _, tipo, _, _, strike, _, _, preco, negocios.
 
     LIMITATION: A data de vencimento NÃO está nesse slice — sem ela, usamos dte (estimado
-    em dias úteis) e o strike mais próximo do spot. Se a chain misturar vários vencimentos,
-    o strike escolhido pode pertencer a outro vencimento que não o dte usado na inversão
-    de IV → IV pode estar desviada.
+    em dias úteis) e o strike mais próximo do spot. O chamador deve passar a chain do MESMO
+    vencimento do dte (`_fetch_chain(ticker, vencimento_data=...)`); com uma chain de outro
+    vencimento o strike escolhido não corresponde ao dte usado na inversão de IV → IV
+    desviada.
 
     MITIGATION: Se IV cair fora de 0.01–4.99 (guardrail), retorna None e a leitura de vol
     degrada para "indisponivel" (HV-only). Isso previne propagação de IVs ruins.

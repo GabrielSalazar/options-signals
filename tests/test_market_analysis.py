@@ -227,7 +227,7 @@ def _fake_df(n=120, base=40.0):
 def test_indicators_endpoint_payload(monkeypatch):
     import backend.api.routers.market as m
     monkeypatch.setattr(m, "_fetch_historical_with_fallback", lambda t: _fake_df())
-    monkeypatch.setattr(m, "_fetch_chain", lambda t: [])  # sem chain → iv_atm null
+    monkeypatch.setattr(m, "_fetch_chain", lambda t, vencimento_data=None: [])  # sem chain → iv_atm null
     r = client.get("/market/indicators/PETR4")
     assert r.status_code == 200
     data = r.json()
@@ -254,7 +254,7 @@ def test_indicators_vwap_indisponivel_usa_preco_atual_como_fallback(monkeypatch)
         return ind.drop(columns=["vwap"])
 
     monkeypatch.setattr(m, "_fetch_historical_with_fallback", lambda t: df)
-    monkeypatch.setattr(m, "_fetch_chain", lambda t: [])
+    monkeypatch.setattr(m, "_fetch_chain", lambda t, vencimento_data=None: [])
     monkeypatch.setattr(m, "calcular_indicadores", _calc_sem_vwap)
 
     r = client.get("/market/indicators/PETR4")
@@ -289,7 +289,7 @@ def test_indicators_dte_exception_usa_default_21(monkeypatch):
 
     monkeypatch.setattr(m, "_fetch_historical_with_fallback", lambda t: _fake_df())
     monkeypatch.setattr(m, "mes_vencimento_ideal", _raises)
-    monkeypatch.setattr(m, "_fetch_chain", lambda t: [])
+    monkeypatch.setattr(m, "_fetch_chain", lambda t, vencimento_data=None: [])
     r = client.get("/market/indicators/PETR4")
     assert r.status_code == 200
     assert r.json()["dte_proximo_venc"] == 21
@@ -300,7 +300,7 @@ def test_indicators_dte_zero_usa_default_21(monkeypatch):
     import backend.api.routers.market as m
     monkeypatch.setattr(m, "_fetch_historical_with_fallback", lambda t: _fake_df())
     monkeypatch.setattr(m, "mes_vencimento_ideal", lambda: (6, 2026, 0))
-    monkeypatch.setattr(m, "_fetch_chain", lambda t: [])
+    monkeypatch.setattr(m, "_fetch_chain", lambda t, vencimento_data=None: [])
     r = client.get("/market/indicators/PETR4")
     assert r.status_code == 200
     assert r.json()["dte_proximo_venc"] == 21
@@ -324,7 +324,7 @@ def test_indicators_iv_atm_disponivel_premio_gordo(monkeypatch):
 
     monkeypatch.setattr(m, "_fetch_historical_with_fallback", lambda t: df)
     monkeypatch.setattr(m, "mes_vencimento_ideal", lambda: (8, 2026, 21))
-    monkeypatch.setattr(m, "_fetch_chain", lambda t: chain_mock)
+    monkeypatch.setattr(m, "_fetch_chain", lambda t, vencimento_data=None: chain_mock)
     # Força hv_20 bem abaixo da IV recuperada (~0.30) para cair no ramo 'premio_gordo'.
     monkeypatch.setattr(m, "estimar_iv_historica", lambda df, janela: 0.10)
 
@@ -337,6 +337,62 @@ def test_indicators_iv_atm_disponivel_premio_gordo(monkeypatch):
     assert data["vol_read"] == "premio_gordo"
 
 
+def test_indicators_iv_atm_usa_chain_do_mesmo_vencimento_do_dte(monkeypatch):
+    """Mesmo bug de afe3e58: durante a rolagem (DTE<15) mes_vencimento_ideal()
+    aponta para o mês seguinte; a chain da IV ATM precisa ser a desse vencimento
+    (3ª sexta de jan/2027 = 2027-01-15), não a padrão do opcoes.net (mensal mais
+    próximo), senão o prêmio é invertido com o DTE errado."""
+    import backend.api.routers.market as m
+
+    df = _fake_df(n=120, base=40.0)
+    preco_atual = float(df["Close"].iloc[-1])
+
+    from backend.domain.greeks import bs_call_price
+    T = 29 / 252
+    preco_op = bs_call_price(preco_atual, preco_atual, T, sigma=0.36)
+    chain_mock = [
+        [f"XXXXA{int(preco_atual)}", None, "CALL", None, None, preco_atual, None, None, preco_op, 500],
+    ]
+    chamadas = []
+
+    def _fetch(ticker, vencimento_data=None):
+        chamadas.append((ticker, vencimento_data))
+        return chain_mock if vencimento_data == "2027-01-15" else []
+
+    monkeypatch.setattr(m, "_fetch_historical_with_fallback", lambda t: df)
+    monkeypatch.setattr(m, "mes_vencimento_ideal", lambda: (1, 2027, 29))
+    monkeypatch.setattr(m, "_fetch_chain", _fetch)
+
+    r = client.get("/market/indicators/PETR4")
+
+    assert r.status_code == 200
+    assert ("PETR4", "2027-01-15") in chamadas
+    assert ("PETR4", None) not in chamadas  # nunca a chain padrão (outro vencimento)
+    data = r.json()
+    assert data["dte_proximo_venc"] == 29
+    assert data["iv_atm"] == pytest.approx(0.36, abs=0.02)
+
+
+def test_indicators_iv_atm_sem_dte_valido_usa_chain_padrao(monkeypatch):
+    """Sem vencimento confiável (mes_vencimento_ideal falha) não há data exata para
+    pedir; mantém o fallback anterior (chain padrão) em vez de quebrar o endpoint."""
+    import backend.api.routers.market as m
+    chamadas = []
+
+    def _raises():
+        raise RuntimeError("sem calendário B3")
+
+    monkeypatch.setattr(m, "_fetch_historical_with_fallback", lambda t: _fake_df())
+    monkeypatch.setattr(m, "mes_vencimento_ideal", _raises)
+    monkeypatch.setattr(m, "_fetch_chain",
+                        lambda t, vencimento_data=None: chamadas.append((t, vencimento_data)) or [])
+
+    r = client.get("/market/indicators/PETR4")
+
+    assert r.status_code == 200
+    assert chamadas == [("PETR4", None)]
+
+
 def test_indicators_iv_atm_chain_excecao_degrada_indisponivel(monkeypatch):
     """Se _fetch_chain explode dentro de /indicators, iv_atm cai para None e
     vol_read continua 'indisponivel' (linhas 408-415, except)."""
@@ -344,7 +400,7 @@ def test_indicators_iv_atm_chain_excecao_degrada_indisponivel(monkeypatch):
     monkeypatch.setattr(m, "_fetch_historical_with_fallback", lambda t: _fake_df())
     monkeypatch.setattr(m, "mes_vencimento_ideal", lambda: (8, 2026, 21))
 
-    def _chain_raises(ticker):
+    def _chain_raises(ticker, vencimento_data=None):
         raise RuntimeError("opcoes.net fora do ar")
 
     monkeypatch.setattr(m, "_fetch_chain", _chain_raises)
