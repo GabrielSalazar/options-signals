@@ -9,6 +9,23 @@ function comoTextoNaoVazio(valor: unknown): string | null {
     return typeof valor === 'string' && valor.trim() !== '' ? valor : null;
 }
 
+// Item do array `detail` do FastAPI: string solta ou { loc, msg }. A msg ganha o
+// nome do campo (último elemento textual de loc, ex.: "ticker") quando existir.
+function mensagemDeItem(item: unknown): string | null {
+    const texto = comoTextoNaoVazio(item);
+    if (texto) return texto;
+    if (item === null || typeof item !== 'object') return null;
+
+    const { msg, loc } = item as { msg?: unknown; loc?: unknown };
+    const mensagem = comoTextoNaoVazio(msg);
+    if (!mensagem) return null;
+
+    const campo = Array.isArray(loc)
+        ? loc.filter((parte): parte is string => comoTextoNaoVazio(parte) !== null).at(-1)
+        : undefined;
+    return campo ? `${campo}: ${mensagem}` : mensagem;
+}
+
 /** Extrai texto legível do campo `detail` do FastAPI; null se não houver nada utilizável. */
 export function mensagemDeDetail(detail: unknown): string | null {
     const texto = comoTextoNaoVazio(detail);
@@ -16,7 +33,7 @@ export function mensagemDeDetail(detail: unknown): string | null {
 
     if (Array.isArray(detail)) {
         const mensagens = detail
-            .map((item) => comoTextoNaoVazio((item as { msg?: unknown } | null)?.msg))
+            .map(mensagemDeItem)
             .filter((msg): msg is string => msg !== null);
         return mensagens.length > 0 ? mensagens.join('; ') : null;
     }

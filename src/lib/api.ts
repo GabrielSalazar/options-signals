@@ -23,7 +23,7 @@ export const fetchBatchScanAll = async () => {
 };
 
 export const fetchAnalytics = async (ticker: string) => {
-    const response = await api.get(`/signals/analytics/${ticker}`);
+    const response = await api.get(`/signals/analytics/${encodeURIComponent(ticker)}`);
     return response.data;
 };
 

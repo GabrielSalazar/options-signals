@@ -16,12 +16,32 @@ describe('mensagemDeErro', () => {
             { type: 'string_pattern_mismatch', loc: ['path', 'ticker'], msg: 'String should match pattern', input: 'ABC' },
             { type: 'x', loc: ['query', 'y'], msg: 'Outra falha', input: 1 },
         ];
-        expect(mensagemDeErro(axiosErro({ detail }))).toBe('String should match pattern; Outra falha');
+        expect(mensagemDeErro(axiosErro({ detail }))).toBe('ticker: String should match pattern; y: Outra falha');
     });
 
     it('ignora itens do array sem msg', () => {
         const detail = [{ type: 'x' }, null, { msg: 'Só esta' }];
         expect(mensagemDeErro(axiosErro({ detail }))).toBe('Só esta');
+    });
+
+    it('aceita itens string dentro do array de detail', () => {
+        expect(mensagemDeErro(axiosErro({ detail: ['falha x'] }))).toBe('falha x');
+        expect(mensagemDeErro(axiosErro({ detail: ['falha x', { msg: 'falha y' }, ''] }))).toBe('falha x; falha y');
+    });
+
+    it('prefixa a msg com o último elemento de loc quando presente', () => {
+        const detail = [
+            { type: 'string_pattern_mismatch', loc: ['path', 'ticker'], msg: 'String should match pattern', input: 'ABC' },
+        ];
+        expect(mensagemDeErro(axiosErro({ detail }))).toBe('ticker: String should match pattern');
+    });
+
+    it('usa o último nome de campo de loc (pula índices numéricos) e ignora loc vazio', () => {
+        const detail = [
+            { loc: ['body', 'tickers', 2], msg: 'Campo inválido' },
+            { loc: [], msg: 'Sem local' },
+        ];
+        expect(mensagemDeErro(axiosErro({ detail }))).toBe('tickers: Campo inválido; Sem local');
     });
 
     it('usa err.message quando detail é array vazio', () => {

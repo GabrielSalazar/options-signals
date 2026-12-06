@@ -169,7 +169,9 @@ describe('ScannerFilterPanel — acessibilidade dos filtros avançados', () => {
 
   it('dá nome acessível a cada campo numérico', () => {
     renderAvancados();
-    for (const nome of ['DTE mínimo', 'DTE máximo', 'Delta mínimo', 'Delta máximo', 'Prêmio máximo']) {
+    // DTE/Delta usam aria-label completo (o rótulo visível é só "Mín"/"Máx");
+    // Prêmio usa o próprio <label> visível, para o nome acessível conter o texto visível.
+    for (const nome of ['DTE mínimo', 'DTE máximo', 'Delta mínimo', 'Delta máximo', 'Prêmio Máximo (R$)']) {
       const campo = screen.getByLabelText(nome);
       expect(campo).toHaveAttribute('type', 'number');
       expect(screen.getByRole('spinbutton', { name: nome })).toBe(campo);
@@ -180,15 +182,16 @@ describe('ScannerFilterPanel — acessibilidade dos filtros avançados', () => {
     const { onChange } = renderAvancados();
     fireEvent.change(screen.getByLabelText('DTE mínimo'), { target: { value: '7' } });
     expect(onChange).toHaveBeenCalledWith('minDTE', 7);
-    fireEvent.change(screen.getByLabelText('Prêmio máximo'), { target: { value: '1.5' } });
+    fireEvent.change(screen.getByLabelText('Prêmio Máximo (R$)'), { target: { value: '1.5' } });
     expect(onChange).toHaveBeenCalledWith('maxPremio', 1.5);
   });
 
   it('dá nome acessível aos dois sliders', () => {
     renderAvancados({ ...DEFAULT_SCANNER_FILTERS, minScore: 65 });
-    const score = screen.getByRole('slider', { name: 'Score mínimo' });
+    // O nome vem do título visível (aria-labelledby), conforme WCAG 2.5.3 (label in name).
+    const score = screen.getByRole('slider', { name: 'Score Mínimo' });
     expect(score).toHaveAttribute('aria-valuenow', '65');
-    expect(screen.getByRole('slider', { name: 'Volume médio mínimo' })).toBeInTheDocument();
+    expect(screen.getByRole('slider', { name: 'Volume Médio da Ação' })).toBeInTheDocument();
   });
 
   it('atalhos de valor indicam o estado ativo com aria-pressed', () => {

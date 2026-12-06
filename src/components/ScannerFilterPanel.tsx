@@ -827,15 +827,18 @@ export default function ScannerFilterPanel({
                     {/* Score Mínimo */}
                     <div className="space-y-2">
                         <div className="flex items-center justify-between">
-                            <label className="text-[11px] font-bold uppercase tracking-wider text-dw-ink">
+                            <span
+                                id={`${uid}-score-titulo`}
+                                className="text-[11px] font-bold uppercase tracking-wider text-dw-ink"
+                            >
                                 Score Mínimo
-                            </label>
+                            </span>
                             <span className="text-xs font-mono font-bold text-blue-700">
                                 {filters.minScore > 0 ? `≥ ${filters.minScore}/100` : 'Qualquer'}
                             </span>
                         </div>
                         <Slider
-                            aria-label="Score mínimo"
+                            aria-labelledby={`${uid}-score-titulo`}
                             value={[filters.minScore]}
                             onValueChange={(v) => onChange('minScore', v[0])}
                             max={100}
@@ -991,15 +994,18 @@ export default function ScannerFilterPanel({
                     {/* Volume Médio da Ação */}
                     <div className="space-y-2">
                         <div className="flex items-center justify-between">
-                            <label className="text-[11px] font-bold uppercase tracking-wider text-dw-ink">
+                            <span
+                                id={`${uid}-volume-titulo`}
+                                className="text-[11px] font-bold uppercase tracking-wider text-dw-ink"
+                            >
                                 Volume Médio da Ação
-                            </label>
+                            </span>
                             <span className="text-xs font-mono font-bold text-blue-700">
                                 {formatVolumeAcoes(filters.minVolumeK)}
                             </span>
                         </div>
                         <Slider
-                            aria-label="Volume médio mínimo"
+                            aria-labelledby={`${uid}-volume-titulo`}
                             value={[filters.minVolumeK]}
                             onValueChange={(v) => onChange('minVolumeK', v[0])}
                             max={10000}
@@ -1042,7 +1048,6 @@ export default function ScannerFilterPanel({
                         </div>
                         <input
                             id={`${uid}-premio-max`}
-                            aria-label="Prêmio máximo"
                             type="number"
                             min={0.05}
                             step={0.25}
