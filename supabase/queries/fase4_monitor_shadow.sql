@@ -167,3 +167,34 @@ FROM signals
 WHERE created_at >= NOW() - INTERVAL '14 days'
 GROUP BY 1
 ORDER BY 1;
+
+-- ============================================================
+-- Gatilhos de cobertura v3 (shadow) — G24-G28/B24-B28
+-- ============================================================
+
+-- 10) Hit-rate e frequência dos gatilhos v3 (Donchian 20D, pullback EMA21,
+--     TTM Squeeze, VWAP 20D + CMF, tendência estrutural). Com
+--     gatilhos_v3_mode=shadow (default) eles ficam em signals.gatilhos_v2_ids,
+--     como os PUCK (ver 7). Mesma ressalva JSONB × text[] da query 7.
+WITH desfecho_por_sinal AS (
+  SELECT DISTINCT ON (signal_id) signal_id, resultado_final
+  FROM trigger_outcomes
+  WHERE resultado_final IS NOT NULL
+)
+SELECT
+  gid AS gatilho_v3,
+  COUNT(*) AS disparos,
+  COUNT(d.signal_id) AS resolvidos,
+  COUNT(*) FILTER (WHERE d.resultado_final IN ('alvo1','alvo2','alvo_final')) AS ganhos,
+  COUNT(*) FILTER (WHERE d.resultado_final = 'stop') AS perdas,
+  ROUND(
+    100.0 * COUNT(*) FILTER (WHERE d.resultado_final IN ('alvo1','alvo2','alvo_final'))
+    / NULLIF(COUNT(d.signal_id), 0), 1
+  ) AS win_rate_pct
+FROM signals s
+CROSS JOIN LATERAL jsonb_array_elements_text(s.gatilhos_v2_ids::jsonb) AS gid
+LEFT JOIN desfecho_por_sinal d ON d.signal_id = s.id
+WHERE s.created_at >= NOW() - INTERVAL '14 days'
+  AND gid IN ('G24','G25','G26','G27','G28','B24','B25','B26','B27','B28')
+GROUP BY gid
+ORDER BY gid;

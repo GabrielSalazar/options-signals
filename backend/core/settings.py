@@ -63,6 +63,12 @@ class MotorSettings(BaseSettings):
     # "shadow": gatilhos G20/B20/G21/B21 reportam com 0 pontos; modificadores
     # de classe só registram razões. "ativo": pontos reais e classe alterada.
     puck_gatilhos_mode: str = Field(default="shadow", pattern="^(shadow|ativo)$")
+    # ── Gatilhos de cobertura v3 (G24-G28/B24-B28: Donchian 20D, pullback EMA21,
+    # TTM Squeeze, VWAP 20D + CMF, tendência estrutural) ──
+    # "shadow": avaliados com 0 pontos, só na telemetria v2 (gatilhos_v2_ids), sem
+    # suprimir G3/G8/B3/B11. "ativo": pontos reais, supressão e IDs nas listas
+    # principais. Env: MOTOR_GATILHOS_V3_MODE.
+    gatilhos_v3_mode: str = Field(default="shadow", pattern="^(shadow|ativo)$")
     absorcao_classe_mode: str = Field(default="shadow", pattern="^(shadow|ativo)$")
     fluxo_upgrade_mode: str = Field(default="shadow", pattern="^(shadow|ativo)$")
     hc_fator_volume: float = 1.5        # HC exige volume > fator × média20 (institucional)

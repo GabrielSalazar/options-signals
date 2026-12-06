@@ -242,9 +242,12 @@ def test_classificar_rs_ibov_e_impacto_na_qualidade():
     assert any("contra força relativa" in a for a in q_contra["alertas"])
 
 
-def test_gatilho_g24_rompimento_donchian_suprime_b3_b11_e_espelho_b24():
+def test_gatilho_g24_rompimento_donchian_suprime_b3_b11_e_espelho_b24(monkeypatch):
+    from backend.services import core_engine
     from backend.services.core_engine import _avaliar_gatilhos
 
+    # Comportamento ativo dos G24–G28 (default é shadow até a validação da Fase 4)
+    monkeypatch.setitem(core_engine.CONFIG, "gatilhos_v3_mode", "ativo")
     df = calcular_indicadores(_df_diario(np.full(50, 30.0), spread_hl=0.2))
     # Rompimento altista confirmado: fecha bem acima do Donchian 20D, volume 2x, ADX 30, CLV 0.8, ROC > 0
     ultimo = df.iloc[-1].copy()
@@ -289,9 +292,12 @@ def test_gatilho_g24_rompimento_donchian_suprime_b3_b11_e_espelho_b24():
     assert "G5" not in gat_b["ids_alta"]
 
 
-def test_gatilhos_g25_g26_g27_e_espelhos_baixa():
+def test_gatilhos_g25_g26_g27_e_espelhos_baixa(monkeypatch):
+    from backend.services import core_engine
     from backend.services.core_engine import _avaliar_gatilhos
 
+    # Comportamento ativo dos G24–G28 (default é shadow até a validação da Fase 4)
+    monkeypatch.setitem(core_engine.CONFIG, "gatilhos_v3_mode", "ativo")
     df = calcular_indicadores(_df_diario(np.full(50, 30.0), spread_hl=0.2))
     ultimo = df.iloc[-1].copy()
     penult = df.iloc[-2].copy()
@@ -347,10 +353,13 @@ def test_gatilhos_g25_g26_g27_e_espelhos_baixa():
     assert "B27" in gat_b["ids_baixa"]
 
 
-def test_gatilho_g28_b28_tendencia_estrutural_e_supressao_contra_sinais():
+def test_gatilho_g28_b28_tendencia_estrutural_e_supressao_contra_sinais(monkeypatch):
     from backend.domain.signal_quality import classificar_setup_e_gestao
+    from backend.services import core_engine
     from backend.services.core_engine import _avaliar_gatilhos
 
+    # Comportamento ativo dos G24–G28 (default é shadow até a validação da Fase 4)
+    monkeypatch.setitem(core_engine.CONFIG, "gatilhos_v3_mode", "ativo")
     # Baixa estrutural (estilo CXSE3/VBBR3): abaixo de EMA9/21/50/200 + SuperTrend -1 + OBV caindo + candle -3%
     df_b = calcular_indicadores(_df_diario(np.linspace(35.0, 28.0, 50), spread_hl=0.2))
     df_b["obv"] = np.linspace(1_000_000.0, 0.0, len(df_b))

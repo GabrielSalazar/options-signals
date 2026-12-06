@@ -194,7 +194,10 @@ def classificar_setup_e_gestao(sinal: dict) -> dict:
     Reversão ou Momentum), calcula o prêmio em % do preço da ação e sugere gestão."""
     tipo = (sinal.get("tipo_sinal") or "CALL").upper()
     moneyness = (sinal.get("moneyness") or "OTM").upper()
-    ids = set(sinal.get("gatilhos_ids") or [])
+    # Setup é informativo (selo do card e filtro "Setup" do /scanner): considera
+    # também a telemetria v2, onde ficam os G24-G28/B24-B28 com gatilhos_v3_mode
+    # em shadow — assim o racional do sinal não depende do modo de pontuação.
+    ids = set(sinal.get("gatilhos_ids") or []) | set(sinal.get("gatilhos_v2_ids") or [])
     rsi = sinal.get("rsi")
     stoch_k = sinal.get("stoch_k")
     atr_stretch = sinal.get("atr_stretch")

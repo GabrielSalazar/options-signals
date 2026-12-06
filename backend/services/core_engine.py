@@ -323,8 +323,26 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
         and obv_slope is not None and obv_slope < 0
     )
 
-    suprimir_contra_alta = rompimento_alta or tendencia_estrutural_alta
-    suprimir_contra_baixa = rompimento_baixa or tendencia_estrutural_baixa
+    # Gatilhos v3 (G24-G28/B24-B28) em shadow até a validação da Fase 4: 0 pontos,
+    # fora das listas principais e sem suprimir contra-sinais — G3/G8/B3/B11 seguem
+    # como antes de db05cc2. Os IDs vão para a telemetria v2 (gatilhos_v2_ids).
+    v3_ativo = CONFIG.get("gatilhos_v3_mode") == "ativo"
+    v3_shadow: dict[str, list[str]] = {
+        "ids_alta": [], "sinais_alta": [], "ids_baixa": [], "sinais_baixa": [],
+    }
+
+    def _fire_v3(lado: str, gid: str, texto: str, pontos: int) -> None:
+        nonlocal score_alta, score_baixa
+        if not v3_ativo:
+            v3_shadow[f"ids_{lado}"].append(gid)
+            v3_shadow[f"sinais_{lado}"].append(texto)
+        elif lado == "alta":
+            sinais_alta.append(texto); ids_alta.append(gid); score_alta += pontos
+        else:
+            sinais_baixa.append(texto); ids_baixa.append(gid); score_baixa += pontos
+
+    suprimir_contra_alta = v3_ativo and (rompimento_alta or tendencia_estrutural_alta)
+    suprimir_contra_baixa = v3_ativo and (rompimento_baixa or tendencia_estrutural_baixa)
 
     ordem = CONFIG["pivot_ordem"]
     ultimos_fundos, ultimos_topos = ultimos_pivots_confirmados(df, ordem, n=3)
@@ -390,9 +408,7 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
         score_alta += 2
 
     if rompimento_alta:
-        sinais_alta.append(f"📈 Rompimento Donchian 20D confirmado: R${donchian_hi:.2f} (vol {vol_ratio:.1f}x)")
-        ids_alta.append("G24")
-        score_alta += 4
+        _fire_v3("alta", "G24", f"📈 Rompimento Donchian 20D confirmado: R${donchian_hi:.2f} (vol {vol_ratio:.1f}x)", 4)
 
     if (
         ema50 is not None and st_dir is not None and int(st_dir) == 1
@@ -403,14 +419,10 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
         and preco > open_
         and 40.0 <= rsi <= 65.0
     ):
-        sinais_alta.append(f"📈 Pullback na tendência de alta (EMA21 R${ema21:.2f}, RSI {rsi:.0f})")
-        ids_alta.append("G25")
-        score_alta += 3
+        _fire_v3("alta", "G25", f"📈 Pullback na tendência de alta (EMA21 R${ema21:.2f}, RSI {rsi:.0f})", 3)
 
     if squeeze_rel and preco > ema9 and macd_d > 0 and preco > open_:
-        sinais_alta.append("📈 Disparo TTM Squeeze altista (expansão de volatilidade)")
-        ids_alta.append("G26")
-        score_alta += 3
+        _fire_v3("alta", "G26", "📈 Disparo TTM Squeeze altista (expansão de volatilidade)", 3)
 
     if (
         vwap is not None and vwap > 0
@@ -421,14 +433,10 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
         and cmf > 0.03
         and preco > open_
     ):
-        sinais_alta.append(f"📈 Rompimento/defesa VWAP 20D (R${vwap:.2f}) com fluxo comprador")
-        ids_alta.append("G27")
-        score_alta += 2
+        _fire_v3("alta", "G27", f"📈 Rompimento/defesa VWAP 20D (R${vwap:.2f}) com fluxo comprador", 2)
 
     if tendencia_estrutural_alta:
-        sinais_alta.append("📈 Tendência estrutural altista (acima EMA9/21/50/200 + SuperTrend + OBV)")
-        ids_alta.append("G28")
-        score_alta += 4
+        _fire_v3("alta", "G28", "📈 Tendência estrutural altista (acima EMA9/21/50/200 + SuperTrend + OBV)", 4)
 
     # ── GATILHOS DE BAIXA ────────────────────────────────────────────
     if (stoch_k > CONFIG["stoch_overbought"] - 10 and stoch_k < stoch_d and stoch_k_prev >= stoch_d_prev):
@@ -491,9 +499,7 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
         score_baixa += 1
 
     if rompimento_baixa:
-        sinais_baixa.append(f"📉 Rompimento baixista Donchian 20D: R${donchian_lo:.2f} (vol {vol_ratio:.1f}x)")
-        ids_baixa.append("B24")
-        score_baixa += 4
+        _fire_v3("baixa", "B24", f"📉 Rompimento baixista Donchian 20D: R${donchian_lo:.2f} (vol {vol_ratio:.1f}x)", 4)
 
     if (
         ema50 is not None and st_dir is not None and int(st_dir) == -1
@@ -504,14 +510,10 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
         and preco < open_
         and 35.0 <= rsi <= 60.0
     ):
-        sinais_baixa.append(f"📉 Pullback na tendência de baixa (EMA21 R${ema21:.2f}, RSI {rsi:.0f})")
-        ids_baixa.append("B25")
-        score_baixa += 3
+        _fire_v3("baixa", "B25", f"📉 Pullback na tendência de baixa (EMA21 R${ema21:.2f}, RSI {rsi:.0f})", 3)
 
     if squeeze_rel and preco < ema9 and macd_d < 0 and preco < open_:
-        sinais_baixa.append("📉 Disparo TTM Squeeze baixista (expansão de volatilidade)")
-        ids_baixa.append("B26")
-        score_baixa += 3
+        _fire_v3("baixa", "B26", "📉 Disparo TTM Squeeze baixista (expansão de volatilidade)", 3)
 
     if (
         vwap is not None and vwap > 0
@@ -522,14 +524,10 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
         and cmf < -0.03
         and preco < open_
     ):
-        sinais_baixa.append(f"📉 Perda da VWAP 20D (R${vwap:.2f}) com fluxo vendedor")
-        ids_baixa.append("B27")
-        score_baixa += 2
+        _fire_v3("baixa", "B27", f"📉 Perda da VWAP 20D (R${vwap:.2f}) com fluxo vendedor", 2)
 
     if tendencia_estrutural_baixa:
-        sinais_baixa.append("📉 Tendência estrutural baixista (abaixo EMA9/21/50/200 + SuperTrend + OBV)")
-        ids_baixa.append("B28")
-        score_baixa += 4
+        _fire_v3("baixa", "B28", "📉 Tendência estrutural baixista (abaixo EMA9/21/50/200 + SuperTrend + OBV)", 4)
 
     # ── GATILHOS MATRIZ v2 (G12-G19/B12-B19) + REDUTORES ────────────────
     # Em modo "shadow" (default) só reportam nos campos *_v2; em "ativo"
@@ -547,6 +545,17 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
         # Redutores por direção; o score nunca fica negativo (spec §3)
         score_alta  = max(0, score_alta + v2["score_alta_v2"] - v2["redutores_alta_total"])
         score_baixa = max(0, score_baixa + v2["score_baixa_v2"] - v2["redutores_baixa_total"])
+
+    # v3 em shadow entra na telemetria v2 só DEPOIS da mescla acima, para nunca
+    # chegar às listas principais (famílias/classe/texto) nem com a matriz v2 ativa.
+    # Vira gatilhos_v2_ids/gatilhos_v2 do sinal (signals, como os PUCK em shadow).
+    v2 = {
+        **v2,
+        "ids_alta_v2": v2["ids_alta_v2"] + v3_shadow["ids_alta"],
+        "sinais_alta_v2": v2["sinais_alta_v2"] + v3_shadow["sinais_alta"],
+        "ids_baixa_v2": v2["ids_baixa_v2"] + v3_shadow["ids_baixa"],
+        "sinais_baixa_v2": v2["sinais_baixa_v2"] + v3_shadow["sinais_baixa"],
+    }
 
     return {
         "score_alta": score_alta, "score_baixa": score_baixa,

@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 ## [Não lançado]
 
 ### Fixed
+- **Gatilhos G24–G28/B24–B28 em shadow** ([core_engine.py](../backend/services/core_engine.py), [settings.py](../backend/core/settings.py)):
+  os gatilhos de cobertura v3 somavam até +16 pts direto no score e suprimiam `G3`/`G8`/`B3`/`B11`
+  sem recalibrar `min_score` (máximo 43 → 59). Novo flag `gatilhos_v3_mode` (default `shadow`,
+  env `MOTOR_GATILHOS_V3_MODE`): em shadow pontuam 0, não suprimem contra-sinais, ficam fora das
+  listas principais (texto do sinal, famílias, classe) e vão para `gatilhos_v2_ids`/`gatilhos_v2`
+  como os PUCK, medidos na query 10 de `supabase/queries/fase4_monitor_shadow.sql`. O
+  `setup_operacional` também lê `gatilhos_v2_ids`, então o selo/filtro de Setup não muda.
+  `ativo` restaura o comportamento anterior.
 - **Grade real de opções (`opcoes.net.br`)** ([backend/services/data_providers.py](../backend/services/data_providers.py)):
   `_fetch_chain` validava `data.get("success") != "data"`, mas a API retorna booleano
   `"success": True`, descartando todas as séries reais (inclusive `BOVA11`, semanais `W1–W5` e
