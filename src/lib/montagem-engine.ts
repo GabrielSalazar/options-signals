@@ -4,6 +4,8 @@
  * templates de 12 estratégias, montagem, desmontagem (total/parcial/alvo), rolagem e simulação estocástica.
  */
 
+import { buildDefaultB3Assets } from './montagem-b3-catalog';
+
 export const DAY_MS = 86_400_000;
 const WD = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'] as const;
 
@@ -773,13 +775,7 @@ export function createInitialSimulatorState(
   const nextId = (p: string) => `${p}${idSeq++}`;
 
   const cfg: SimConfig = { selic: 0.1425, fee: 0.0004, brok: 0, slip: 0.01 };
-  const assets: Record<string, SimAsset> = {
-    PETR4:  { spot: 36.8,  base: 36.8,  iv: 0.31,  iv0: 0.31,  hv: 0.28,  step: 0.5 },
-    BOVA11: { spot: 148.0, base: 148.0, iv: 0.19,  iv0: 0.19,  hv: 0.17,  step: 1.0 },
-    VALE3:  { spot: 58.1,  base: 58.1,  iv: 0.29,  iv0: 0.29,  hv: 0.26,  step: 1.0 },
-    ITUB4:  { spot: 33.45, base: 33.45, iv: 0.24,  iv0: 0.24,  hv: 0.22,  step: 0.5 },
-    BBAS3:  { spot: 28.7,  base: 28.7,  iv: 0.27,  iv0: 0.27,  hv: 0.24,  step: 0.5 },
-  };
+  const assets: Record<string, SimAsset> = buildDefaultB3Assets();
   if (liveAssets) {
     for (const [tk, patch] of Object.entries(liveAssets)) {
       if (!patch) continue;

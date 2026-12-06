@@ -49,6 +49,12 @@ import {
   roundStep,
   xRangeFor,
 } from '@/lib/montagem-engine';
+import {
+  type B3LiquidityTier,
+  B3_CATALOG_MAP,
+  B3_TIER_LABELS,
+  B3_TIER_SHORT,
+} from '@/lib/montagem-b3-catalog';
 import { Donut, PayoffChart } from './MontagemCharts';
 import { GreeksGrid, KpiCard, LegsTable, PositionPayoffChart, valTone } from './MontagemShared';
 
@@ -460,6 +466,8 @@ export function BuildTab({
   const [naSpot, setNaSpot] = React.useState('60.00');
   const [naIv, setNaIv] = React.useState('28');
   const [naHv, setNaHv] = React.useState('25');
+  const [tierFilter, setTierFilter] = React.useState<'all' | B3LiquidityTier>('all');
+  const [assetQuery, setAssetQuery] = React.useState('');
 
   const exps = listExpiries(simDate, 8);
   const asset = assets[draft.tk];
@@ -498,21 +506,90 @@ export function BuildTab({
   const an = draftPosition ? analyzePosition(draftPosition.pos, asset, cfg, simDate) : null;
   const net = draftPosition ? -draftPosition.pos.cash : 0;
 
+  const groupedAssets = React.useMemo(() => {
+    const q = assetQuery.trim().toLowerCase();
+    const tiers: Record<B3LiquidityTier, string[]> = { tier1: [], tier2: [], tier3: [] };
+    const custom: string[] = [];
+    for (const tk of Object.keys(assets)) {
+      const meta = B3_CATALOG_MAP[tk];
+      if (tierFilter !== 'all' && meta?.tier !== tierFilter) continue;
+      if (q) {
+        const hay = `${tk} ${meta?.name ?? ''} ${meta?.sector ?? ''}`.toLowerCase();
+        if (!hay.includes(q)) continue;
+      }
+      if (meta) tiers[meta.tier].push(tk);
+      else custom.push(tk);
+    }
+    // Always keep the currently selected ticker visible so the <select> never looks out-of-sync
+    const allFiltered = [...tiers.tier1, ...tiers.tier2, ...tiers.tier3, ...custom];
+    if (!allFiltered.includes(draft.tk) && assets[draft.tk]) {
+      const meta = B3_CATALOG_MAP[draft.tk];
+      if (meta) tiers[meta.tier].unshift(draft.tk);
+      else custom.unshift(draft.tk);
+    }
+    return { tiers, custom, total: allFiltered.length };
+  }, [assets, assetQuery, tierFilter, draft.tk]);
+
+  const tierCounts = React.useMemo(() => {
+    const c = { all: 0, tier1: 0, tier2: 0, tier3: 0 };
+    for (const tk of Object.keys(assets)) {
+      c.all += 1;
+      const t = B3_CATALOG_MAP[tk]?.tier;
+      if (t) c[t] += 1;
+    }
+    return c;
+  }, [assets]);
+
   return (
     <div className="space-y-4">
       {/* Passo 1: Ativo e estrutura */}
       <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3.5">
-        <h3 className="text-sm font-extrabold text-dw-ink flex items-center gap-2">
-          <span className="w-5 h-5 rounded-full bg-[#16345f] text-white text-xs font-bold grid place-items-center">
-            1
-          </span>
-          Ativo e estrutura
-        </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-extrabold text-dw-ink flex items-center gap-2">
+            <span className="w-5 h-5 rounded-full bg-[#16345f] text-white text-xs font-bold grid place-items-center">
+              1
+            </span>
+            Ativo e estrutura
+          </h3>
+
+          {/* Filtro por liquidez histórica em opções B3 */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                { id: 'all' as const, label: `Todos (${tierCounts.all})` },
+                { id: 'tier1' as const, label: `${B3_TIER_SHORT.tier1} (${tierCounts.tier1})` },
+                { id: 'tier2' as const, label: `${B3_TIER_SHORT.tier2} (${tierCounts.tier2})` },
+                { id: 'tier3' as const, label: `${B3_TIER_SHORT.tier3} (${tierCounts.tier3})` },
+              ] as const
+            ).map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setTierFilter(f.id)}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition ${
+                  tierFilter === f.id
+                    ? 'bg-[#0F2440] text-white border-[#0F2440]'
+                    : 'bg-slate-50 text-dw-ink border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
+            <input
+              type="text"
+              value={assetQuery}
+              onChange={(e) => setAssetQuery(e.target.value)}
+              placeholder="Buscar ticker/setor..."
+              aria-label="Filtrar ativo B3 por código ou setor"
+              className="h-7 w-40 rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-dw-ink placeholder:text-slate-400"
+            />
+          </div>
+        </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
           <div className="space-y-1">
             <label htmlFor="d-tk" className="text-xs font-semibold text-dw-ink block">
-              Ativo-objeto
+              Ativo-objeto ({groupedAssets.total})
             </label>
             <select
               id="d-tk"
@@ -531,11 +608,29 @@ export function BuildTab({
               }}
               className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-sm font-semibold text-dw-ink"
             >
-              {Object.keys(assets).map((k) => (
-                <option key={k} value={k}>
-                  {k}
-                </option>
-              ))}
+              {(['tier1', 'tier2', 'tier3'] as const).map((tier) =>
+                groupedAssets.tiers[tier].length > 0 ? (
+                  <optgroup key={tier} label={B3_TIER_LABELS[tier]}>
+                    {groupedAssets.tiers[tier].map((k) => {
+                      const meta = B3_CATALOG_MAP[k];
+                      return (
+                        <option key={k} value={k}>
+                          {k} · {meta?.name ?? k}
+                        </option>
+                      );
+                    })}
+                  </optgroup>
+                ) : null
+              )}
+              {groupedAssets.custom.length > 0 && (
+                <optgroup label="Cadastrados manualmente">
+                  {groupedAssets.custom.map((k) => (
+                    <option key={k} value={k}>
+                      {k}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
             </select>
           </div>
 

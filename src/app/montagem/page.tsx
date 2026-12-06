@@ -47,6 +47,11 @@ import {
   openOperation,
   stepDays,
 } from '@/lib/montagem-state';
+import {
+  B3_CATALOG_MAP,
+  B3_INITIAL_SYNC_TICKERS,
+  B3_TIER_LABELS,
+} from '@/lib/montagem-b3-catalog';
 import { Sparkline } from '@/components/montagem/MontagemCharts';
 import { ExecModal, type ExecModalSpec, LegsTable } from '@/components/montagem/MontagemShared';
 import {
@@ -113,6 +118,7 @@ export default function MontagemPage() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const toastSeq = useRef(0);
   const userModifiedRef = useRef(false);
+  const syncedTickersRef = useRef<Set<string>>(new Set());
   const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'live' | 'offline'>('syncing');
   const [syncTime, setSyncTime] = useState<string | null>(null);
   const [syncedCount, setSyncedCount] = useState(0);
@@ -177,7 +183,10 @@ export default function MontagemPage() {
           return;
         }
 
-        setSyncedCount(count);
+        for (const tk of Object.keys(patches)) {
+          syncedTickersRef.current.add(tk);
+        }
+        setSyncedCount(syncedTickersRef.current.size);
         setSyncTime(
           latestHora ??
             new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
@@ -204,6 +213,25 @@ export default function MontagemPage() {
             checkTriggers(next);
             return next;
           });
+          setDraft((prev) => {
+            const p = patches[prev.tk];
+            if (!p) return prev;
+            const step = p.spot >= 50 ? 1.0 : p.spot >= 15 ? 0.5 : 0.25;
+            const K = r2(Math.round(p.spot / step) * step);
+            const w = step * 2;
+            return {
+              ...prev,
+              K,
+              w,
+              legs: STRATEGY_TEMPLATES[prev.tpl].f(K, w).map(([side, type, kVal, mult]) => ({
+                side,
+                type,
+                K: r2(kVal),
+                qty: prev.qty * mult,
+                exp: prev.exp,
+              })),
+            };
+          });
         }
 
         if (manual) {
@@ -224,14 +252,23 @@ export default function MontagemPage() {
     [pushToasts]
   );
 
-  // Sincroniza automaticamente com os dados reais da B3 ao abrir a página
+  // Sincroniza automaticamente os principais ativos B3 ao abrir a página
   useEffect(() => {
-    const initialTickers = Object.keys(createSimState().assets);
     const timer = setTimeout(() => {
-      void syncLiveB3(initialTickers, false);
+      void syncLiveB3([...B3_INITIAL_SYNC_TICKERS], false);
     }, 0);
     return () => clearTimeout(timer);
   }, [syncLiveB3]);
+
+  // Helper para sincronizar sob demanda qualquer ativo B3 selecionado ainda não consultado
+  const ensureTickerSynced = useCallback(
+    (tk: string) => {
+      if (!syncedTickersRef.current.has(tk)) {
+        void syncLiveB3([tk], false);
+      }
+    },
+    [syncLiveB3]
+  );
 
   const mutate = useCallback(
     (fn: (s: SimState) => SimToast[] | void) => {
@@ -593,9 +630,18 @@ export default function MontagemPage() {
               <button
                 type="button"
                 disabled={syncStatus === 'syncing'}
-                onClick={() => void syncLiveB3(Object.keys(state.assets), true)}
+                onClick={() => {
+                  const activeTickers = Array.from(
+                    new Set([
+                      state.mktTk,
+                      draft.tk,
+                      ...state.ops.filter((o) => o.status === 'open').map((o) => o.tk),
+                    ])
+                  );
+                  void syncLiveB3(activeTickers, true);
+                }}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60 transition"
-                title="Buscar preço à vista, IV ATM e HV 20d reais da B3 para os ativos listados"
+                title="Buscar preço à vista, IV ATM e HV 20d reais da B3 para os ativos em uso"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
                 Atualizar B3
@@ -751,14 +797,34 @@ export default function MontagemPage() {
                   mutate((s) => {
                     s.mktTk = tk;
                   });
+                  ensureTickerSynced(tk);
                 }}
-                className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs font-bold text-dw-ink"
+                className="rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs font-bold text-dw-ink max-w-[240px]"
               >
-                {Object.keys(state.assets).map((tk) => (
-                  <option key={tk} value={tk}>
-                    {tk} · R$ {fmtN(state.assets[tk].spot)}
-                  </option>
-                ))}
+                {(['tier1', 'tier2', 'tier3'] as const).map((tier) => {
+                  const group = Object.keys(state.assets).filter((tk) => B3_CATALOG_MAP[tk]?.tier === tier);
+                  if (!group.length) return null;
+                  return (
+                    <optgroup key={tier} label={B3_TIER_LABELS[tier]}>
+                      {group.map((tk) => (
+                        <option key={tk} value={tk}>
+                          {tk} · {B3_CATALOG_MAP[tk].name} · R$ {fmtN(state.assets[tk].spot)}
+                        </option>
+                      ))}
+                    </optgroup>
+                  );
+                })}
+                {Object.keys(state.assets).some((tk) => !B3_CATALOG_MAP[tk]) && (
+                  <optgroup label="Cadastrados manualmente">
+                    {Object.keys(state.assets)
+                      .filter((tk) => !B3_CATALOG_MAP[tk])
+                      .map((tk) => (
+                        <option key={tk} value={tk}>
+                          {tk} · R$ {fmtN(state.assets[tk].spot)}
+                        </option>
+                      ))}
+                  </optgroup>
+                )}
               </select>
             </div>
 
@@ -1052,6 +1118,7 @@ export default function MontagemPage() {
                 mutate((s) => {
                   s.mktTk = next.tk;
                 });
+                ensureTickerSynced(next.tk);
               }
             }}
             onAddAsset={handleAddAsset}

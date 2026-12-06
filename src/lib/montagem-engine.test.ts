@@ -74,6 +74,10 @@ describe('montagem-engine', () => {
     const now = new Date();
     const expectedToday = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
     expect(s.simDate).toBe(expectedToday);
+    expect(Object.keys(s.assets).length).toBeGreaterThanOrEqual(65);
+    expect(s.assets.VALE3).toBeDefined();
+    expect(s.assets.MGLU3).toBeDefined();
+    expect(s.assets.BBDC4).toBeDefined();
     expect(s.ops.length).toBe(2);
     expect(s.ops[0].tk).toBe('PETR4');
     expect(s.ops[1].tk).toBe('BOVA11');
