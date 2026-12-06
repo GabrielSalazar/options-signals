@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 ## [Não lançado]
 
+### Added (Ciclo P0–P2 — Confiabilidade, Integração, Ciclo de Vida, Confluência & Estresse)
+- **Fase 1 (P0 — Confiabilidade & Dados):**
+  - Proxy Next.js `GET /api/market` e atualização de [TickerBar.tsx](../src/components/TickerBar.tsx) com cotações reais da B3 (selo `Mercado B3` online / `Referência (Offline)` em falha).
+  - Selo explícito de origem do prêmio (**`Book B3`** vs **`Estimado BS`**) em [SignalCard.tsx](../src/components/SignalCard.tsx) e na tabela de [scanner/page.tsx](../src/app/scanner/page.tsx).
+  - Adição das 8 reuniões do calendário **COPOM 2027** em [event_service.py](../backend/services/event_service.py).
+- **Fase 2 (P1 — Integração Scanner → Montagem & Persistência):**
+  - Botão **Simular na Montagem** em [SignalCard.tsx](../src/components/SignalCard.tsx) e [OpportunityInspector.tsx](../src/components/OpportunityInspector.tsx) com pré-carregamento via query params (`?tk=...&type=...&strike=...&exp=...`) em [montagem/page.tsx](../src/app/montagem/page.tsx).
+  - Persistência automática em `localStorage` com botão **Restaurar exemplo** para `/montagem` e `/portfolio` ([montagem-link.ts](../src/lib/montagem-link.ts)).
+- **Fase 3 (P1 — Ciclo de Vida Automático dos Sinais):**
+  - Motor [signal_lifecycle.py](../backend/services/signal_lifecycle.py) (`ACTIVE` → `TARGET_1` → `TARGET_2` → `STOPPED` → `EXPIRED`), endpoint `POST /signals/lifecycle/refresh`, job no `APScheduler`, migration idempotente [021_signals_lifecycle_status.sql](../supabase/migrations/021_signals_lifecycle_status.sql) e badges/filtros de status em [signals/page.tsx](../src/app/signals/page.tsx).
+- **Fase 4 (P1/P2 — 12 Indicadores, 4 Métricas de Opções & Motor de Confluência):**
+  - 12 indicadores complementares em [indicators.py](../backend/domain/indicators.py) (`Ichimoku`, `Aroon`, `Parabolic SAR`, `Stoch RSI`, `Williams %R`, `TSI`, `PPO`, `Divergência MACD`, `Pivot Points`, `A/D Line`, `HV/IV Percentile`, `IV–HV Spread`).
+  - Motor [confluence.py](../backend/domain/confluence.py) com 5 engines normalizadas (`0–100`) e pesos adaptativos (`MOMENTUM`, `REVERSAO`, `EXPLOSAO`), 4 métricas quantitativas (`EV`, `IV Skew`, `IV Term Structure`, `Liquidity Score`), bloco **Confluência Técnica** na UI e atualização de [metodologia-data.ts](../src/lib/metodologia-data.ts).
+- **Fase 5 (P2 — Polimento do Scanner & Estresse no Portfólio):**
+  - Filtros persistentes em `localStorage` no Scanner e gráfico SVG de **Payoff no vencimento** dentro de [OpportunityInspector.tsx](../src/components/OpportunityInspector.tsx).
+  - **Matriz de Cenários de Estresse** (`Spot ±5%` × `IV ±10pp` + `+0/+1/+5/+10d` via Black-Scholes) e **Exposição por Faixa de Vencimento (DTE)** em [PortfolioDashboard.tsx](../src/components/PortfolioDashboard.tsx).
+
 ### Security (incidente de 2026-12-06)
 - **Chave secreta do Supabase no JavaScript público**: `NEXT_PUBLIC_SUPABASE_ANON_KEY` no Vercel continha a chave
   `sb_secret_` (variável atualizada em 25/05), embutida no bundle do site. Ações fora do código: revogar a chave no

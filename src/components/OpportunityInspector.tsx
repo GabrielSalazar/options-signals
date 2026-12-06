@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import type { Signal } from '@/types/signals';
 import { formatVencimentoCurto } from '@/components/SignalCard';
+import { PayoffChart } from '@/components/montagem/MontagemCharts';
 import { FILTRO_LABEL, PERFIS, descreverAvaliacao } from '@/lib/risk-profile';
 import { buildMontagemUrl } from '@/lib/montagem-link';
 
@@ -401,6 +402,53 @@ export default function OpportunityInspector({ signal, onClose }: Props) {
                     </ul>
                 </CollapsibleBlock>
             )}
+
+            {/* ── 3B. Mini-Payoff no Vencimento (100 opções = 1 lote B3) ── */}
+            {signal.preco_acao > 0 && signal.strike_ref > 0 && premioBase > 0 && (() => {
+                const spot = signal.preco_acao;
+                const strike = signal.strike_ref;
+                const premio = premioBase;
+                const qty = 100;
+                const lo = Math.max(0.5, Math.min(spot, strike) * 0.8);
+                const hi = Math.max(spot, strike) * 1.2;
+                const steps = 40;
+                const xs: number[] = [];
+                const ys: number[] = [];
+                for (let i = 0; i <= steps; i++) {
+                    const s = +(lo + ((hi - lo) * i) / steps).toFixed(2);
+                    const intrinsic = isCall ? Math.max(0, s - strike) : Math.max(0, strike - s);
+                    xs.push(s);
+                    ys.push(+((intrinsic - premio) * qty).toFixed(2));
+                }
+                const be = isCall ? strike + premio : Math.max(0, strike - premio);
+                return (
+                    <CollapsibleBlock icon={<BarChart3 className="w-3.5 h-3.5" />} title="Payoff no vencimento (100 opções)">
+                        <div className="space-y-1.5">
+                            <div className="flex items-center justify-between text-[10px] font-semibold text-dw-ink">
+                                <span>
+                                    Risco máx.:{' '}
+                                    <span className="font-mono font-bold text-rose-700">
+                                        -R$ {(premio * qty).toFixed(2)}
+                                    </span>
+                                </span>
+                                <span>
+                                    Breakeven:{' '}
+                                    <span className="font-mono font-bold text-blue-700">R$ {be.toFixed(2)}</span>
+                                </span>
+                            </div>
+                            <PayoffChart
+                                xs={xs}
+                                series={[{ name: 'Payoff Venc.', color: isCall ? 'pos' : 'acc', ys, fill: true }]}
+                                spot={spot}
+                                marks={[{ x: be, color: 'warn', label: `BE ${be.toFixed(2)}` }]}
+                                height={165}
+                                xDecimals={2}
+                                ariaLabel={`Curva de payoff no vencimento para ${signal.ticker} ${signal.tipo_sinal}`}
+                            />
+                        </div>
+                    </CollapsibleBlock>
+                );
+            })()}
 
             {/* ── 4. Gestão da operação ── */}
             <CollapsibleBlock icon={<Layers className="w-3.5 h-3.5" />} title="Gestão da operação">

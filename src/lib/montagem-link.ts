@@ -76,7 +76,7 @@ export function saveMontagemState(state: SimState): void {
       cfg: state.cfg,
       sel: state.sel,
       mktTk: state.mktTk,
-      nextId: state.nextId,
+      seq: state.seq,
       simDate: state.simDate,
       assets: state.assets,
     };
@@ -101,9 +101,9 @@ export function loadMontagemState(): SimState | null {
       cfg: { ...base.cfg, ...parsed.cfg },
       ops: parsed.ops,
       events: Array.isArray(parsed.events) ? parsed.events : base.events,
-      sel: typeof parsed.sel === 'number' || parsed.sel === null ? parsed.sel : base.sel,
+      sel: typeof parsed.sel === 'string' || parsed.sel === null ? parsed.sel : base.sel,
       mktTk: typeof parsed.mktTk === 'string' && parsed.mktTk ? parsed.mktTk : base.mktTk,
-      nextId: typeof parsed.nextId === 'number' ? parsed.nextId : base.nextId,
+      seq: typeof parsed.seq === 'number' ? parsed.seq : base.seq,
     };
   } catch {
     return null;

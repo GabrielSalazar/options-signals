@@ -44,6 +44,28 @@ type SortBy = 'score' | 'dte' | 'premio' | 'rr';
 const WAKE_TIMEOUT_S = 90;
 const HEALTH_RETRY_INTERVAL_S = 6;
 const SCANNER_CACHE_KEY = 'options_signals_scanner_cache_v2';
+const SCANNER_FILTERS_KEY = 'options_signals_scanner_filters_v1';
+
+function loadSavedScannerFilters(): ScannerFiltersState | null {
+    if (typeof window === 'undefined') return null;
+    try {
+        const raw = window.localStorage.getItem(SCANNER_FILTERS_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as Partial<ScannerFiltersState>;
+        return { ...DEFAULT_SCANNER_FILTERS, ...parsed };
+    } catch {
+        return null;
+    }
+}
+
+function saveScannerFilters(filters: ScannerFiltersState) {
+    if (typeof window === 'undefined') return;
+    try {
+        window.localStorage.setItem(SCANNER_FILTERS_KEY, JSON.stringify(filters));
+    } catch {
+        // ignore storage quota errors
+    }
+}
 
 interface ScannerCachePayload {
     results: Signal[];
@@ -136,6 +158,7 @@ export default function ScannerPage() {
     const elapsedIntervalRef = useRef<NodeJS.Timeout | null>(null);
     const retryTimeoutRef = useRef<NodeJS.Timeout | null>(null);
     const mountedRef = useRef(true);
+    const filtersHydratedRef = useRef(false);
     const esRef = useRef<EventSource | null>(null);
 
     const clearTimers = () => {
@@ -192,6 +215,11 @@ export default function ScannerPage() {
 
     useEffect(() => {
         mountedRef.current = true;
+        const savedFilters = loadSavedScannerFilters();
+        if (savedFilters) {
+            setFilters(savedFilters);
+        }
+        filtersHydratedRef.current = true;
         const cached = loadScannerCache();
         if (cached) {
             setResults(cached.results);
@@ -209,6 +237,11 @@ export default function ScannerPage() {
             if (esRef.current) { esRef.current.close(); esRef.current = null; }
         };
     }, [checkHealth, startWaking]);
+
+    useEffect(() => {
+        if (!filtersHydratedRef.current) return;
+        saveScannerFilters(filters);
+    }, [filters]);
 
     const retryWake = () => {
         clearTimers();
@@ -235,6 +268,13 @@ export default function ScannerPage() {
 
     const limparFiltros = useCallback(() => {
         setFilters(DEFAULT_SCANNER_FILTERS);
+        if (typeof window !== 'undefined') {
+            try {
+                window.localStorage.removeItem(SCANNER_FILTERS_KEY);
+            } catch {
+                // ignore
+            }
+        }
     }, []);
 
     const isMatchesFilters = useCallback((signal: Signal): boolean => {

@@ -59,6 +59,7 @@ export default function PortfolioDashboard() {
   const [positions, setPositions] = useState<Position[]>(INITIAL_POSITIONS);
   const [newTicker, setNewTicker] = useState('BOVA11');
   const [newType, setNewType] = useState<PosType>('call');
+  const [stressDays, setStressDays] = useState<0 | 1 | 5 | 10>(0);
   const hydratedRef = useRef(false);
 
   useEffect(() => {
@@ -109,6 +110,78 @@ export default function PortfolioDashboard() {
   const totalGamma = evaluatedPositions.reduce((acc, p) => acc + p.gamma, 0);
   const totalTheta = evaluatedPositions.reduce((acc, p) => acc + p.theta, 0);
   const totalVega = evaluatedPositions.reduce((acc, p) => acc + p.vega, 0);
+
+  // Matriz de Cenários de Estresse (Spot -5% / Atual / +5% × IV -10pp / Atual / +10pp + passagem de dias)
+  const stressMatrix = useMemo(() => {
+    const spotShocks = [
+      { label: 'Spot -5%', mult: 0.95 },
+      { label: 'Spot Atual', mult: 1.0 },
+      { label: 'Spot +5%', mult: 1.05 },
+    ];
+    const ivShocks = [
+      { label: 'IV -10pp', deltaPp: -10 },
+      { label: 'IV Atual', deltaPp: 0 },
+      { label: 'IV +10pp', deltaPp: 10 },
+    ];
+
+    return spotShocks.map((sp) => ({
+      spotLabel: sp.label,
+      cells: ivShocks.map((iv) => {
+        let scenarioVal = 0;
+        for (const pos of positions) {
+          const sShock = pos.S0 * sp.mult;
+          if (pos.type === 'stock') {
+            scenarioVal += sShock * pos.quantity;
+          } else if (pos.strike && pos.T != null && pos.sigma != null && sShock > 0) {
+            const remDays = pos.T - stressDays;
+            if (remDays <= 0) {
+              const intr =
+                pos.type === 'call'
+                  ? Math.max(0, sShock - pos.strike)
+                  : Math.max(0, pos.strike - sShock);
+              scenarioVal += intr * pos.quantity;
+            } else {
+              const sigmaShock = Math.max(0.05, (pos.sigma + iv.deltaPp) / 100);
+              const bs = calcAll(sShock, pos.strike, remDays / 365, sigmaShock, r, q, pos.type);
+              scenarioVal += bs.price * pos.quantity;
+            }
+          }
+        }
+        return {
+          ivLabel: iv.label,
+          pnl: scenarioVal - totalValue,
+          value: scenarioVal,
+        };
+      }),
+    }));
+  }, [positions, stressDays, totalValue, r, q]);
+
+  // Exposição agrupada por faixa de vencimento (DTE)
+  const expiryBreakdown = useMemo(() => {
+    const buckets = [
+      { key: 'curto', label: 'Curto prazo (≤ 15d)', count: 0, value: 0, delta: 0, theta: 0, vega: 0 },
+      { key: 'medio', label: 'Médio prazo (16–45d)', count: 0, value: 0, delta: 0, theta: 0, vega: 0 },
+      { key: 'longo', label: 'Longo prazo (> 45d)', count: 0, value: 0, delta: 0, theta: 0, vega: 0 },
+      { key: 'acoes', label: 'Ações à vista (Hedge)', count: 0, value: 0, delta: 0, theta: 0, vega: 0 },
+    ];
+    for (const p of evaluatedPositions) {
+      const idx =
+        p.type === 'stock'
+          ? 3
+          : (p.T ?? 30) <= 15
+            ? 0
+            : (p.T ?? 30) <= 45
+              ? 1
+              : 2;
+      const b = buckets[idx];
+      b.count += 1;
+      b.value += p.value;
+      b.delta += p.delta;
+      b.theta += p.theta;
+      b.vega += p.vega;
+    }
+    return buckets.filter((b) => b.count > 0);
+  }, [evaluatedPositions]);
 
   const greeksByTicker = useMemo(() => {
     const map = new Map<
@@ -656,6 +729,120 @@ export default function PortfolioDashboard() {
                 <Bar dataKey="vega" name="Vega (R$ por +1% IV)" fill="#1D4ED8" radius={[6, 6, 0, 0]} maxBarSize={44} />
               </BarChart>
             </ResponsiveContainer>
+          </div>
+        </div>
+      </div>
+
+      {/* ── 4. MATRIZ DE CENÁRIOS DE ESTRESSE + EXPOSIÇÃO POR VENCIMENTO ── */}
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+        {/* Matriz de Estresse Black-Scholes */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <h3 className="text-sm font-extrabold text-dw-ink">Matriz de Cenários de Estresse (P&amp;L)</h3>
+              <p className="text-xs text-dw-ink/75">
+                Impacto estimado no book variando Spot (±5%), IV (±10pp) e passagem do tempo (Black-Scholes)
+              </p>
+            </div>
+            <div className="inline-flex rounded-lg border border-slate-300 bg-slate-50 p-0.5">
+              {([0, 1, 5, 10] as const).map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setStressDays(d)}
+                  className={`px-2 py-1 rounded-md text-[11px] font-bold transition ${
+                    stressDays === d ? 'bg-[#0F2440] text-white' : 'text-dw-ink hover:bg-white'
+                  }`}
+                >
+                  {d === 0 ? 'Hoje' : `+${d}d`}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 font-extrabold text-dw-ink">
+                  <th className="py-2 px-2.5">Cenário Spot</th>
+                  <th className="py-2 px-2.5 text-right">IV −10pp</th>
+                  <th className="py-2 px-2.5 text-right">IV Atual</th>
+                  <th className="py-2 px-2.5 text-right">IV +10pp</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 font-mono tabular-nums">
+                {stressMatrix.map((row) => (
+                  <tr key={row.spotLabel}>
+                    <td className="py-2.5 px-2.5 font-sans font-bold text-dw-ink">{row.spotLabel}</td>
+                    {row.cells.map((cell) => {
+                      const pos = cell.pnl >= 0;
+                      return (
+                        <td
+                          key={cell.ivLabel}
+                          className={`py-2.5 px-2.5 text-right font-extrabold ${
+                            pos ? 'text-emerald-700 bg-emerald-50/40' : 'text-rose-700 bg-rose-50/40'
+                          }`}
+                          title={`Valor projetado do book: ${fmtCcy(cell.value)}`}
+                        >
+                          {cell.pnl >= 0 ? '+' : ''}
+                          {fmtCcy(cell.pnl)}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Exposição por Faixa de Vencimento (DTE) */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+          <div className="border-b border-slate-100 pb-3">
+            <h3 className="text-sm font-extrabold text-dw-ink">Exposição por Faixa de Vencimento (DTE)</h3>
+            <p className="text-xs text-dw-ink/75">
+              Distribuição de risco direcional, carregamento diário e volatilidade por horizonte temporal
+            </p>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 font-extrabold text-dw-ink">
+                  <th className="py-2 px-2.5">Faixa</th>
+                  <th className="py-2 px-2 text-right">Pernas</th>
+                  <th className="py-2 px-2 text-right">Delta</th>
+                  <th className="py-2 px-2 text-right">Theta/dia</th>
+                  <th className="py-2 px-2 text-right">Vega</th>
+                  <th className="py-2 px-2 text-right">Valor</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 font-mono tabular-nums text-dw-ink">
+                {expiryBreakdown.map((b) => (
+                  <tr key={b.key} className="hover:bg-slate-50/60">
+                    <td className="py-2.5 px-2.5 font-sans font-bold">{b.label}</td>
+                    <td className="py-2.5 px-2 text-right">{b.count}</td>
+                    <td
+                      className={`py-2.5 px-2 text-right font-bold ${
+                        b.delta >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                      }`}
+                    >
+                      {b.delta >= 0 ? '+' : ''}
+                      {fmtNum(b.delta)}
+                    </td>
+                    <td
+                      className={`py-2.5 px-2 text-right font-bold ${
+                        b.theta >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                      }`}
+                    >
+                      {fmtCcy(b.theta)}
+                    </td>
+                    <td className="py-2.5 px-2 text-right">{fmtCcy(b.vega)}</td>
+                    <td className="py-2.5 px-2 text-right font-extrabold">{fmtCcy(b.value)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       </div>
