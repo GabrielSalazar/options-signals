@@ -111,7 +111,22 @@ def persist_signals(sinais: list[dict]):
 
     rows = []
     for s in sinais:
+        ticker_opcao = s.get("ticker_opcao") or "N/A"
+        preco_acao = s.get("preco_acao") or 0.0
+        premio_ref = s.get("preco_tela") if s.get("preco_tela") is not None else s.get("premio_est")
         rows.append({
+            # Colunas legadas NOT NULL do schema base da tabela signals
+            "option_symbol": ticker_opcao,
+            "strategy":      s.get("setup") or s.get("direcao") or "MOTOR_B3",
+            "signal_type":   s["tipo_sinal"],
+            "spot_price":    preco_acao,
+            "strike":        s.get("strike_ref"),
+            "entry_price":   premio_ref,
+            "price":         premio_ref,
+            "confidence_score": round(
+                min(max((s.get("score_ponderado") or (s["score"] * 10)) / 100.0, 0.0), 1.0), 2
+            ),
+            # Colunas atuais do SignalCard
             "ticker":        s["ticker"],
             "nome":          s.get("nome", ""),
             "tipo_sinal":    s["tipo_sinal"],
@@ -120,7 +135,7 @@ def persist_signals(sinais: list[dict]):
             "score_tecnico": s.get("score_tecnico", s.get("score")),
             "bonus_sessao":  s.get("bonus_sessao", 0),
             "preco_acao":    s.get("preco_acao"),
-            "ticker_opcao":  s.get("ticker_opcao", "N/A"),
+            "ticker_opcao":  ticker_opcao,
             "strike_ref":    s.get("strike_ref"),
             "dist_otm_pct":  s.get("dist_otm_pct"),
             "hv_20d":        s.get("hv_20d"),
