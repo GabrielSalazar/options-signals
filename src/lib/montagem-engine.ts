@@ -117,39 +117,224 @@ export interface PositionAnalysis {
   mv: number;
 }
 
+export type StrategyCategory =
+  | 'puras'
+  | 'spreads'
+  | 'volatilidade'
+  | 'borboletas'
+  | 'razao'
+  | 'hibridas'
+  | 'direcionais_vol'
+  | 'sinteticas';
+
+export type StrategyBias = 'alta' | 'baixa' | 'neutro' | 'renda' | 'hedge';
+
+export const STRATEGY_CATEGORIES: { id: StrategyCategory; label: string }[] = [
+  { id: 'puras', label: 'Posições Puras' },
+  { id: 'spreads', label: 'Spreads (Travas)' },
+  { id: 'volatilidade', label: 'Volatilidade' },
+  { id: 'borboletas', label: 'Borboletas & Condores' },
+  { id: 'razao', label: 'Razão / Backspread' },
+  { id: 'hibridas', label: 'Crédito & Híbridas' },
+  { id: 'direcionais_vol', label: 'Direcionais (Vol)' },
+  { id: 'sinteticas', label: 'Sintéticas / Arbitragem' },
+];
+
 export type TemplateKey =
-  | 'long_straddle'
-  | 'short_straddle'
-  | 'long_strangle'
-  | 'short_strangle'
-  | 'bull_call'
-  | 'bear_put'
-  | 'iron_condor'
-  | 'butterfly'
   | 'long_call'
+  | 'short_call'
   | 'long_put'
   | 'short_put'
+  | 'bull_call'
+  | 'bear_put'
+  | 'bull_put'
+  | 'bear_call'
+  | 'long_straddle'
+  | 'long_strangle'
+  | 'short_straddle'
+  | 'short_strangle'
+  | 'butterfly'
+  | 'iron_condor'
+  | 'iron_butterfly'
+  | 'long_call_condor'
+  | 'broken_wing_butterfly'
+  | 'broken_wing_put_butterfly'
+  | 'call_ratio_backspread'
+  | 'put_ratio_backspread'
+  | 'call_front_ratio'
+  | 'put_front_ratio'
+  | 'jade_lizard'
+  | 'collar'
+  | 'seagull'
+  | 'risk_reversal'
+  | 'fence'
+  | 'strap'
+  | 'strip'
+  | 'box_spread'
+  | 'synthetic_long'
+  | 'synthetic_short'
   | 'custom';
 
 export interface StrategyTemplate {
   n: string;
+  sub: string;
+  cat: StrategyCategory;
+  bias: StrategyBias;
+  risk?: boolean;
   w: 0 | 1;
   f: (K: number, w: number) => [OptionSide, OptionType, number, number][];
 }
 
+const safeK = (k: number) => Math.max(0.5, k);
+
 export const STRATEGY_TEMPLATES: Record<TemplateKey, StrategyTemplate> = {
-  long_straddle:  { n: 'Long Straddle',          w: 0, f: (K) => [[1, 'C', K, 1], [1, 'P', K, 1]] },
-  short_straddle: { n: 'Short Straddle',         w: 0, f: (K) => [[-1, 'C', K, 1], [-1, 'P', K, 1]] },
-  long_strangle:  { n: 'Long Strangle',          w: 1, f: (K, w) => [[1, 'C', K + w, 1], [1, 'P', K - w, 1]] },
-  short_strangle: { n: 'Short Strangle',         w: 1, f: (K, w) => [[-1, 'C', K + w, 1], [-1, 'P', K - w, 1]] },
-  bull_call:      { n: 'Trava de alta com call', w: 1, f: (K, w) => [[1, 'C', K, 1], [-1, 'C', K + w, 1]] },
-  bear_put:       { n: 'Trava de baixa com put', w: 1, f: (K, w) => [[1, 'P', K, 1], [-1, 'P', K - w, 1]] },
-  iron_condor:    { n: 'Iron Condor',            w: 1, f: (K, w) => [[1, 'P', K - 2 * w, 1], [-1, 'P', K - w, 1], [-1, 'C', K + w, 1], [1, 'C', K + 2 * w, 1]] },
-  butterfly:      { n: 'Borboleta com call',     w: 1, f: (K, w) => [[1, 'C', K - w, 1], [-1, 'C', K, 2], [1, 'C', K + w, 1]] },
-  long_call:      { n: 'Compra de call',         w: 0, f: (K) => [[1, 'C', K, 1]] },
-  long_put:       { n: 'Compra de put',          w: 0, f: (K) => [[1, 'P', K, 1]] },
-  short_put:      { n: 'Venda de put',           w: 0, f: (K) => [[-1, 'P', K, 1]] },
-  custom:         { n: 'Personalizada',          w: 0, f: (K) => [[1, 'C', K, 1]] },
+  // ── POSIÇÕES PURAS ──
+  long_call: {
+    n: 'Long Call', sub: 'Compra de Call', cat: 'puras', bias: 'alta', w: 0,
+    f: (K) => [[1, 'C', K, 1]],
+  },
+  short_call: {
+    n: 'Short Call', sub: 'Venda de Call', cat: 'puras', bias: 'neutro', risk: true, w: 0,
+    f: (K) => [[-1, 'C', K, 1]],
+  },
+  long_put: {
+    n: 'Long Put', sub: 'Compra de Put', cat: 'puras', bias: 'baixa', w: 0,
+    f: (K) => [[1, 'P', K, 1]],
+  },
+  short_put: {
+    n: 'Short Put', sub: 'Venda de Put', cat: 'puras', bias: 'alta', w: 0,
+    f: (K) => [[-1, 'P', K, 1]],
+  },
+
+  // ── SPREADS (TRAVAS) ──
+  bull_call: {
+    n: 'Bull Call Spread', sub: 'Trava de Alta com Call', cat: 'spreads', bias: 'alta', w: 1,
+    f: (K, w) => [[1, 'C', K, 1], [-1, 'C', K + w, 1]],
+  },
+  bear_put: {
+    n: 'Bear Put Spread', sub: 'Trava de Baixa com Put', cat: 'spreads', bias: 'baixa', w: 1,
+    f: (K, w) => [[1, 'P', K, 1], [-1, 'P', safeK(K - w), 1]],
+  },
+  bull_put: {
+    n: 'Bull Put Spread', sub: 'Trava de Alta com Put', cat: 'spreads', bias: 'renda', w: 1,
+    f: (K, w) => [[-1, 'P', K, 1], [1, 'P', safeK(K - w), 1]],
+  },
+  bear_call: {
+    n: 'Bear Call Spread', sub: 'Trava de Baixa com Call', cat: 'spreads', bias: 'renda', w: 1,
+    f: (K, w) => [[-1, 'C', K, 1], [1, 'C', K + w, 1]],
+  },
+
+  // ── VOLATILIDADE ──
+  long_straddle: {
+    n: 'Long Straddle', sub: 'Straddle Comprado', cat: 'volatilidade', bias: 'neutro', w: 0,
+    f: (K) => [[1, 'C', K, 1], [1, 'P', K, 1]],
+  },
+  long_strangle: {
+    n: 'Long Strangle', sub: 'Strangle Comprado', cat: 'volatilidade', bias: 'neutro', w: 1,
+    f: (K, w) => [[1, 'C', K + w, 1], [1, 'P', safeK(K - w), 1]],
+  },
+  short_straddle: {
+    n: 'Short Straddle', sub: 'Straddle Vendido', cat: 'volatilidade', bias: 'renda', risk: true, w: 0,
+    f: (K) => [[-1, 'C', K, 1], [-1, 'P', K, 1]],
+  },
+  short_strangle: {
+    n: 'Short Strangle', sub: 'Strangle Vendido', cat: 'volatilidade', bias: 'renda', risk: true, w: 1,
+    f: (K, w) => [[-1, 'C', K + w, 1], [-1, 'P', safeK(K - w), 1]],
+  },
+  butterfly: {
+    n: 'Butterfly Spread', sub: 'Borboleta com Call', cat: 'volatilidade', bias: 'neutro', w: 1,
+    f: (K, w) => [[1, 'C', safeK(K - w), 1], [-1, 'C', K, 2], [1, 'C', K + w, 1]],
+  },
+
+  // ── BORBOLETAS & CONDORES AVANÇADOS ──
+  iron_condor: {
+    n: 'Iron Condor', sub: 'Condor de Ferro', cat: 'borboletas', bias: 'renda', w: 1,
+    f: (K, w) => [[1, 'P', safeK(K - 2 * w), 1], [-1, 'P', safeK(K - w), 1], [-1, 'C', K + w, 1], [1, 'C', K + 2 * w, 1]],
+  },
+  iron_butterfly: {
+    n: 'Iron Butterfly', sub: 'Borboleta de Ferro', cat: 'borboletas', bias: 'renda', w: 1,
+    f: (K, w) => [[1, 'P', safeK(K - w), 1], [-1, 'P', K, 1], [-1, 'C', K, 1], [1, 'C', K + w, 1]],
+  },
+  long_call_condor: {
+    n: 'Long Call Condor', sub: 'Condor de Call', cat: 'borboletas', bias: 'neutro', w: 1,
+    f: (K, w) => [[1, 'C', safeK(K - 2 * w), 1], [-1, 'C', safeK(K - w), 1], [-1, 'C', K + w, 1], [1, 'C', K + 2 * w, 1]],
+  },
+  broken_wing_butterfly: {
+    n: 'Broken Wing Butterfly', sub: 'Borboleta Asa Quebrada (Call)', cat: 'borboletas', bias: 'neutro', w: 1,
+    f: (K, w) => [[1, 'C', safeK(K - w), 1], [-1, 'C', K, 2], [1, 'C', K + 2 * w, 1]],
+  },
+  broken_wing_put_butterfly: {
+    n: 'Broken Wing Put', sub: 'Borboleta Asa Quebrada (Put)', cat: 'borboletas', bias: 'neutro', w: 1,
+    f: (K, w) => [[1, 'P', K + w, 1], [-1, 'P', K, 2], [1, 'P', safeK(K - 2 * w), 1]],
+  },
+
+  // ── RAZÃO / BACKSPREAD ──
+  call_ratio_backspread: {
+    n: 'Call Ratio Backspread', sub: 'Backspread de Call (1×2)', cat: 'razao', bias: 'alta', w: 1,
+    f: (K, w) => [[-1, 'C', K, 1], [1, 'C', K + w, 2]],
+  },
+  put_ratio_backspread: {
+    n: 'Put Ratio Backspread', sub: 'Backspread de Put (1×2)', cat: 'razao', bias: 'baixa', w: 1,
+    f: (K, w) => [[-1, 'P', K, 1], [1, 'P', safeK(K - w), 2]],
+  },
+  call_front_ratio: {
+    n: 'Call Front Ratio Spread', sub: 'Front Ratio de Call (1×2)', cat: 'razao', bias: 'renda', risk: true, w: 1,
+    f: (K, w) => [[1, 'C', K, 1], [-1, 'C', K + w, 2]],
+  },
+  put_front_ratio: {
+    n: 'Put Front Ratio Spread', sub: 'Front Ratio de Put (1×2)', cat: 'razao', bias: 'renda', risk: true, w: 1,
+    f: (K, w) => [[1, 'P', K, 1], [-1, 'P', safeK(K - w), 2]],
+  },
+
+  // ── CRÉDITO & HÍBRIDAS ──
+  jade_lizard: {
+    n: 'Jade Lizard', sub: 'Put Vendida + Trava de Baixa Call', cat: 'hibridas', bias: 'renda', w: 1,
+    f: (K, w) => [[-1, 'P', safeK(K - w), 1], [-1, 'C', K + w, 1], [1, 'C', K + 2 * w, 1]],
+  },
+  collar: {
+    n: 'Collar', sub: 'Colar (Put Comprada + Call Vendida)', cat: 'hibridas', bias: 'hedge', w: 1,
+    f: (K, w) => [[1, 'P', safeK(K - w), 1], [-1, 'C', K + w, 1]],
+  },
+  seagull: {
+    n: 'Seagull', sub: 'Gaivota Altista', cat: 'hibridas', bias: 'alta', w: 1,
+    f: (K, w) => [[-1, 'P', safeK(K - w), 1], [1, 'C', K, 1], [-1, 'C', K + w, 1]],
+  },
+  risk_reversal: {
+    n: 'Risk Reversal', sub: 'Combo (Put Vendida + Call Comprada)', cat: 'hibridas', bias: 'alta', w: 1,
+    f: (K, w) => [[-1, 'P', safeK(K - w), 1], [1, 'C', K + w, 1]],
+  },
+  fence: {
+    n: 'Fence', sub: 'Cerca (Collar Financiado)', cat: 'hibridas', bias: 'hedge', risk: true, w: 1,
+    f: (K, w) => [[-1, 'P', safeK(K - 2 * w), 1], [1, 'P', safeK(K - w), 1], [-1, 'C', K + w, 1]],
+  },
+
+  // ── DIRECIONAIS (VOL) ──
+  strap: {
+    n: 'Strap', sub: '2 Calls + 1 Put ATM', cat: 'direcionais_vol', bias: 'alta', w: 0,
+    f: (K) => [[1, 'C', K, 2], [1, 'P', K, 1]],
+  },
+  strip: {
+    n: 'Strip', sub: '1 Call + 2 Puts ATM', cat: 'direcionais_vol', bias: 'baixa', w: 0,
+    f: (K) => [[1, 'C', K, 1], [1, 'P', K, 2]],
+  },
+
+  // ── SINTÉTICAS / ARBITRAGEM ──
+  box_spread: {
+    n: 'Box Spread', sub: 'Caixa (Arbitragem)', cat: 'sinteticas', bias: 'neutro', w: 1,
+    f: (K, w) => [[1, 'C', safeK(K - w), 1], [-1, 'C', K + w, 1], [-1, 'P', safeK(K - w), 1], [1, 'P', K + w, 1]],
+  },
+  synthetic_long: {
+    n: 'Synthetic Long', sub: 'Sintético Comprado', cat: 'sinteticas', bias: 'alta', w: 0,
+    f: (K) => [[1, 'C', K, 1], [-1, 'P', K, 1]],
+  },
+  synthetic_short: {
+    n: 'Synthetic Short', sub: 'Sintético Vendido', cat: 'sinteticas', bias: 'baixa', risk: true, w: 0,
+    f: (K) => [[-1, 'C', K, 1], [1, 'P', K, 1]],
+  },
+  custom: {
+    n: 'Personalizada', sub: 'Montagem livre perna a perna', cat: 'sinteticas', bias: 'neutro', w: 0,
+    f: (K) => [[1, 'C', K, 1]],
+  },
 };
 
 /* ---------- Utilitários de data e formatação ---------- */

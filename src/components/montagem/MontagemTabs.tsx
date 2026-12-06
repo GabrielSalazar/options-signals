@@ -23,8 +23,11 @@ import {
   type SimConfig,
   type SimEvent,
   type SimOperation,
+  type StrategyBias,
+  type StrategyCategory,
   type TemplateKey,
   type UnwindOptions,
+  STRATEGY_CATEGORIES,
   STRATEGY_TEMPLATES,
   addBizDays,
   analyzePosition,
@@ -468,6 +471,9 @@ export function BuildTab({
   const [naHv, setNaHv] = React.useState('25');
   const [tierFilter, setTierFilter] = React.useState<'all' | B3LiquidityTier>('all');
   const [assetQuery, setAssetQuery] = React.useState('');
+  const [stratCat, setStratCat] = React.useState<'all' | StrategyCategory>('all');
+  const [stratBias, setStratBias] = React.useState<'all' | StrategyBias>('all');
+  const [stratQuery, setStratQuery] = React.useState('');
 
   const exps = listExpiries(simDate, 8);
   const asset = assets[draft.tk];
@@ -787,33 +793,172 @@ export function BuildTab({
           )}
         </div>
 
-        {/* 12 Estratégias */}
-        <div className="space-y-1.5">
-          <span className="text-xs font-semibold text-dw-ink block">Estratégia</span>
-          <div className="flex flex-wrap gap-1.5">
-            {(Object.entries(STRATEGY_TEMPLATES) as [TemplateKey, { n: string; w: 0 | 1 }][]).map(([k, t]) => {
-              const on = draft.tpl === k;
-              return (
+        {/* Estratégias categorizadas com filtro por categoria, viés e busca */}
+        <div className="space-y-3 pt-2 border-t border-slate-100">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-extrabold text-dw-ink">
+                Estratégia ({Object.keys(STRATEGY_TEMPLATES).length})
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-[11px] font-bold text-blue-800">
+                Selecionada: {STRATEGY_TEMPLATES[draft.tpl].n}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'all' as const, label: 'Todos viéses' },
+                  { id: 'alta' as const, label: 'Alta' },
+                  { id: 'baixa' as const, label: 'Baixa' },
+                  { id: 'neutro' as const, label: 'Neutro' },
+                  { id: 'renda' as const, label: 'Renda' },
+                  { id: 'hedge' as const, label: 'Hedge' },
+                ] as const
+              ).map((b) => (
                 <button
-                  key={k}
+                  key={b.id}
                   type="button"
-                  onClick={() =>
-                    onChangeDraft(
-                      rebuildFromTpl({
-                        ...draft,
-                        tpl: k,
-                        w: t.w && !draft.w ? asset.step * 2 : draft.w,
-                      })
-                    )
-                  }
-                  className={`px-3 py-1.5 rounded-full border text-xs font-semibold transition-colors ${
-                    on
-                      ? 'bg-[#16345f] text-white border-[#16345f]'
-                      : 'bg-white text-dw-ink border-slate-300 hover:border-blue-500'
+                  onClick={() => setStratBias(b.id)}
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-bold border transition ${
+                    stratBias === b.id
+                      ? 'bg-[#0F2440] text-white border-[#0F2440]'
+                      : 'bg-slate-50 text-dw-ink border-slate-200 hover:bg-slate-100'
                   }`}
                 >
-                  {t.n}
+                  {b.label}
                 </button>
+              ))}
+              <input
+                type="text"
+                value={stratQuery}
+                onChange={(e) => setStratQuery(e.target.value)}
+                placeholder="Buscar (ex: borboleta, asa)..."
+                aria-label="Filtrar estratégia por nome"
+                className="h-7 w-44 rounded-lg border border-slate-300 bg-white px-2 text-xs font-medium text-dw-ink placeholder:text-slate-400"
+              />
+            </div>
+          </div>
+
+          {/* Abas de categoria */}
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => setStratCat('all')}
+              className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                stratCat === 'all'
+                  ? 'bg-[#0F2440] text-white border-[#0F2440]'
+                  : 'bg-white text-dw-ink border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              Todas ({Object.keys(STRATEGY_TEMPLATES).length})
+            </button>
+            {STRATEGY_CATEGORIES.map((c) => {
+              const cnt = Object.values(STRATEGY_TEMPLATES).filter((t) => t.cat === c.id).length;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setStratCat(c.id)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                    stratCat === c.id
+                      ? 'bg-[#0F2440] text-white border-[#0F2440]'
+                      : 'bg-white text-dw-ink border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  {c.label} ({cnt})
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Cards agrupados por categoria */}
+          <div className="space-y-3">
+            {STRATEGY_CATEGORIES.filter((c) => stratCat === 'all' || stratCat === c.id).map((c) => {
+              const q = stratQuery.trim().toLowerCase();
+              const items = (
+                Object.entries(STRATEGY_TEMPLATES) as [TemplateKey, (typeof STRATEGY_TEMPLATES)[TemplateKey]][]
+              ).filter(([, t]) => {
+                if (t.cat !== c.id) return false;
+                if (stratBias !== 'all' && t.bias !== stratBias) return false;
+                if (q && !`${t.n} ${t.sub} ${t.bias}`.toLowerCase().includes(q)) return false;
+                return true;
+              });
+              if (!items.length) return null;
+
+              const biasBadge: Record<StrategyBias, string> = {
+                alta: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                baixa: 'bg-rose-50 text-rose-700 border-rose-200',
+                neutro: 'bg-blue-50 text-blue-700 border-blue-200',
+                renda: 'bg-amber-50 text-amber-800 border-amber-200',
+                hedge: 'bg-purple-50 text-purple-700 border-purple-200',
+              };
+
+              return (
+                <div key={c.id} className="space-y-1.5">
+                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-dw-ink/70">
+                    {c.label}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                    {items.map(([k, t]) => {
+                      const on = draft.tpl === k;
+                      return (
+                        <button
+                          key={k}
+                          type="button"
+                          onClick={() =>
+                            onChangeDraft(
+                              rebuildFromTpl({
+                                ...draft,
+                                tpl: k,
+                                w: t.w && !draft.w ? asset.step * 2 : draft.w,
+                              })
+                            )
+                          }
+                          className={`text-left px-3 py-2 rounded-xl border transition flex items-center justify-between gap-2 ${
+                            on
+                              ? 'bg-[#0F2440] text-white border-[#0F2440] shadow-sm'
+                              : 'bg-white text-dw-ink border-slate-200 hover:border-blue-500 hover:bg-slate-50/70'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-extrabold truncate">{t.n}</div>
+                            <div
+                              className={`text-[11px] truncate ${
+                                on ? 'text-blue-100' : 'text-dw-ink/70'
+                              }`}
+                            >
+                              {t.sub}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <span
+                              className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${
+                                on
+                                  ? 'bg-white/15 text-white border-white/25'
+                                  : biasBadge[t.bias]
+                              }`}
+                            >
+                              {t.bias}
+                            </span>
+                            {t.risk && (
+                              <span
+                                title="Estrutura com risco descoberto / elevado"
+                                className={`inline-flex items-center justify-center w-5 h-5 rounded border ${
+                                  on
+                                    ? 'bg-amber-400/20 text-amber-200 border-amber-300/40'
+                                    : 'bg-rose-50 text-rose-700 border-rose-200'
+                                }`}
+                              >
+                                <AlertTriangle className="w-3 h-3" />
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               );
             })}
           </div>

@@ -94,7 +94,13 @@ describe('montagem-engine', () => {
     expect(an.pop).toBeGreaterThan(0);
     expect(an.pop).toBeLessThan(1);
     expect(an.maxL).toBeLessThan(0);
-    expect(Object.keys(STRATEGY_TEMPLATES).length).toBe(12);
+    expect(Object.keys(STRATEGY_TEMPLATES).length).toBeGreaterThanOrEqual(30);
+    // Validate Broken Wing Butterfly (Borboleta Asa Quebrada) asymmetric strikes
+    const bwb = STRATEGY_TEMPLATES.broken_wing_butterfly.f(36, 2);
+    expect(bwb).toHaveLength(3);
+    expect(bwb[0][2]).toBe(34);
+    expect(bwb[1][2]).toBe(36);
+    expect(bwb[2][2]).toBe(40); // skipped strike (+2w)
   });
 
   it('supports opening, partial/total unwinding, trigger execution, rolling, and expiry settlement', () => {
