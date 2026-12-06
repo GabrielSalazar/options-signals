@@ -1,15 +1,31 @@
 'use client';
 
-import { useState, useMemo, useCallback } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
-import { Search, TrendingUp, BarChart2 } from 'lucide-react';
 import {
-  LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
+  Activity,
+  AlertCircle,
+  ArrowRight,
+  BarChart2,
+  Calculator,
+  Gauge,
+  Search,
+  TrendingUp,
+} from 'lucide-react';
+import {
+  CartesianGrid,
+  Legend,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
 } from 'recharts';
-import { fetchSignalHistory, fetchAnalytics } from '@/lib/api';
+import { fetchAnalytics, fetchSignalHistory } from '@/lib/api';
 import { mensagemDeErro } from '@/lib/api-error';
 import { Signal } from '@/types/signals';
-import dynamic from 'next/dynamic';
 import { useAssetAnalysis } from '@/hooks/useAssetAnalysis';
 import { TickerSelector } from '@/components/TickerSelector';
 import { AssetAnalyzer } from '@/components/AssetAnalyzer';
@@ -21,9 +37,8 @@ import type { AssetVerdict, OptionVerdict } from '@/lib/types/analytics';
 const IVSurface = dynamic(() => import('@/components/IVSurface'), {
   ssr: false,
   loading: () => (
-    <div className="flex items-center justify-center" style={{ height: 420 }}>
-      <span className="w-8 h-8 border-4 border-t-transparent rounded-full animate-spin"
-        style={{ borderColor: 'var(--dw-rule)', borderTopColor: 'var(--dw-blue)' }} />
+    <div className="flex items-center justify-center h-[420px]">
+      <span className="w-8 h-8 border-4 border-slate-200 border-t-[#0F2440] rounded-full animate-spin" />
     </div>
   ),
 });
@@ -35,13 +50,11 @@ const VolatilitySkew = dynamic(() => import('@/components/VolatilitySkew'), {
 const GreeksCalculator = dynamic(() => import('@/components/GreeksCalculator'), {
   ssr: false,
   loading: () => (
-    <div className="card flex items-center justify-center" style={{ height: 600 }}>
-      <span className="w-8 h-8 border-4 border-t-transparent rounded-full animate-spin"
-        style={{ borderColor: 'var(--dw-rule)', borderTopColor: 'var(--dw-blue)' }} />
+    <div className="flex items-center justify-center h-[420px]">
+      <span className="w-8 h-8 border-4 border-slate-200 border-t-[#0F2440] rounded-full animate-spin" />
     </div>
   ),
 });
-
 
 interface AnalyticsStats {
   ticker: string;
@@ -51,7 +64,12 @@ interface AnalyticsStats {
   avg_score: number;
 }
 
+type AnalyticsTab = 'volatility' | 'calculators' | 'greeks3d';
+
+const QUICK_TICKERS = ['PETR4', 'VALE3', 'BOVA11', 'ITUB4', 'BBAS3', 'MGLU3'];
+
 export default function AnalyticsPage() {
+  const [activeTab, setActiveTab] = useState<AnalyticsTab>('volatility');
   const [tickerInput, setTickerInput] = useState('PETR4');
   const [ticker, setTicker] = useState('');
   const [signals, setSignals] = useState<Signal[]>([]);
@@ -59,41 +77,47 @@ export default function AnalyticsPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // ── Calculadoras state ─────────────────────────────────────────────────────
-  const [calcTickerInput, setCalcTickerInput] = useState('');
+  // Calculadoras state (sincronizado com a barra principal)
+  const [calcTickerInput, setCalcTickerInput] = useState('PETR4');
   const [calcTicker, setCalcTicker] = useState<string | null>(null);
   const [assetVerdict, setAssetVerdict] = useState<AssetVerdict | null>(null);
   const [optionVerdict, setOptionVerdict] = useState<OptionVerdict | null>(null);
-  const { data: analysisPayload, loading: analysisLoading, error: analysisError } = useAssetAnalysis(calcTicker);
+  const { data: analysisPayload, loading: analysisLoading, error: analysisError } =
+    useAssetAnalysis(calcTicker);
+
+  const analyze = useCallback(
+    async (overrideTicker?: string) => {
+      const t = (overrideTicker ?? tickerInput).trim().toUpperCase();
+      if (!t) return;
+      setTickerInput(t);
+      setCalcTickerInput(t);
+      setCalcTicker(t);
+      setLoading(true);
+      setError(null);
+      setSignals([]);
+      setStats(null);
+      try {
+        const [sigs, statsData] = await Promise.all([
+          fetchSignalHistory(200, 0, t),
+          fetchAnalytics(t),
+        ]);
+        setSignals(sigs);
+        setStats(statsData);
+        setTicker(t);
+      } catch (err: unknown) {
+        setError(mensagemDeErro(err, 'Falha ao buscar dados de analytics.'));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [tickerInput]
+  );
 
   const analyzeCalc = useCallback(() => {
     const t = calcTickerInput.trim().toUpperCase();
     if (t) setCalcTicker(t);
   }, [calcTickerInput]);
 
-  const analyze = useCallback(async () => {
-    const t = tickerInput.trim().toUpperCase();
-    if (!t) return;
-    setLoading(true);
-    setError(null);
-    setSignals([]);
-    setStats(null);
-    try {
-      const [sigs, statsData] = await Promise.all([
-        fetchSignalHistory(200, 0, t),
-        fetchAnalytics(t),
-      ]);
-      setSignals(sigs);
-      setStats(statsData);
-      setTicker(t);
-    } catch (err: unknown) {
-      setError(mensagemDeErro(err, 'Falha ao buscar dados.'));
-    } finally {
-      setLoading(false);
-    }
-  }, [tickerInput]);
-
-  // ── Volatility Smile data ──────────────────────────────────────────────────
   const smileData = useMemo(() => {
     if (!signals.length) return [];
     const byStrike = new Map<number, { calls: number[]; puts: number[] }>();
@@ -104,7 +128,8 @@ export default function AnalyticsPage() {
       if (s.tipo_sinal === 'CALL') bucket.calls.push(s.hv_20d);
       else bucket.puts.push(s.hv_20d);
     });
-    const avg = (arr: number[]) => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null;
+    const avg = (arr: number[]) =>
+      arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null;
     return Array.from(byStrike.entries())
       .sort(([a], [b]) => a - b)
       .map(([strike, { calls, puts }]) => ({
@@ -114,300 +139,354 @@ export default function AnalyticsPage() {
       }));
   }, [signals]);
 
-  // ── IV Surface data ────────────────────────────────────────────────────────
-  const surfaceData = useMemo(() =>
-    signals.map((s) => ({
-      strike: s.strike_ref,
-      expiry: `${String(s.mes_venc).padStart(2, '0')}/${s.ano_venc}`,
-      iv: s.hv_20d,
-      tipo: s.tipo_sinal as 'CALL' | 'PUT',
-    })),
-    [signals],
+  const surfaceData = useMemo(
+    () =>
+      signals.map((s) => ({
+        strike: s.strike_ref,
+        expiry: `${String(s.mes_venc).padStart(2, '0')}/${s.ano_venc}`,
+        iv: s.hv_20d,
+        tipo: s.tipo_sinal as 'CALL' | 'PUT',
+      })),
+    [signals]
   );
 
+  const gexLevels = useMemo(() => {
+    if (!signals.length) {
+      return { zeroGamma: '—', maxCall: '—', maxPut: '—' };
+    }
+    const calls = signals.filter((s) => s.tipo_sinal === 'CALL');
+    const puts = signals.filter((s) => s.tipo_sinal === 'PUT');
+    return {
+      zeroGamma: `R$ ${(signals.reduce((a, s) => a + s.preco_acao, 0) / signals.length).toFixed(2)}`,
+      maxCall: calls.length ? `R$ ${Math.max(...calls.map((s) => s.strike_ref)).toFixed(2)}` : '—',
+      maxPut: puts.length ? `R$ ${Math.min(...puts.map((s) => s.strike_ref)).toFixed(2)}` : '—',
+    };
+  }, [signals]);
 
   return (
-    <div className="main-content">
-      {/* Header */}
-      <div className="page-header">
-        <div>
-          <div className="label mb-2">Exposição e volatilidade</div>
-          <h1 className="font-serif">Analytics & Volatility</h1>
-          <p className="mt-2 text-dw-ink-light text-base">
-            Superfície de Volatilidade, GEX (Gamma Exposure) e Painel de Gregas.
-          </p>
-          <Link
-            href="/analytics/indicadores"
-            className="inline-flex items-center gap-1.5 mt-3 text-sm font-bold text-dw-blue hover:underline"
-          >
-            Indicadores e Setup →
-          </Link>
-        </div>
-      </div>
-
-      {/* Ticker selector */}
-      <div className="card mb-6">
-        <div className="label mb-3">Selecionar ativo</div>
-        <div className="flex gap-3 items-center flex-wrap">
-          <input
-            type="text"
-            value={tickerInput}
-            onChange={(e) => setTickerInput(e.target.value.toUpperCase())}
-            onKeyDown={(e) => e.key === 'Enter' && analyze()}
-            placeholder="Ex: PETR4, VALE3, BOVA11"
-            className="rounded-lg px-3 py-2.5 text-sm font-mono w-44 focus:outline-none focus:ring-2"
-            style={{
-              border: '1.5px solid var(--dw-rule)',
-              background: 'var(--dw-bg-soft)',
-              color: 'var(--dw-ink)',
-              '--tw-ring-color': 'var(--dw-blue)',
-            } as React.CSSProperties}
-          />
-          <button
-            onClick={analyze}
-            disabled={loading}
-            className="btn-demo flex items-center gap-2 disabled:opacity-50"
-            style={{ background: 'var(--dw-blue)' }}
-          >
-            {loading ? (
-              <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-            ) : (
-              <Search className="w-4 h-4" />
-            )}
-            Analisar
-          </button>
-
-          {stats && (
-            <div className="flex items-center gap-4 text-sm ml-2">
-              <span className="font-bold font-mono" style={{ color: 'var(--dw-ink)' }}>{stats.ticker}</span>
-              <span style={{ color: 'var(--dw-ink-muted)' }}>{stats.total} sinais</span>
-              <span className="ct-pill" style={{ background: 'var(--dw-green)20', color: 'var(--dw-green)' }}>
-                {stats.calls} CALL
-              </span>
-              <span className="ct-pill" style={{ background: 'var(--dw-red)20', color: 'var(--dw-red)' }}>
-                {stats.puts} PUT
-              </span>
-              <span style={{ color: 'var(--dw-ink-muted)' }}>Score médio: <strong>{stats.avg_score}</strong></span>
+    <div className="min-h-screen bg-[#F5F7FA] text-dw-ink pb-16">
+      {/* Sticky Top Bar */}
+      <div className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 shadow-sm">
+        <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-lg bg-[#0F2440] text-white flex items-center justify-center shadow-sm">
+              <BarChart2 className="w-4 h-4" />
             </div>
-          )}
+            <div>
+              <h1 className="text-base font-extrabold text-dw-ink leading-tight">
+                Analytics, Volatilidade &amp; Gregas · B3
+              </h1>
+              <p className="text-[11px] font-medium text-dw-ink/75">
+                Volatility Smile, GEX, Skew, Calculadoras de Preço Justo e Superfície 3D (carregamento sob demanda)
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/analytics/indicadores"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F2440] text-white text-xs font-bold hover:bg-[#1a365d] transition shadow-sm"
+            >
+              Indicadores &amp; Setup
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+            <Link
+              href="/montagem"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-dw-ink hover:bg-slate-50 transition"
+            >
+              Montagem
+            </Link>
+          </div>
         </div>
-        {error && (
-          <p className="text-sm mt-3" style={{ color: 'var(--dw-red)' }}>{error}</p>
-        )}
       </div>
 
-      {/* Volatility Smile + GEX */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
-        <div className="card lg:col-span-2">
-          <div className="label mb-1">Volatility Smile</div>
-          <h3 className="font-serif text-lg mb-1">IV Histórica × Strike</h3>
-          {ticker && (
-            <p className="text-xs mb-4" style={{ color: 'var(--dw-ink-muted)' }}>
-              Média de IV histórica por strike — baseado em {signals.length} sinais de {ticker}
-            </p>
-          )}
-          {!ticker && (
-            <div className="rounded-xl flex items-center justify-center" style={{ height: 280, background: 'var(--dw-bg-soft)', border: '1px solid var(--dw-rule)' }}>
-              <div className="text-center">
-                <TrendingUp className="w-10 h-10 mx-auto mb-2" style={{ color: 'var(--dw-rule)' }} />
-                <p className="text-sm" style={{ color: 'var(--dw-ink-muted)' }}>Selecione um ativo acima</p>
+      {/* Main Content */}
+      <div className="max-w-[1380px] mx-auto px-4 sm:px-6 pt-5 space-y-5">
+        {/* Unified Ticker Search Bar */}
+        <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <input
+                type="text"
+                value={tickerInput}
+                onChange={(e) => setTickerInput(e.target.value.toUpperCase())}
+                onKeyDown={(e) => e.key === 'Enter' && void analyze()}
+                placeholder="Ex: PETR4, VALE3, BOVA11"
+                className="h-9 w-44 rounded-lg border border-slate-300 bg-slate-50 px-3 font-mono text-sm font-bold uppercase text-dw-ink focus:bg-white focus:border-blue-500 outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => void analyze()}
+                disabled={loading}
+                className="h-9 px-4 rounded-lg bg-[#0F2440] hover:bg-[#1a365d] disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1.5 transition"
+              >
+                {loading ? (
+                  <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                ) : (
+                  <Search className="w-3.5 h-3.5" />
+                )}
+                Analisar Ativo
+              </button>
+
+              <div className="flex flex-wrap items-center gap-1">
+                {QUICK_TICKERS.map((tk) => (
+                  <button
+                    key={tk}
+                    type="button"
+                    onClick={() => void analyze(tk)}
+                    className={`px-2 py-1 rounded-md text-[11px] font-mono font-bold border transition ${
+                      ticker === tk
+                        ? 'bg-blue-700 text-white border-blue-700'
+                        : 'bg-slate-50 text-dw-ink border-slate-200 hover:border-blue-400'
+                    }`}
+                  >
+                    {tk}
+                  </button>
+                ))}
               </div>
             </div>
-          )}
-          {ticker && smileData.length === 0 && (
-            <div className="rounded-xl flex items-center justify-center" style={{ height: 280, background: 'var(--dw-bg-soft)', border: '1px solid var(--dw-rule)' }}>
-              <p className="text-sm" style={{ color: 'var(--dw-ink-muted)' }}>Sem sinais suficientes para gerar o smile.</p>
-            </div>
-          )}
-          {smileData.length > 0 && (
-            <div style={{ height: 280 }}>
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={smileData} margin={{ top: 5, right: 20, bottom: 5, left: 10 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--dw-rule)" opacity={0.6} />
-                  <XAxis
-                    dataKey="strike"
-                    stroke="var(--dw-ink-muted)"
-                    fontSize={11}
-                    tickLine={false}
-                    axisLine={false}
-                    tickFormatter={(v) => `R$${v}`}
-                  />
-                  <YAxis
-                    stroke="var(--dw-ink-muted)"
-                    fontSize={11}
-                    tickLine={false}
-                    axisLine={false}
-                    tickFormatter={(v) => `${v}%`}
-                  />
-                  <Tooltip
-                    contentStyle={{ background: 'white', border: '1px solid var(--dw-rule)', borderRadius: 8, fontSize: 12 }}
-                    formatter={(v: number | undefined, name: string | undefined) => [`${v?.toFixed(1) ?? '—'}%`, `IV ${name ?? ''}`]}
-                    labelFormatter={(l) => `Strike: R$ ${l}`}
-                  />
-                  <Legend />
-                  <Line type="monotone" dataKey="CALL" stroke="var(--dw-blue)" strokeWidth={2} dot={{ r: 3 }} connectNulls />
-                  <Line type="monotone" dataKey="PUT" stroke="var(--dw-red)" strokeWidth={2} dot={{ r: 3 }} connectNulls />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-        </div>
 
-        {/* GEX Panel */}
-        <div className="card">
-          <div className="label mb-1">Market Maker Exposure</div>
-          <h3 className="font-serif text-lg mb-2">Gamma Exposure (GEX)</h3>
-          <p className="text-sm leading-relaxed mb-6" style={{ color: 'var(--dw-ink-light)' }}>
-            Zonas de suporte e resistência magnéticas geradas pelo delta hedge dos formadores de mercado.
-          </p>
-          {signals.length > 0 ? (
-            (() => {
-              const calls = signals.filter(s => s.tipo_sinal === 'CALL');
-              const puts = signals.filter(s => s.tipo_sinal === 'PUT');
-              const maxCallGEX = calls.length > 0
-                ? `R$ ${Math.max(...calls.map(s => s.strike_ref)).toFixed(2)}`
-                : '—';
-              const maxPutGEX = puts.length > 0
-                ? `R$ ${Math.min(...puts.map(s => s.strike_ref)).toFixed(2)}`
-                : '—';
-              return (
-                <div className="flex flex-col gap-3">
-                  {[
-                    {
-                      label: 'Zero Gamma Level',
-                      value: `R$ ${(signals.reduce((a, s) => a + s.preco_acao, 0) / signals.length).toFixed(2)}`,
-                      color: 'var(--dw-ink-mid)',
-                    },
-                    {
-                      label: 'Max Call GEX Strike',
-                      value: maxCallGEX,
-                      color: 'var(--dw-green)',
-                    },
-                    {
-                      label: 'Max Put GEX Strike',
-                      value: maxPutGEX,
-                      color: 'var(--dw-red)',
-                    },
-                  ].map(({ label, value, color }) => (
-                    <div key={label} className="rounded-lg p-3" style={{ background: 'var(--dw-bg-soft)', border: '1px solid var(--dw-rule)' }}>
-                      <span className="text-xs block mb-1" style={{ color: 'var(--dw-ink-muted)' }}>{label}</span>
-                      <span className="text-xl font-mono font-bold" style={{ color }}>{value}</span>
-                    </div>
-                  ))}
-                </div>
-              );
-            })()
-          ) : (
-            <div className="flex flex-col gap-3">
-              {[
-                { label: 'Zero Gamma Level', value: '—', color: 'var(--dw-ink-mid)' },
-                { label: 'Max Call GEX Strike', value: '—', color: 'var(--dw-green)' },
-                { label: 'Max Put GEX Strike', value: '—', color: 'var(--dw-red)' },
-              ].map(({ label, value, color }) => (
-                <div key={label} className="rounded-lg p-3" style={{ background: 'var(--dw-bg-soft)', border: '1px solid var(--dw-rule)' }}>
-                  <span className="text-xs block mb-1" style={{ color: 'var(--dw-ink-muted)' }}>{label}</span>
-                  <span className="text-xl font-mono font-bold" style={{ color }}>{value}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Volatility Skew (IV vs HV) */}
-      <VolatilitySkew signals={signals} ticker={ticker} />
-
-      {/* ── Bloco 2: Gregas Interativo ── */}
-      <div className="my-6">
-        <GreeksCalculator 
-           realData={signals.length > 0 ? {
-              S: signals[0].preco_acao,
-              K: signals[0].strike_ref,
-              T: signals[0].dte,
-              sigma: signals[0].hv_20d,
-              optType: signals[0].tipo_sinal.toLowerCase() as 'call' | 'put'
-           } : undefined}
-        />
-      </div>
-
-      {/* ── Calculadoras de Ativo e Opção ── */}
-      <div className="my-6 space-y-4">
-        {/* Ticker selector das calculadoras */}
-        <div className="card">
-          <div className="label mb-1">Calculadoras</div>
-          <h3 className="mb-4">Calculadoras de preço justo</h3>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-            <TickerSelector
-              value={calcTickerInput}
-              onChange={setCalcTickerInput}
-              onEnter={analyzeCalc}
-              placeholder="Ex: PETR4"
-            />
-            <button
-              onClick={analyzeCalc}
-              disabled={analysisLoading}
-              className="btn-demo flex items-center gap-2 disabled:opacity-50"
-              style={{ background: 'var(--dw-blue)' }}
-            >
-              {analysisLoading
-                ? <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                : <Search className="w-4 h-4" />}
-              Analisar
-            </button>
-            {analysisError && (
-              <span style={{ fontSize: 13, color: 'var(--dw-red)' }}>{analysisError}</span>
+            {stats && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-mono font-extrabold text-dw-ink">{stats.ticker}</span>
+                <span className="px-2 py-0.5 rounded-full bg-slate-100 font-bold text-dw-ink">
+                  {stats.total} sinais
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-bold">
+                  {stats.calls} CALL
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 font-bold">
+                  {stats.puts} PUT
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-800 font-bold">
+                  Score médio: {stats.avg_score}
+                </span>
+              </div>
             )}
           </div>
+
+          {error && (
+            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800 flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              {error}
+            </div>
+          )}
+        </section>
+
+        {/* Lazy-Mounted Tabs (improves rendering performance) */}
+        <div
+          role="tablist"
+          aria-label="Módulos de Analytics"
+          className="bg-white rounded-xl border border-slate-200 p-2 shadow-sm flex flex-wrap items-center gap-1.5"
+        >
+          {(
+            [
+              { id: 'volatility' as const, label: '1. Volatility Smile, GEX & Skew', icon: Gauge },
+              { id: 'calculators' as const, label: '2. Calculadoras de Preço Justo (Ativo & Opção)', icon: Calculator },
+              { id: 'greeks3d' as const, label: '3. Calculadora de Gregas & Superfície 3D', icon: Activity },
+            ] as const
+          ).map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setActiveTab(item.id)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition ${
+                  active
+                    ? 'bg-[#0F2440] text-white shadow-sm'
+                    : 'bg-slate-100 text-dw-ink hover:bg-slate-200'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {item.label}
+              </button>
+            );
+          })}
         </div>
 
-        {/* Alerta cruzado */}
-        {analysisPayload && (
-          <AnalyticsCrossAlert assetVerdict={assetVerdict} optionVerdict={optionVerdict} />
-        )}
+        {/* TAB 1: VOLATILITY SMILE + GEX + SKEW */}
+        {activeTab === 'volatility' && (
+          <div className="space-y-5">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+              <div className="lg:col-span-2 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+                <div>
+                  <h2 className="text-sm font-extrabold text-dw-ink">
+                    Volatility Smile · IV Histórica × Strike
+                  </h2>
+                  <p className="text-xs text-dw-ink/75">
+                    {ticker
+                      ? `Média de volatilidade por strike baseada em ${signals.length} sinais de ${ticker}`
+                      : 'Selecione ou digite um ativo acima para plotar o smile de volatilidade'}
+                  </p>
+                </div>
 
-        {/* Painéis A e B */}
-        {analysisPayload && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <AssetAnalyzer payload={analysisPayload} onVerdict={setAssetVerdict} />
-            <OptionAnalyzer payload={analysisPayload} onVerdict={setOptionVerdict} />
-          </div>
-        )}
+                {smileData.length > 0 ? (
+                  <div className="h-72">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <LineChart data={smileData} margin={{ top: 8, right: 20, bottom: 5, left: 0 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                        <XAxis dataKey="strike" fontSize={11} stroke="#475569" tickFormatter={(v) => `R$${v}`} />
+                        <YAxis fontSize={11} stroke="#475569" tickFormatter={(v) => `${v}%`} />
+                        <Tooltip
+                          contentStyle={{ background: '#fff', border: '1px solid #CBD5E1', borderRadius: 10, fontSize: 12 }}
+                          formatter={(v: number | undefined, name: string | undefined) => [
+                            `${v?.toFixed(1) ?? '—'}%`,
+                            `IV ${name ?? ''}`,
+                          ]}
+                          labelFormatter={(l) => `Strike: R$ ${l}`}
+                        />
+                        <Legend />
+                        <Line type="monotone" dataKey="CALL" stroke="#1D4ED8" strokeWidth={2.2} dot={{ r: 3 }} connectNulls />
+                        <Line type="monotone" dataKey="PUT" stroke="#DC2626" strokeWidth={2.2} dot={{ r: 3 }} connectNulls />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  </div>
+                ) : (
+                  <div className="h-72 rounded-xl border border-slate-200 bg-slate-50 flex flex-col items-center justify-center gap-2 text-dw-ink/70">
+                    <TrendingUp className="w-8 h-8 text-slate-300" />
+                    <span className="text-xs font-semibold">
+                      {ticker ? 'Sem sinais suficientes para gerar o smile.' : 'Clique em um ticker acima para analisar.'}
+                    </span>
+                  </div>
+                )}
+              </div>
 
-        {/* Painel C — HV vs IV */}
-        {analysisPayload && (
-          <VolatilityPanel payload={analysisPayload} />
-        )}
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+                <div>
+                  <h2 className="text-sm font-extrabold text-dw-ink">Gamma Exposure (GEX)</h2>
+                  <p className="text-xs text-dw-ink/75 mt-0.5">
+                    Níveis magnéticos de suporte e resistência gerados pelo delta hedge dos formadores de mercado.
+                  </p>
+                </div>
 
-        {!calcTicker && (
-          <div className="card flex items-center justify-center" style={{ height: 120, background: 'var(--dw-bg-soft)', border: '1px solid var(--dw-rule)' }}>
-            <p className="text-sm" style={{ color: 'var(--dw-ink-muted)' }}>Selecione um ativo acima para iniciar a análise.</p>
-          </div>
-        )}
-      </div>
+                <div className="space-y-2.5 pt-1">
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                    <div className="text-[11px] font-bold uppercase text-dw-ink/70">Zero Gamma Level</div>
+                    <div className="text-xl font-mono font-extrabold text-dw-ink mt-0.5">
+                      {gexLevels.zeroGamma}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5">
+                    <div className="text-[11px] font-bold uppercase text-emerald-800">Max Call GEX Strike</div>
+                    <div className="text-xl font-mono font-extrabold text-emerald-700 mt-0.5">
+                      {gexLevels.maxCall}
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-3.5">
+                    <div className="text-[11px] font-bold uppercase text-rose-800">Max Put GEX Strike</div>
+                    <div className="text-xl font-mono font-extrabold text-rose-700 mt-0.5">
+                      {gexLevels.maxPut}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
 
-      {/* IV Surface */}
-      <div className="card">
-        <div className="label mb-1">Superfície de Volatilidade</div>
-        <h3 className="font-serif text-lg mb-2">IV Surface — Strike × Vencimento</h3>
-        {ticker && surfaceData.length > 0 && (
-          <p className="text-xs mb-4" style={{ color: 'var(--dw-ink-muted)' }}>
-            {surfaceData.length} pontos de {ticker} · CALL em azul · PUT em vermelho
-          </p>
-        )}
-        {!ticker && (
-          <div className="rounded-xl flex items-center justify-center" style={{ height: 420, background: 'var(--dw-bg-soft)', border: '1px solid var(--dw-rule)' }}>
-            <div className="text-center">
-              <BarChart2 className="w-10 h-10 mx-auto mb-2" style={{ color: 'var(--dw-rule)' }} />
-              <p className="text-sm font-medium" style={{ color: 'var(--dw-ink-muted)' }}>Selecione um ativo para gerar a superfície 3D</p>
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              <VolatilitySkew signals={signals} ticker={ticker} />
             </div>
           </div>
         )}
-        {ticker && surfaceData.length === 0 && (
-          <div className="rounded-xl flex items-center justify-center" style={{ height: 200, background: 'var(--dw-bg-soft)', border: '1px solid var(--dw-rule)' }}>
-            <p className="text-sm" style={{ color: 'var(--dw-ink-muted)' }}>Sem dados suficientes para a superfície.</p>
+
+        {/* TAB 2: CALCULADORAS DE PREÇO JUSTO */}
+        {activeTab === 'calculators' && (
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+              <div className="text-xs font-extrabold uppercase tracking-wider text-dw-ink">
+                Calculadoras de Preço Justo (Ativo &amp; Opção)
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <TickerSelector
+                  value={calcTickerInput}
+                  onChange={setCalcTickerInput}
+                  onEnter={analyzeCalc}
+                  placeholder="Ex: PETR4"
+                />
+                <button
+                  type="button"
+                  onClick={analyzeCalc}
+                  disabled={analysisLoading}
+                  className="h-9 px-4 rounded-lg bg-[#0F2440] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  {analysisLoading ? (
+                    <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  ) : (
+                    <Search className="w-3.5 h-3.5" />
+                  )}
+                  Analisar
+                </button>
+                {analysisError && (
+                  <span className="text-xs font-semibold text-rose-700">{analysisError}</span>
+                )}
+              </div>
+            </div>
+
+            {analysisPayload && (
+              <>
+                <AnalyticsCrossAlert assetVerdict={assetVerdict} optionVerdict={optionVerdict} />
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <AssetAnalyzer payload={analysisPayload} onVerdict={setAssetVerdict} />
+                  <OptionAnalyzer payload={analysisPayload} onVerdict={setOptionVerdict} />
+                </div>
+                <VolatilityPanel payload={analysisPayload} />
+              </>
+            )}
+
+            {!calcTicker && (
+              <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-xs font-semibold text-dw-ink/70 shadow-sm">
+                Selecione um ativo acima para iniciar a análise de preço justo.
+              </div>
+            )}
           </div>
         )}
-        {surfaceData.length > 0 && <IVSurface data={surfaceData} />}
+
+        {/* TAB 3: GREGAS INTERATIVO + SUPERFÍCIE 3D */}
+        {activeTab === 'greeks3d' && (
+          <div className="space-y-5">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              <GreeksCalculator
+                realData={
+                  signals.length > 0
+                    ? {
+                        S: signals[0].preco_acao,
+                        K: signals[0].strike_ref,
+                        T: signals[0].dte,
+                        sigma: signals[0].hv_20d,
+                        optType: signals[0].tipo_sinal.toLowerCase() as 'call' | 'put',
+                      }
+                    : undefined
+                }
+              />
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+              <div>
+                <h2 className="text-sm font-extrabold text-dw-ink">
+                  Superfície de Volatilidade 3D · Strike × Vencimento
+                </h2>
+                <p className="text-xs text-dw-ink/75">
+                  {ticker && surfaceData.length > 0
+                    ? `${surfaceData.length} pontos de ${ticker} · CALL em azul · PUT em vermelho`
+                    : 'Analise um ativo na barra superior para renderizar a superfície 3D'}
+                </p>
+              </div>
+              {surfaceData.length > 0 ? (
+                <IVSurface data={surfaceData} />
+              ) : (
+                <div className="h-72 rounded-xl border border-slate-200 bg-slate-50 flex flex-col items-center justify-center gap-2 text-dw-ink/70">
+                  <BarChart2 className="w-8 h-8 text-slate-300" />
+                  <span className="text-xs font-semibold">
+                    {ticker ? 'Sem dados suficientes para a superfície.' : 'Selecione um ativo acima.'}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
