@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   Activity,
   ArrowRight,
   Briefcase,
+  Calendar,
   Layers,
   LayoutDashboard,
   Network,
@@ -15,7 +16,23 @@ import {
 } from 'lucide-react';
 import LiveFeed from '@/components/LiveFeed';
 import MarketWidget from '@/components/MarketWidget';
+import DashboardEventsWidget from '@/components/DashboardEventsWidget';
 import { useSignals } from '@/hooks/useSignals';
+import type { Signal } from '@/types/signals';
+
+const SCANNER_CACHE_KEY = 'options_signals_scanner_cache_v2';
+
+function loadCachedSignals(): Signal[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.sessionStorage.getItem(SCANNER_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as { results?: Signal[] };
+    return Array.isArray(parsed.results) ? parsed.results : [];
+  } catch {
+    return [];
+  }
+}
 
 const QUICK_MODULES = [
   {
@@ -54,9 +71,10 @@ const QUICK_MODULES = [
 
 export default function Dashboard() {
   const { signals, isLoading } = useSignals(true);
+  const [cachedSignals] = useState<Signal[]>(() => loadCachedSignals());
 
   const summary = useMemo(() => {
-    const list = signals ?? [];
+    const list = signals && signals.length > 0 ? signals : cachedSignals;
     const calls = list.filter((s) => s.tipo_sinal === 'CALL').length;
     const puts = list.filter((s) => s.tipo_sinal === 'PUT').length;
     const scores = list.map((s) => s.score_ponderado ?? (s.score ? s.score * 10 : 0));
@@ -67,7 +85,7 @@ export default function Dashboard() {
       (a, b) => (b.score_ponderado ?? b.score * 10) - (a.score_ponderado ?? a.score * 10)
     )[0];
     return { total: list.length, calls, puts, avgScore, topSignal };
-  }, [signals]);
+  }, [signals, cachedSignals]);
 
   return (
     <div className="min-h-screen bg-[#F5F7FA] text-dw-ink pb-16">
@@ -103,6 +121,13 @@ export default function Dashboard() {
             >
               <Layers className="w-3.5 h-3.5 text-blue-700" />
               Montagem B3
+            </Link>
+            <Link
+              href="/calendario"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-dw-ink hover:bg-slate-50 transition"
+            >
+              <Calendar className="w-3.5 h-3.5 text-amber-700" />
+              Calendário
             </Link>
           </div>
         </div>
@@ -248,6 +273,7 @@ export default function Dashboard() {
           </div>
 
           <div className="space-y-4">
+            <DashboardEventsWidget />
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
               <MarketWidget />
             </div>
