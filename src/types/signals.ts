@@ -7,6 +7,7 @@ export type NivelQualidade = 'ALTA' | 'MEDIA' | 'BAIXA'
 export type SetupOperacional =
   | 'ROMPIMENTO_DONCHIAN'
   | 'PULLBACK_TENDENCIA'
+  | 'TENDENCIA_ESTRUTURAL'
   | 'EXPLOSAO_SQUEEZE'
   | 'REVERSAO_EXAUSTAO'
   | 'MOMENTUM_CONTINUACAO'

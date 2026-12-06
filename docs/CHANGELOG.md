@@ -56,7 +56,9 @@ All notable changes to this project will be documented in this file.
 - **Pacote Cobertura & Qualidade v2** ([indicators.py](../backend/domain/indicators.py), [scoring.py](../backend/domain/scoring.py), [signal_quality.py](../backend/domain/signal_quality.py), [core_engine.py](../backend/services/core_engine.py)):
   adicionados 4 pares de gatilhos direcionais (`G24`/`B24` Rompimento Donchian 20D confirmado +
   supressão de contra-sinais `B3`/`B11` e `G3`/`G8` em rompimentos válidos, `G25`/`B25` Pullback
-  na Tendência na EMA21, `G26`/`B26` Disparo TTM Squeeze direcional e `G27`/`B27` VWAP 20D + CMF),
+  na Tendência na EMA21, `G26`/`B26` Disparo TTM Squeeze direcional, `G27`/`B27` VWAP 20D + CMF e
+  `G28`/`B28` Tendência Estrutural Alinhada com +4 pts — impulso ≥ 1,2% acima/abaixo de EMA9/21/50/200
+  + SuperTrend + OBV + ADX ≥ 18 e supressão de contra-sinais `G3`/`G8` e `B3`/`B11`),
   correção de volume direcional (`G5`/`B10` respeitando a direção do candle), `ROC 10d` e **Força
   Relativa 20d vs IBOV** (`BOVA11` cacheado por 15 min) integrados à `qualidade_sinal`, ao
   [SignalCard.tsx](../src/components/SignalCard.tsx) e aos filtros instantâneos de **Setup** e

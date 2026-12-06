@@ -87,6 +87,7 @@ const SETUP_FILTER_OPTIONS: { id: FiltroSetup; label: string; title: string }[] 
     { id: 'TODOS', label: 'Todos', title: 'Exibe todos os tipos de setup' },
     { id: 'ROMPIMENTO_DONCHIAN', label: 'Rompimento 20D', title: 'Rompimento confirmado da máxima/mínima de 20 pregões (Donchian + Volume + ADX)' },
     { id: 'PULLBACK_TENDENCIA', label: 'Pullback', title: 'Reteste na EMA21 em tendência alinhada (EMA9/21/50 + SuperTrend)' },
+    { id: 'TENDENCIA_ESTRUTURAL', label: 'Tendência Estrutural', title: 'Impulso direcional acima/abaixo de EMA9/21/50/200 + SuperTrend + OBV' },
     { id: 'EXPLOSAO_SQUEEZE', label: 'Squeeze', title: 'Disparo de TTM Squeeze (expansão de volatilidade)' },
     { id: 'REVERSAO_EXAUSTAO', label: 'Reversão', title: 'Reversão de exaustão (RSI/Stoch extremo ou esticamento ATR)' },
     { id: 'MOMENTUM_CONTINUACAO', label: 'Momentum', title: 'Continuação de momentum / confluência clássica' },

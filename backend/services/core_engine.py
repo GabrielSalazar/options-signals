@@ -247,6 +247,7 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
     ema9         = float(ultimo.get("ema9",     preco))
     ema21        = float(ultimo.get("ema21",    preco))
     ema50        = _opt(ultimo, "ema50")
+    ema200       = _opt(ultimo, "ema200")
     ema9_prev    = float(penult.get("ema9",     ema9))
     ema21_prev   = float(penult.get("ema21",    ema21))
     macd_d       = float(ultimo.get("macd_diff",    0))
@@ -269,6 +270,11 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
     donchian_lo  = _opt(ultimo, "donchian_low_20")
     roc_10       = _opt(ultimo, "roc_10")
     squeeze_rel  = bool(ultimo.get("squeeze_release", False))
+    obv_slope    = None
+    if "obv" in df.columns and len(df) >= 5:
+        obv_tail = df["obv"].tail(5).values.astype(float)
+        if not any(x != x for x in obv_tail):
+            obv_slope = float(pd.Series(obv_tail).diff().mean())
 
     # Rompimento Donchian 20D confirmado (Pacote Cobertura + Anti-Inversão):
     # avaliado antes de G3/G8 e B3/B11 para suprimir contra-sinais falsos de
@@ -276,21 +282,48 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
     rompimento_alta = (
         donchian_hi is not None and donchian_hi > 0
         and preco > donchian_hi
-        and vol_ratio >= 1.3
+        and vol_ratio >= 1.2
         and clv is not None and clv >= 0.30
-        and adx is not None and adx >= 20.0
+        and adx is not None and adx >= 18.0
         and roc_10 is not None and roc_10 > 0
         and preco >= open_
     )
     rompimento_baixa = (
         donchian_lo is not None and donchian_lo > 0
         and preco < donchian_lo
-        and vol_ratio >= 1.3
+        and vol_ratio >= 1.2
         and clv is not None and clv <= -0.30
-        and adx is not None and adx >= 20.0
+        and adx is not None and adx >= 18.0
         and roc_10 is not None and roc_10 < 0
         and preco <= open_
     )
+
+    # Tendência Estrutural Alinhada (G28/B28): preço acima/abaixo de TODAS as 4
+    # médias (EMA9/21/50/200) + SuperTrend alinhado + OBV a favor + candle de
+    # impulso direcional (>= 1.2%) fechando forte (|CLV| >= 0.25) com ADX >= 18.
+    impulso_alta = open_ > 0 and (preco - open_) / open_ >= 0.012
+    impulso_baixa = open_ > 0 and (open_ - preco) / open_ >= 0.012
+    tendencia_estrutural_alta = (
+        ema50 is not None and ema200 is not None
+        and st_dir is not None and int(st_dir) == 1
+        and preco > ema9 and preco > ema21 and preco > ema50 and preco > ema200
+        and impulso_alta
+        and clv is not None and clv >= 0.25
+        and adx is not None and adx >= 18.0
+        and obv_slope is not None and obv_slope > 0
+    )
+    tendencia_estrutural_baixa = (
+        ema50 is not None and ema200 is not None
+        and st_dir is not None and int(st_dir) == -1
+        and preco < ema9 and preco < ema21 and preco < ema50 and preco < ema200
+        and impulso_baixa
+        and clv is not None and clv <= -0.25
+        and adx is not None and adx >= 18.0
+        and obv_slope is not None and obv_slope < 0
+    )
+
+    suprimir_contra_alta = rompimento_alta or tendencia_estrutural_alta
+    suprimir_contra_baixa = rompimento_baixa or tendencia_estrutural_baixa
 
     ordem = CONFIG["pivot_ordem"]
     ultimos_fundos, ultimos_topos = ultimos_pivots_confirmados(df, ordem, n=3)
@@ -307,7 +340,7 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
         score_alta += 2
 
     tol_sr = atr * CONFIG.get("sr_tolerancia_atr", 1.5)
-    if not rompimento_baixa and preco <= sup20 + tol_sr:
+    if not suprimir_contra_baixa and preco <= sup20 + tol_sr:
         sinais_alta.append(f"📈 Preço em suporte 20D: R${sup20:.2f}")
         ids_alta.append("G3")
         score_alta += 2
@@ -332,7 +365,7 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
         ids_alta.append("G7")
         score_alta += 2
 
-    if not rompimento_baixa and bb_lo > 0 and preco <= bb_lo * 1.01:
+    if not suprimir_contra_baixa and bb_lo > 0 and preco <= bb_lo * 1.01:
         sinais_alta.append(f"📈 Preço na Bollinger inferior: R${bb_lo:.2f}")
         ids_alta.append("G8")
         score_alta += 1
@@ -391,6 +424,11 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
         ids_alta.append("G27")
         score_alta += 2
 
+    if tendencia_estrutural_alta:
+        sinais_alta.append("📈 Tendência estrutural altista (acima EMA9/21/50/200 + SuperTrend + OBV)")
+        ids_alta.append("G28")
+        score_alta += 4
+
     # ── GATILHOS DE BAIXA ────────────────────────────────────────────
     if (stoch_k > CONFIG["stoch_overbought"] - 10 and stoch_k < stoch_d and stoch_k_prev >= stoch_d_prev):
         sinais_baixa.append("📉 Estocástico: cruzamento baixista em sobrecompra")
@@ -402,7 +440,7 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
         ids_baixa.append("B2")
         score_baixa += 2
 
-    if not rompimento_alta and preco >= res20 - tol_sr:
+    if not suprimir_contra_alta and preco >= res20 - tol_sr:
         sinais_baixa.append(f"📉 Preço em resistência 20D: R${res20:.2f}")
         ids_baixa.append("B3")
         score_baixa += 2
@@ -446,7 +484,7 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
         score_baixa += 1
 
     bb_hi = float(ultimo.get("bb_upper", 0))
-    if not rompimento_alta and bb_hi > 0 and preco >= bb_hi * 0.99:
+    if not suprimir_contra_alta and bb_hi > 0 and preco >= bb_hi * 0.99:
         sinais_baixa.append(f"📉 Preço na Bollinger superior: R${bb_hi:.2f}")
         ids_baixa.append("B11")
         score_baixa += 1
@@ -486,6 +524,11 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
         sinais_baixa.append(f"📉 Perda da VWAP 20D (R${vwap:.2f}) com fluxo vendedor")
         ids_baixa.append("B27")
         score_baixa += 2
+
+    if tendencia_estrutural_baixa:
+        sinais_baixa.append("📉 Tendência estrutural baixista (abaixo EMA9/21/50/200 + SuperTrend + OBV)")
+        ids_baixa.append("B28")
+        score_baixa += 4
 
     # ── GATILHOS MATRIZ v2 (G12-G19/B12-B19) + REDUTORES ────────────────
     # Em modo "shadow" (default) só reportam nos campos *_v2; em "ativo"

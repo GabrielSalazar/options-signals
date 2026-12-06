@@ -316,16 +316,16 @@ def test_avaliar_filtro_iv_score_tecnico_exatamente_7_compensa_faixa_media():
     assert r["decisao"] == "normal"
 
 
-def test_gatilhos_alta_somam_55_pontos():
-    """23 clássicos + 12 da matriz v2 (G12-G19) + 8 PUCK (G20-G22) + 12 cobertura v2 (G24-G27)."""
+def test_gatilhos_alta_somam_59_pontos():
+    """23 clássicos + 12 da matriz v2 (G12-G19) + 8 PUCK (G20-G22) + 16 cobertura v2 (G24-G28)."""
     soma = sum(v["pontos"] for k, v in GATILHOS.items() if k.startswith("G"))
-    assert soma == 55
+    assert soma == 59
 
 
-def test_gatilhos_baixa_somam_55_pontos():
-    """Simetria CALL×PUT preservada também nos gatilhos PUCK e cobertura v2 (inclui G24-G27/B24-B27)."""
+def test_gatilhos_baixa_somam_59_pontos():
+    """Simetria CALL×PUT preservada também nos gatilhos PUCK e cobertura v2 (inclui G24-G28/B24-B28)."""
     soma = sum(v["pontos"] for k, v in GATILHOS.items() if k.startswith("B"))
-    assert soma == 55
+    assert soma == 59
 
 
 def test_gatilhos_v2_sao_simetricos_em_familia_e_pontos():

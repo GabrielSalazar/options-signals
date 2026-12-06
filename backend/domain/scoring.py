@@ -276,6 +276,8 @@ GATILHOS: dict[str, dict] = {
     "B26": {"familia": "ESTRUTURA", "pontos": 3},   # Disparo TTM Squeeze baixista
     "G27": {"familia": "LIQUIDEZ",  "pontos": 2},   # Defesa / rompimento VWAP 20D + CMF
     "B27": {"familia": "LIQUIDEZ",  "pontos": 2},   # Perda VWAP 20D + CMF negativo
+    "G28": {"familia": "TENDENCIA", "pontos": 4},   # Tendência estrutural altista (EMA9/21/50/200 + SuperTrend + OBV)
+    "B28": {"familia": "TENDENCIA", "pontos": 4},   # Tendência estrutural baixista (EMA9/21/50/200 + SuperTrend + OBV)
 }
 
 

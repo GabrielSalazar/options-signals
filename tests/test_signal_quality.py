@@ -134,8 +134,8 @@ def test_core_engine_anexa_metricas_anti_ruido_e_expected_move(monkeypatch):
     assert sinal["qualidade_sinal"]["nivel"] in ("ALTA", "MEDIA", "BAIXA")
     assert isinstance(sinal["qualidade_sinal"]["sem_vetos"], bool)
     assert sinal["setup_operacional"] in (
-        "ROMPIMENTO_DONCHIAN", "PULLBACK_TENDENCIA", "EXPLOSAO_SQUEEZE",
-        "REVERSAO_EXAUSTAO", "MOMENTUM_CONTINUACAO",
+        "ROMPIMENTO_DONCHIAN", "PULLBACK_TENDENCIA", "TENDENCIA_ESTRUTURAL",
+        "EXPLOSAO_SQUEEZE", "REVERSAO_EXAUSTAO", "MOMENTUM_CONTINUACAO",
     )
     assert sinal["roc_10"] is not None
     assert sinal["plano_gestao"]
@@ -345,3 +345,63 @@ def test_gatilhos_g25_g26_g27_e_espelhos_baixa():
     assert "B25" in gat_b["ids_baixa"]
     assert "B26" in gat_b["ids_baixa"]
     assert "B27" in gat_b["ids_baixa"]
+
+
+def test_gatilho_g28_b28_tendencia_estrutural_e_supressao_contra_sinais():
+    from backend.domain.signal_quality import classificar_setup_e_gestao
+    from backend.services.core_engine import _avaliar_gatilhos
+
+    # Baixa estrutural (estilo CXSE3/VBBR3): abaixo de EMA9/21/50/200 + SuperTrend -1 + OBV caindo + candle -3%
+    df_b = calcular_indicadores(_df_diario(np.linspace(35.0, 28.0, 50), spread_hl=0.2))
+    df_b["obv"] = np.linspace(1_000_000.0, 0.0, len(df_b))
+    ultimo_b = df_b.iloc[-1].copy()
+    penult_b = df_b.iloc[-2].copy()
+    penult_b["suporte_20"] = 27.5
+    ultimo_b["Open"] = 28.0
+    ultimo_b["High"] = 28.1
+    ultimo_b["Low"] = 27.0
+    ultimo_b["Close"] = 27.1
+    ultimo_b["ema9"] = 28.5
+    ultimo_b["ema21"] = 29.0
+    ultimo_b["ema50"] = 30.0
+    ultimo_b["ema200"] = 31.0
+    ultimo_b["supertrend_dir"] = -1
+    ultimo_b["clv"] = -0.82
+    ultimo_b["adx"] = 24.0
+    ultimo_b["bb_lower"] = 27.4
+
+    gat_b = _avaliar_gatilhos(df_b, ultimo_b, penult_b, preco=27.1, vol_med=10_000_000.0, volume=10_000_000.0)
+    assert "B28" in gat_b["ids_baixa"]
+    assert "G3" not in gat_b["ids_alta"]
+    assert "G8" not in gat_b["ids_alta"]
+
+    # Alta estrutural (espelho simétrico): acima de EMA9/21/50/200 + SuperTrend +1 + OBV subindo + candle +3%
+    df_a = calcular_indicadores(_df_diario(np.linspace(25.0, 32.0, 50), spread_hl=0.2))
+    df_a["obv"] = np.linspace(0.0, 1_000_000.0, len(df_a))
+    ultimo_a = df_a.iloc[-1].copy()
+    penult_a = df_a.iloc[-2].copy()
+    penult_a["resistencia_20"] = 33.0
+    ultimo_a["Open"] = 32.0
+    ultimo_a["High"] = 33.1
+    ultimo_a["Low"] = 31.9
+    ultimo_a["Close"] = 33.0
+    ultimo_a["ema9"] = 31.5
+    ultimo_a["ema21"] = 31.0
+    ultimo_a["ema50"] = 30.0
+    ultimo_a["ema200"] = 29.0
+    ultimo_a["supertrend_dir"] = 1
+    ultimo_a["clv"] = 0.83
+    ultimo_a["adx"] = 24.0
+    ultimo_a["bb_upper"] = 32.8
+
+    gat_a = _avaliar_gatilhos(df_a, ultimo_a, penult_a, preco=33.0, vol_med=10_000_000.0, volume=10_000_000.0)
+    assert "G28" in gat_a["ids_alta"]
+    assert "B3" not in gat_a["ids_baixa"]
+    assert "B11" not in gat_a["ids_baixa"]
+
+    setup_info = classificar_setup_e_gestao({
+        "tipo_sinal": "PUT", "moneyness": "ATM", "gatilhos_ids": ["B28", "B8"],
+        "preco_acao": 31.21, "preco_tela": 2.14, "dte": 25,
+    })
+    assert setup_info["setup_operacional"] == "TENDENCIA_ESTRUTURAL"
+    assert setup_info["setup_operacional_label"] == "Tendência Estrutural"
