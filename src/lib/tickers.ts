@@ -129,6 +129,37 @@ export const ALL_B3_TICKERS: string[] = Object.entries(SECTORS)
     .filter(([setor]) => setor !== 'Todos')
     .flatMap(([, acoes]) => acoes.map((a) => a.ticker));
 
+// Mapa O(1) de ticker -> setor (inclui aliases/tickers extras do backend)
+const EXTRA_TICKER_SECTORS: Record<string, string> = {
+    TOTS3: 'Tech & Serviços',
+    RADL3: 'Saúde',
+    HYPE3: 'Saúde',
+    NTCO3: 'Varejo',
+    PCAR3: 'Varejo',
+    RANI3: 'Papel & Celulose',
+    EQTL3: 'Energia Elétrica',
+    MULT3: 'Imobiliário & Construção',
+    BRKM5: 'Petróleo & Gás',
+    ITSA4: 'Financeiro & Bancos',
+    IVVB11: 'ETFs',
+};
+
+export const TICKER_SECTOR_MAP: Record<string, string> = (() => {
+    const map: Record<string, string> = { ...EXTRA_TICKER_SECTORS };
+    for (const [setor, acoes] of Object.entries(SECTORS)) {
+        if (setor === 'Todos') continue;
+        for (const a of acoes) {
+            map[a.ticker.toUpperCase()] = setor;
+        }
+    }
+    return map;
+})();
+
+export function getTickerSector(ticker: string): string {
+    const clean = ticker.trim().toUpperCase().replace(/\.SA$/, '');
+    return TICKER_SECTOR_MAP[clean] ?? 'Outros';
+}
+
 // Mesmo padrão validado pelo backend (scan.py: Path(pattern=r"^[A-Za-z0-9]{4,8}$")).
 const TICKER_VALIDO = /^[A-Za-z0-9]{4,8}$/;
 

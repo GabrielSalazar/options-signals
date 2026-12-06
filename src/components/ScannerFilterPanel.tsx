@@ -27,12 +27,14 @@ import {
     type FiltroVolatilidade,
 } from '@/lib/volatility-filter';
 import { PRESETS_ESTRATEGIA, type PresetEstrategia } from '@/lib/scanner-presets';
+import { getTickerSector, SECTORS } from '@/lib/tickers';
 
 export type FiltroDirecao = 'TODAS' | 'CALL' | 'PUT';
 export type FiltroSetup = 'TODOS' | SetupOperacional;
 export type FiltroTipoVencimento = 'TODOS' | TipoVencimento;
 
 export interface ScannerFiltersState {
+    setor: string;
     preset: PresetEstrategia;
     direcao: FiltroDirecao;
     tipoVencimento: FiltroTipoVencimento;
@@ -57,6 +59,7 @@ export interface ScannerFiltersState {
 }
 
 export const DEFAULT_SCANNER_FILTERS: ScannerFiltersState = {
+    setor: 'Todos',
     preset: 'TODOS',
     direcao: 'TODAS',
     tipoVencimento: 'TODOS',
@@ -158,6 +161,7 @@ export function contarFiltrosAvancadosAtivos(f: ScannerFiltersState): number {
 
 export function contarFiltrosAtivos(f: ScannerFiltersState): number {
     let n = contarFiltrosAvancadosAtivos(f);
+    if (f.setor !== 'Todos') n += 1;
     if (f.preset !== 'TODOS') n += 1;
     if (f.direcao !== 'TODAS') n += 1;
     if (f.tipoVencimento !== 'TODOS') n += 1;
@@ -247,6 +251,13 @@ export default function ScannerFilterPanel({
 
     const activeChips = useMemo(() => {
         const chips: { id: string; label: string; onRemove: () => void }[] = [];
+        if (filters.setor !== 'Todos') {
+            chips.push({
+                id: 'setor',
+                label: `Setor: ${filters.setor}`,
+                onRemove: () => onChange('setor', 'Todos'),
+            });
+        }
         if (filters.tipoVencimento !== 'TODOS') {
             chips.push({
                 id: 'tipoVenc',
@@ -424,6 +435,15 @@ export default function ScannerFilterPanel({
         },
     ];
 
+    const sectorCounts = useMemo(() => {
+        const counts: Record<string, number> = { Todos: results.length };
+        for (const s of results) {
+            const sec = getTickerSector(s.ticker);
+            counts[sec] = (counts[sec] ?? 0) + 1;
+        }
+        return counts;
+    }, [results]);
+
     return (
         <section
             aria-label="Filtros do scanner"
@@ -466,6 +486,52 @@ export default function ScannerFilterPanel({
                             </button>
                         </div>
                     )}
+                </div>
+            </div>
+
+            {/* ── Linha 1.5: Filtro por Setor B3 (mesma taxonomia de /signals) ── */}
+            <div className="space-y-1.5 pt-1 border-t border-slate-100">
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-dw-ink/70 flex items-center gap-1.5">
+                    <Filter className="w-3 h-3 text-blue-600" />
+                    Filtrar por setor
+                </div>
+                <div
+                    className="flex items-center gap-1.5 overflow-x-auto pb-1"
+                    role="group"
+                    aria-label="Filtrar oportunidades por setor"
+                >
+                    {Object.keys(SECTORS).map((sec) => {
+                        const active = filters.setor === sec;
+                        const count = sectorCounts[sec] ?? 0;
+                        return (
+                            <button
+                                key={sec}
+                                type="button"
+                                aria-pressed={active}
+                                onClick={() => onChange('setor', sec)}
+                                className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border transition ${
+                                    active
+                                        ? 'bg-[#0F2440] text-white border-[#0F2440] shadow-sm'
+                                        : count > 0
+                                          ? 'bg-white text-dw-ink border-slate-300 hover:border-blue-500 hover:bg-slate-50'
+                                          : 'bg-slate-50 text-dw-ink/60 border-slate-200 hover:text-dw-ink hover:border-slate-300'
+                                }`}
+                            >
+                                <span>{sec}</span>
+                                {count > 0 && (
+                                    <span
+                                        className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold tabular-nums ${
+                                            active
+                                                ? 'bg-white/20 text-white'
+                                                : 'bg-blue-50 text-blue-800'
+                                        }`}
+                                    >
+                                        {count}
+                                    </span>
+                                )}
+                            </button>
+                        );
+                    })}
                 </div>
             </div>
 

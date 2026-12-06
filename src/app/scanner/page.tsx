@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { fetchScan, getBackendUrl } from '@/lib/api';
 import { BACKEND_URL } from '@/lib/config';
 import { mensagemDeErro } from '@/lib/api-error';
-import { ALL_B3_TICKERS, isTickerValido, MENSAGEM_TICKER_INVALIDO } from '@/lib/tickers';
+import { ALL_B3_TICKERS, getTickerSector, isTickerValido, MENSAGEM_TICKER_INVALIDO } from '@/lib/tickers';
 import { Moneyness, SerieComparativo, Signal } from '@/types/signals';
 import SignalCard, { formatVencimentoCurto } from '@/components/SignalCard';
 import OpportunityInspector from '@/components/OpportunityInspector';
@@ -260,6 +260,7 @@ export default function ScannerPage() {
         if (filters.apenasSemanalAlinhado && signal.mtf_alinhado !== true) return false;
         if (filters.apenasRsIbov && signal.rs_ibov_alinhado !== true) return false;
         if (filters.apenasSqueeze && !signal.squeeze_release && !signal.squeeze_on) return false;
+        if (filters.setor !== 'Todos' && getTickerSector(signal.ticker) !== filters.setor) return false;
         if (filters.filtroTicker.trim()) {
             const q = filters.filtroTicker.trim().toUpperCase();
             const matchTicker = signal.ticker.toUpperCase().includes(q);
