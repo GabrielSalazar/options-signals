@@ -18,6 +18,7 @@ import ScannerFilterPanel, {
 import { passaNoPerfil } from '@/lib/risk-profile';
 import { passaNaVolatilidade } from '@/lib/volatility-filter';
 import { passaNoPreset } from '@/lib/scanner-presets';
+import { getDemoSignals, getNormalizedScore } from '@/lib/demo-signals';
 import {
     Activity,
     AlertCircle,
@@ -62,7 +63,9 @@ function loadSavedScannerFilters(): ScannerFiltersState | null {
 function saveScannerFilters(filters: ScannerFiltersState) {
     if (typeof window === 'undefined') return;
     try {
-        window.localStorage.setItem(SCANNER_FILTERS_KEY, JSON.stringify(filters));
+        // Não persistir vencimentoData para evitar que datas antigas de scans anteriores ocultem resultados novos
+        const toSave: ScannerFiltersState = { ...filters, vencimentoData: null };
+        window.localStorage.setItem(SCANNER_FILTERS_KEY, JSON.stringify(toSave));
     } catch {
         // ignore storage quota errors
     }
@@ -96,43 +99,13 @@ function saveScannerCache(payload: ScannerCachePayload) {
     }
 }
 
-function getSignalUid(s: Signal, idx?: number): string {
-    return `${s.ticker}::${getSignalVencimentoKey(s)}::${s.moneyness ?? 'OTM'}::${s.ticker_opcao ?? idx ?? 0}`;
+function getSignalUid(s: Signal): string {
+    return `${s.ticker}::${s.tipo_sinal}::${getSignalVencimentoKey(s)}::${s.moneyness ?? 'OTM'}::${s.strike_ref ?? 0}::${s.ticker_opcao || 'EST'}`;
 }
 
 function getSignalScore(s: Signal): number {
-    return s.score_ponderado ?? (s.score * 10 || 0);
+    return getNormalizedScore(s);
 }
-
-const DEMO_SIGNALS: Signal[] = [
-    {
-        ticker: 'PETR4', nome: 'Petrobras PN', tipo_sinal: 'CALL', direcao: 'COMPRA DE CALL',
-        preco_acao: 37.50, ticker_opcao: 'PETRF380', moneyness: 'OTM', strike_ref: 39.38, dist_otm_pct: 5, hv_20d: 32.5, dte: 21,
-        mes_venc: 6, ano_venc: 2026, vencimento_data: '2026-06-19', tipo_vencimento: 'MENSAL',
-        premio_est: 0.45, preco_tela: 0.43, entrada_min: 0.40, entrada_max: 0.50,
-        alvo1: 0.56, alvo2: 1.13, alvo_final: 2.25, stop: 0.26, rr_alvo1: 0.8, rr_alvo2: 1.51,
-        rr_final: 3.96, score: 8, stoch_k: 22.5, rsi: 32.1, vol_ratio: 1.8,
-        gatilhos: ['📈 Estocástico: cruzamento altista em sobrevenda', '📈 RSI sobrevenda: 32.1', '📈 Preço em suporte 20D: R$36.50', '📈 EMA9 cruzou acima EMA21'],
-    },
-    {
-        ticker: 'VALE3', nome: 'Vale', tipo_sinal: 'PUT', direcao: 'COMPRA DE PUT',
-        preco_acao: 68.20, ticker_opcao: 'VALEP645', moneyness: 'OTM', strike_ref: 64.59, dist_otm_pct: 5, hv_20d: 28.2, dte: 21,
-        mes_venc: 6, ano_venc: 2026, vencimento_data: '2026-06-19', tipo_vencimento: 'MENSAL',
-        premio_est: 0.38, preco_tela: 0.36, entrada_min: 0.34, entrada_max: 0.42,
-        alvo1: 0.47, alvo2: 0.95, alvo_final: 1.90, stop: 0.22, rr_alvo1: 0.68, rr_alvo2: 1.92,
-        rr_final: 3.93, score: 7, stoch_k: 78.5, rsi: 68.3, vol_ratio: 1.6,
-        gatilhos: ['📉 Estocástico: cruzamento baixista em sobrecompra', '📉 RSI sobrecompra: 68.3', '📉 Preço em resistência 20D'],
-    },
-    {
-        ticker: 'MGLU3', nome: 'Magazine Luiza', tipo_sinal: 'CALL', direcao: 'COMPRA DE CALL',
-        preco_acao: 9.85, ticker_opcao: 'MGLUF109', moneyness: 'OTM', strike_ref: 10.95, dist_otm_pct: 11, hv_20d: 42.1, dte: 21,
-        mes_venc: 6, ano_venc: 2026, vencimento_data: '2026-06-19', tipo_vencimento: 'MENSAL',
-        premio_est: 0.32, preco_tela: 0.31, entrada_min: 0.29, entrada_max: 0.35,
-        alvo1: 0.40, alvo2: 0.80, alvo_final: 1.60, stop: 0.19, rr_alvo1: 0.91, rr_alvo2: 2.27,
-        rr_final: 4.82, score: 9, stoch_k: 18.2, rsi: 28.9, vol_ratio: 2.1,
-        gatilhos: ['📈 Estocástico: cruzamento altista em sobrevenda', '📈 RSI sobrevenda: 28.9', '📈 Volume 2.1x acima da média', '📈 Divergência altista RSI'],
-    },
-];
 
 export default function ScannerPage() {
     const [ticker, setTicker] = useState('');
@@ -314,14 +287,17 @@ export default function ScannerPage() {
 
         const score = getSignalScore(signal);
         if (filters.minScore > 0 && score < filters.minScore) return false;
-        if (filters.minVolumeK > 0 && signal.vol_media_20 !== undefined) {
+        if (filters.minVolumeK > 0) {
+            if (signal.vol_media_20 == null || !Number.isFinite(signal.vol_media_20)) return false;
             const volInThousands = signal.vol_media_20 / 1000;
             if (volInThousands < filters.minVolumeK) return false;
         }
         if (filters.minDTE != null && signal.dte < filters.minDTE) return false;
         if (filters.maxDTE != null && signal.dte > filters.maxDTE) return false;
-        if (signal.greeks?.delta !== undefined) {
-            const deltaAbs = Math.abs(signal.greeks.delta);
+        if (filters.minDelta != null || filters.maxDelta != null) {
+            const rawDelta = signal.greeks?.delta;
+            if (rawDelta == null || !Number.isFinite(rawDelta)) return false;
+            const deltaAbs = Math.abs(rawDelta);
             if (filters.minDelta != null && deltaAbs < filters.minDelta) return false;
             if (filters.maxDelta != null && deltaAbs > filters.maxDelta) return false;
         }
@@ -518,28 +494,42 @@ export default function ScannerPage() {
                     .map(([, sig]) => sig)
                     .slice(0, 3);
 
+                const minDte = Math.min(...items.map((it) => it.dte ?? 999));
+                const minPremio = Math.min(...items.map((it) => it.preco_tela ?? it.premio_est ?? 999));
+                const maxRr = Math.max(...items.map((it) => it.rr_alvo1 ?? 0));
+
                 return {
                     ticker: tk,
                     nome: items[0].nome,
                     tipoSinal: items[0].tipo_sinal,
                     setupLabel: items[0].setup_operacional_label,
                     scoreMedio,
+                    minDte,
+                    minPremio,
+                    maxRr,
                     items,
                     vencComparativo,
                 };
             })
-            .sort((a, b) => b.scoreMedio - a.scoreMedio);
-    }, [visiveis]);
+            .sort((a, b) => {
+                if (sortBy === 'dte') return a.minDte - b.minDte;
+                if (sortBy === 'premio') return a.minPremio - b.minPremio;
+                if (sortBy === 'rr') return b.maxRr - a.maxRr;
+                return b.scoreMedio - a.scoreMedio;
+            });
+    }, [visiveis, sortBy]);
 
     // Sinal selecionado para o painel lateral "Análise da oportunidade"
     const selectedSignal = useMemo(() => {
         if (visiveis.length === 0) return null;
         if (selectedUid) {
-            const found = visiveis.find((s, i) => getSignalUid(s, i) === selectedUid);
+            const found = visiveis.find((s) => getSignalUid(s) === selectedUid);
             if (found) return found;
         }
         return visiveis[0];
     }, [visiveis, selectedUid]);
+
+    const demoSignals = useMemo(() => getDemoSignals(3), []);
 
     const ativosUnicos = useMemo(() => new Set(results.map((s) => s.ticker)).size, [results]);
     const altaQualidadeCount = useMemo(
@@ -707,7 +697,7 @@ export default function ScannerPage() {
                 </div>
             )}
 
-            {backendStatus === 'offline' && (
+            {backendStatus === 'offline' && results.length === 0 && (
                 <div className="space-y-4">
                     <div className="rounded-2xl bg-white border border-rose-300 p-4 flex items-center justify-between gap-4">
                         <div className="flex items-center gap-3">
@@ -722,8 +712,8 @@ export default function ScannerPage() {
                         </button>
                     </div>
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                        {DEMO_SIGNALS.map((signal) => (
-                            <SignalCard key={signal.ticker} signal={signal} />
+                        {demoSignals.map((signal) => (
+                            <SignalCard key={getSignalUid(signal)} signal={signal} />
                         ))}
                     </div>
                 </div>
@@ -865,7 +855,7 @@ export default function ScannerPage() {
                                                 <th className="py-2 px-2">Ativo</th>
                                                 <th className="py-2 px-2">Série B3</th>
                                                 <th className="py-2 px-2">Dir.</th>
-                                                <th className="py-2 px-2">Série</th>
+                                                <th className="py-2 px-2">Moneyness</th>
                                                 <th className="py-2 px-2">Venc.</th>
                                                 <th className="py-2 px-2 text-right">Strike</th>
                                                 <th className="py-2 px-2 text-right">Prêmio</th>
@@ -876,13 +866,13 @@ export default function ScannerPage() {
                                         </thead>
                                         <tbody className="divide-y divide-slate-100 text-xs font-mono text-dw-ink">
                                             {visiveis.map((sig, idx) => {
-                                                const uid = getSignalUid(sig, idx);
+                                                const uid = getSignalUid(sig);
                                                 const isSel = selectedSignal && getSignalUid(selectedSignal) === uid;
                                                 const isCall = sig.tipo_sinal === 'CALL';
                                                 const premio = sig.preco_tela ?? sig.premio_est;
                                                 return (
                                                     <tr
-                                                        key={uid}
+                                                        key={`${uid}::${idx}`}
                                                         onClick={() => setSelectedUid(uid)}
                                                         className={`cursor-pointer transition-colors ${
                                                             isSel ? 'bg-blue-50 font-bold' : 'hover:bg-slate-50'
@@ -1021,8 +1011,8 @@ export default function ScannerPage() {
                                                                             <thead>
                                                                                 <tr className="border-b border-slate-200">
                                                                                     <th className="py-1.5 pr-1 font-bold text-dw-ink">Métrica</th>
-                                                                                    {grupo.vencComparativo.map((vSig, vi) => {
-                                                                                        const vUid = getSignalUid(vSig, vi);
+                                                                                    {grupo.vencComparativo.map((vSig) => {
+                                                                                        const vUid = getSignalUid(vSig);
                                                                                         const active = selectedSignal && getSignalUid(selectedSignal) === vUid;
                                                                                         return (
                                                                                             <th key={vUid} className="py-1.5 px-1 text-center">
@@ -1113,12 +1103,12 @@ export default function ScannerPage() {
                                                             <div className={hasMultiVenc ? 'lg:col-span-8 space-y-3' : 'space-y-3'}>
                                                                 {grupo.items.map((signal, idx) => {
                                                                     const vKey = getSignalVencimentoKey(signal);
-                                                                    const uid = getSignalUid(signal, idx);
+                                                                    const uid = getSignalUid(signal);
                                                                     const grupoSeries = seriesPorGrupo.get(`${signal.ticker}::${vKey}`) ?? [];
                                                                     const isSel = selectedSignal != null && getSignalUid(selectedSignal) === uid;
                                                                     return (
                                                                         <SignalCard
-                                                                            key={uid}
+                                                                            key={`${uid}::${idx}`}
                                                                             signal={signal}
                                                                             seriesComparativo={grupoSeries}
                                                                             selected={isSel}
@@ -1139,7 +1129,7 @@ export default function ScannerPage() {
                     </div>
 
                     {/* Coluna Lateral Sticky (4 cols): Análise da Oportunidade */}
-                    <div className="xl:col-span-4 xl:sticky xl:top-6">
+                    <div className="xl:col-span-4 xl:sticky xl:top-[126px]">
                         <OpportunityInspector signal={selectedSignal} />
                     </div>
                 </div>

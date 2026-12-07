@@ -146,7 +146,14 @@ function formatVolumeAcoes(volK: number): string {
 function parseOptionalNumber(raw: string): number | null {
     if (raw.trim() === '') return null;
     const n = Number(raw);
-    return Number.isFinite(n) ? n : null;
+    return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+function formatDteRangeLabel(minDTE: number | null, maxDTE: number | null): string {
+    if (minDTE != null && maxDTE != null) return `DTE ${minDTE}–${maxDTE}d`;
+    if (minDTE != null) return `DTE ≥ ${minDTE}d`;
+    if (maxDTE != null) return `DTE ≤ ${maxDTE}d`;
+    return 'DTE';
 }
 
 export function contarFiltrosAvancadosAtivos(f: ScannerFiltersState): number {
@@ -337,7 +344,7 @@ export default function ScannerFilterPanel({
         if (filters.minDTE != null || filters.maxDTE != null) {
             chips.push({
                 id: 'dte',
-                label: `DTE ${filters.minDTE ?? 0}–${filters.maxDTE ?? 90}d`,
+                label: formatDteRangeLabel(filters.minDTE, filters.maxDTE),
                 onRemove: () => onPatch({ minDTE: null, maxDTE: null }),
             });
         }
@@ -500,7 +507,7 @@ export default function ScannerFilterPanel({
                     role="group"
                     aria-label="Filtrar oportunidades por setor"
                 >
-                    {Object.keys(SECTORS).map((sec) => {
+                    {([...Object.keys(SECTORS), ...((sectorCounts['Outros'] ?? 0) > 0 ? ['Outros'] : [])]).map((sec) => {
                         const active = filters.setor === sec;
                         const count = sectorCounts[sec] ?? 0;
                         return (
@@ -520,7 +527,7 @@ export default function ScannerFilterPanel({
                                 <span>{sec}</span>
                                 {count > 0 && (
                                     <span
-                                        className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold tabular-nums ${
+                                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums ${
                                             active
                                                 ? 'bg-white/20 text-white'
                                                 : 'bg-blue-50 text-blue-800'
@@ -536,7 +543,7 @@ export default function ScannerFilterPanel({
             </div>
 
             {/* ── Linha 2: Barra compacta de Dropdown Triggers ── */}
-            <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Categorias de filtro">
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Categorias de filtro">
                 {categories.map((cat) => {
                     const isOpen = openTab === cat.id;
                     const hasActive = cat.badgeCount > 0;
@@ -558,7 +565,7 @@ export default function ScannerFilterPanel({
                             <span>{cat.label}</span>
                             {hasActive && (
                                 <span
-                                    className={`text-[10px] font-extrabold px-1.5 py-0.2 rounded-full ${
+                                    className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded-full ${
                                         isOpen ? 'bg-white/20 text-white' : 'bg-blue-600 text-white'
                                     }`}
                                 >
@@ -879,7 +886,7 @@ export default function ScannerFilterPanel({
                     <SlidersHorizontal className="w-3.5 h-3.5 text-blue-600" />
                     <span>Filtros avançados: Score · DTE · Delta · Volume · Prêmio</span>
                     {avancadosAtivos > 0 && (
-                        <span className="px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-blue-600 text-white">
+                        <span className="px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-600 text-white">
                             {avancadosAtivos}
                         </span>
                     )}
@@ -934,7 +941,9 @@ export default function ScannerFilterPanel({
                                 DTE (pregões)
                             </label>
                             <span className="text-xs font-mono font-bold text-blue-700">
-                                {filters.minDTE ?? 0}–{filters.maxDTE ?? 90}d
+                                {filters.minDTE != null || filters.maxDTE != null
+                                    ? formatDteRangeLabel(filters.minDTE, filters.maxDTE).replace('DTE ', '')
+                                    : 'Qualquer'}
                             </span>
                         </div>
                         <div className="flex gap-2">

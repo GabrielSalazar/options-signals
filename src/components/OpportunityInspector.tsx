@@ -74,7 +74,7 @@ interface Props {
 }
 
 export default function OpportunityInspector({ signal, onClose }: Props) {
-    const [copied, setCopied] = useState(false);
+    const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
     if (!signal) {
         return (
@@ -92,7 +92,8 @@ export default function OpportunityInspector({ signal, onClose }: Props) {
     }
 
     const isCall = signal.tipo_sinal === 'CALL';
-    const score = signal.score_ponderado ?? (signal.score * 10 || 0);
+    const rawScore = signal.score_ponderado ?? ((signal.score ?? 0) * 10);
+    const score = Math.max(0, Math.min(100, Number.isFinite(rawScore) ? Math.round(rawScore) : 0));
     const premioBase = signal.preco_tela ?? signal.premio_est;
     const alvo1Pct = pctChange(premioBase, signal.alvo1);
     const alvo2Pct = pctChange(premioBase, signal.alvo2);
@@ -103,12 +104,17 @@ export default function OpportunityInspector({ signal, onClose }: Props) {
     const hasRealCode = Boolean(signal.ticker_opcao && !signal.ticker_opcao.startsWith('N/A'));
     const strategyRec = recommendStrategyForSignal(signal);
 
-    const handleCopy = () => {
+    const copied = Boolean(hasRealCode && copiedCode === signal.ticker_opcao);
+
+    const handleCopy = async () => {
         if (!hasRealCode) return;
+        const code = signal.ticker_opcao;
         try {
-            navigator.clipboard?.writeText(signal.ticker_opcao);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1600);
+            if (navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(code);
+                setCopiedCode(code);
+                setTimeout(() => setCopiedCode((prev) => (prev === code ? null : prev)), 1600);
+            }
         } catch {
             // ignore clipboard errors
         }
@@ -236,7 +242,7 @@ export default function OpportunityInspector({ signal, onClose }: Props) {
                     </div>
                     <div className="rounded-lg border border-slate-200 bg-slate-50/80 px-2 py-1.5 text-center">
                         <p className="text-[9px] font-bold uppercase text-dw-ink">
-                            {signal.roc_10 != null ? 'ROC 10d' : 'ATR'}
+                            {signal.roc_10 != null ? 'ROC 10d' : 'Estic. ATR'}
                         </p>
                         <p className="font-mono text-xs font-extrabold text-dw-ink mt-0.5">
                             {signal.roc_10 != null
@@ -251,7 +257,11 @@ export default function OpportunityInspector({ signal, onClose }: Props) {
                         <p
                             className="font-mono text-xs font-extrabold mt-0.5"
                             style={{
-                                color: signal.cmf_z != null && signal.cmf_z > 0 ? '#047857' : '#111218',
+                                color:
+                                    signal.cmf_z != null &&
+                                    ((isCall && signal.cmf_z > 0) || (!isCall && signal.cmf_z < 0))
+                                        ? '#047857'
+                                        : '#111218',
                             }}
                         >
                             {signal.cmf_z != null
@@ -420,7 +430,9 @@ export default function OpportunityInspector({ signal, onClose }: Props) {
                             <div className="flex justify-between">
                                 <span className="text-dw-ink">POP (est.)</span>
                                 <span className="font-mono font-bold text-dw-ink">
-                                    {(signal.greeks.prob_profit * 100).toFixed(0)}%
+                                    {signal.greeks.prob_profit != null && Number.isFinite(signal.greeks.prob_profit)
+                                        ? `${(signal.greeks.prob_profit * 100).toFixed(0)}%`
+                                        : '—'}
                                 </span>
                             </div>
                             <div className="flex justify-between">
@@ -455,8 +467,8 @@ export default function OpportunityInspector({ signal, onClose }: Props) {
                 const strike = signal.strike_ref;
                 const premio = premioBase;
                 const qty = 100;
-                const lo = Math.max(0.5, Math.min(spot, strike) * 0.8);
-                const hi = Math.max(spot, strike) * 1.2;
+                const lo = Math.max(0.01, Math.min(spot, strike) * 0.8);
+                const hi = Math.max(lo + 0.5, Math.max(spot, strike) * 1.2);
                 const steps = 40;
                 const xs: number[] = [];
                 const ys: number[] = [];

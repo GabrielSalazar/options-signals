@@ -90,9 +90,9 @@ function formatStrikeLabel(signal: Signal): string {
         return 'Strike (ATM)'
     }
     if (signal.moneyness === 'ITM' || (dist != null && dist < 0)) {
-        return `Strike (${Math.abs(dist ?? 0).toFixed(0)}% ITM)`
+        return dist != null ? `Strike (${Math.abs(dist).toFixed(0)}% ITM)` : 'Strike (ITM)'
     }
-    return `Strike (${dist?.toFixed(0)}% OTM)`
+    return dist != null && Number.isFinite(dist) ? `Strike (${dist.toFixed(0)}% OTM)` : 'Strike (OTM)'
 }
 
 function PerfilStrip({ signal }: { signal: Signal }) {
@@ -141,12 +141,14 @@ export default function SignalCard({
     const isCall = signal.tipo_sinal === 'CALL'
     const accentColor = isCall ? '#047857' : '#DC2626'
 
-    const handleCopyTicker = (code: string, e: React.MouseEvent) => {
+    const handleCopyTicker = async (code: string, e: React.MouseEvent) => {
         e.stopPropagation()
         try {
-            navigator.clipboard?.writeText(code)
-            setCopiedCode(code)
-            setTimeout(() => setCopiedCode((prev) => (prev === code ? null : prev)), 1500)
+            if (navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(code)
+                setCopiedCode(code)
+                setTimeout(() => setCopiedCode((prev) => (prev === code ? null : prev)), 1500)
+            }
         } catch {
             // ignore clipboard errors in restricted environments
         }
@@ -169,8 +171,8 @@ export default function SignalCard({
         : signal.vxbr > 30 ? 'var(--dw-red)' : signal.vxbr > 25 ? '#B45309' : 'var(--dw-ink)'
     const divergAlta = signal.divergencia_premio_pct != null && signal.divergencia_premio_pct > 15
 
-    const confidenceScore = signal.score_ponderado ?? (signal.score * 10 || 0)
-    const scorePct = Math.max(0, Math.min(100, confidenceScore))
+    const confidenceScore = signal.score_ponderado ?? ((signal.score ?? 0) * 10)
+    const scorePct = Math.max(0, Math.min(100, Number.isFinite(confidenceScore) ? Math.round(confidenceScore) : 0))
     const scoreTone = scorePct >= 75
         ? { bg: '#ECFDF5', border: '#A7F3D0', text: '#047857' }
         : scorePct >= 55
@@ -315,7 +317,7 @@ export default function SignalCard({
                                 Score
                             </span>
                             <div className="font-mono font-extrabold text-lg leading-tight mt-0.5" style={{ color: scoreTone.text }}>
-                                {confidenceScore}
+                                {scorePct}
                                 <span className="text-dw-ink text-xs font-medium">/100</span>
                             </div>
                         </div>
@@ -643,7 +645,11 @@ export default function SignalCard({
                                     R$ {signal.stop?.toFixed(2)}
                                 </p>
                                 <p className="text-[10px] font-mono text-dw-ink">
-                                    {signal.stop_pct != null ? `${signal.stop_pct.toFixed(0)}%` : '-43%'}
+                                    {signal.stop_pct != null
+                                        ? `${signal.stop_pct.toFixed(0)}%`
+                                        : premioRef && premioRef > 0 && signal.stop != null
+                                            ? `${(((signal.stop - premioRef) / premioRef) * 100).toFixed(0)}%`
+                                            : '—'}
                                 </p>
                             </div>
                         </div>
@@ -814,7 +820,7 @@ export default function SignalCard({
                                         fech. anterior
                                     </span>
                                 </div>
-                                <div className="grid grid-cols-4 gap-2 text-center">
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
                                     <div>
                                         <p className="text-[9px] uppercase text-dw-ink">OI</p>
                                         <p className="font-mono font-bold text-dw-ink">
@@ -916,7 +922,11 @@ export default function SignalCard({
                                     </div>
                                     <div>
                                         <p className="text-[9px] uppercase text-dw-ink">POP</p>
-                                        <p className="font-mono font-bold text-dw-ink">{(signal.greeks.prob_profit * 100)?.toFixed(0)}%</p>
+                                        <p className="font-mono font-bold text-dw-ink">
+                                            {signal.greeks.prob_profit != null && Number.isFinite(signal.greeks.prob_profit)
+                                                ? `${(signal.greeks.prob_profit * 100).toFixed(0)}%`
+                                                : '—'}
+                                        </p>
                                     </div>
                                     <div>
                                         <p className="text-[9px] uppercase text-dw-ink">HV 20d</p>
@@ -1066,41 +1076,30 @@ export default function SignalCard({
                     </Link>
                 </div>
 
-                {/* ── 8. FOOTER: Detalhamento técnico | Simular | Ver Detalhes ↓ ── */}
+                {/* ── 8. FOOTER: Detalhamento técnico | Ver Detalhes ↓ ── */}
                 <div className="mt-auto pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-xs font-bold text-dw-ink">
                         <BarChart3 className="w-3.5 h-3.5 text-blue-600" />
                         Detalhamento técnico
                     </span>
-                    <div className="flex items-center gap-1.5">
-                        <Link
-                            href={buildMontagemUrl(signal, strategyRec.templateKey)}
-                            onClick={(e) => e.stopPropagation()}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-dw-ink transition-colors"
-                            title={`Abrir ${strategyRec.name} no Simulador de Montagem B3`}
-                        >
-                            <Layers className="w-3 h-3 text-blue-600" />
-                            Simular
-                        </Link>
-                        <button
-                            type="button"
-                            className="inline-flex items-center gap-1 px-3 py-1 rounded-lg border border-blue-200 bg-blue-50/60 hover:bg-blue-100/70 text-xs font-semibold text-blue-700 transition-colors"
-                            onClick={(e) => {
-                                e.stopPropagation()
-                                setExpanded(!expanded)
-                            }}
-                        >
-                            {expanded ? (
-                                <>
-                                    Recolher <ChevronUp className="w-3.5 h-3.5" />
-                                </>
-                            ) : (
-                                <>
-                                    Ver Detalhes <ChevronDown className="w-3.5 h-3.5" />
-                                </>
-                            )}
-                        </button>
-                    </div>
+                    <button
+                        type="button"
+                        className="inline-flex items-center gap-1 px-3 py-1 rounded-lg border border-blue-200 bg-blue-50/60 hover:bg-blue-100/70 text-xs font-semibold text-blue-700 transition-colors"
+                        onClick={(e) => {
+                            e.stopPropagation()
+                            setExpanded(!expanded)
+                        }}
+                    >
+                        {expanded ? (
+                            <>
+                                Recolher <ChevronUp className="w-3.5 h-3.5" />
+                            </>
+                        ) : (
+                            <>
+                                Ver Detalhes <ChevronDown className="w-3.5 h-3.5" />
+                            </>
+                        )}
+                    </button>
                 </div>
             </div>
         </article>

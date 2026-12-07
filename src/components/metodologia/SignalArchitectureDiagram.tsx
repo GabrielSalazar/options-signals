@@ -290,7 +290,7 @@ export default function SignalArchitectureDiagram() {
             <div className="rounded-xl border border-slate-800 bg-[#0F2440] text-white p-3.5 space-y-1.5">
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-white/15 text-blue-100">
-                  Etapas 09–10
+                  Pós-Emissão
                 </span>
                 <Database className="w-4 h-4 text-blue-200" />
               </div>
@@ -411,19 +411,19 @@ export default function SignalArchitectureDiagram() {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-[11px]">
               <div className="rounded-lg bg-white border border-rose-200 p-2.5">
                 <span className="font-mono font-extrabold text-rose-700 block">VETO_BW</span>
-                <span className="text-dw-ink">Bollinger comprimido sem confirmação direcional</span>
+                <span className="text-dw-ink">Bollinger Bandwidth &gt; 25% (volatilidade já expandida / prêmio caro)</span>
               </div>
               <div className="rounded-lg bg-white border border-rose-200 p-2.5">
-                <span className="font-mono font-extrabold text-rose-700 block">VETO_EST</span>
-                <span className="text-dw-ink">Preço esticado &gt; 2,5× ATR da EMA21 (risco de reversão)</span>
+                <span className="font-mono font-extrabold text-rose-700 block">VETO_ADX / SUPERTREND</span>
+                <span className="text-dw-ink">Tendência forte contra o sinal (ADX ≥ 25) ou SuperTrend oposto</span>
               </div>
               <div className="rounded-lg bg-white border border-rose-200 p-2.5">
-                <span className="font-mono font-extrabold text-rose-700 block">VETO_CHOP / KER</span>
-                <span className="text-dw-ink">Mercado lateral/serrote (CHOP &gt; 61,8 ou KER &lt; 0,25)</span>
+                <span className="font-mono font-extrabold text-rose-700 block">VETO_EST / CHOP</span>
+                <span className="text-dw-ink">Preço esticado &gt; 2,5× ATR ou mercado lateral (CHOP &gt; 61,8 / KER &lt; 0,25)</span>
               </div>
               <div className="rounded-lg bg-white border border-rose-200 p-2.5">
                 <span className="font-mono font-extrabold text-rose-700 block">VETO_IV / LIQUIDEZ</span>
-                <span className="text-dw-ink">IV Rank extremo, OI baixo, spread largo ou dia de COPOM</span>
+                <span className="text-dw-ink">IV Rank extremo, OI baixo, spread largo ou dia de evento (COPOM)</span>
               </div>
             </div>
           </div>

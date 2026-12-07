@@ -87,10 +87,8 @@ export default function MetodologiaPage() {
 
   return (
     <div className="min-h-screen bg-[#F5F7FA] text-dw-ink pb-16">
-      {/* =====================================================================
-          STICKY TOP BAR (Identidade institucional Scanner & Montagem)
-          ===================================================================== */}
-      <div className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 shadow-sm">
+      {/* Institutional Top Bar */}
+      <div className="bg-white border-b border-slate-200 shadow-sm">
         <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-lg bg-[#0F2440] text-white flex items-center justify-center shadow-sm">
@@ -161,7 +159,8 @@ export default function MetodologiaPage() {
               {TRIGGERS_CATALOG.length}
             </div>
             <div className="text-xs font-medium text-dw-ink/75 mt-1">
-              27 CALL (`G1–G28`) · 27 PUT (`B1–B28`)
+              27 CALL (<code className="font-mono font-bold">G1–G28</code>) · 27 PUT (
+              <code className="font-mono font-bold">B1–B28</code>)
             </div>
           </div>
 
@@ -387,15 +386,32 @@ export default function MetodologiaPage() {
                   ))}
                 </div>
 
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Buscar ID (ex: G9, B24, VWAP)..."
-                    className="h-8 pl-8 pr-3 w-64 rounded-lg border border-slate-300 bg-white text-xs font-medium text-dw-ink"
-                  />
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative flex-1 sm:flex-initial">
+                    <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      aria-label="Buscar gatilho por ID ou texto"
+                      placeholder="Buscar ID (ex: G9, B24, VWAP)..."
+                      className="h-8 pl-8 pr-3 w-full sm:w-64 rounded-lg border border-slate-300 bg-white text-xs font-medium text-dw-ink"
+                    />
+                  </div>
+                  {(dirFilter !== 'ALL' || famFilter !== 'ALL' || layerFilter !== 'ALL' || query.trim() !== '') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDirFilter('ALL');
+                        setFamFilter('ALL');
+                        setLayerFilter('ALL');
+                        setQuery('');
+                      }}
+                      className="h-8 px-2.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-blue-700"
+                    >
+                      Limpar filtros
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -451,6 +467,26 @@ export default function MetodologiaPage() {
             </div>
 
             {/* Trigger Cards Grid */}
+            {filteredTriggers.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center space-y-2.5">
+                <p className="text-sm font-extrabold text-dw-ink">Nenhum gatilho encontrado para essa combinação</p>
+                <p className="text-xs text-dw-ink/75">
+                  Tente remover um dos filtros de direção, família ou camada para visualizar os gatilhos disponíveis.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDirFilter('ALL');
+                    setFamFilter('ALL');
+                    setLayerFilter('ALL');
+                    setQuery('');
+                  }}
+                  className="inline-flex items-center px-3.5 py-1.5 rounded-lg bg-[#0F2440] text-white text-xs font-bold hover:bg-[#1a365d]"
+                >
+                  Limpar filtros
+                </button>
+              </div>
+            ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
               {filteredTriggers.map((t) => {
                 const layerInfo = LAYER_LABELS[t.layer];
@@ -512,6 +548,7 @@ export default function MetodologiaPage() {
                 );
               })}
             </div>
+            )}
           </div>
         )}
 
