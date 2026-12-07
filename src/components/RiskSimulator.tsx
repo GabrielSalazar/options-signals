@@ -87,10 +87,10 @@ export default function RiskSimulator({ legs, S0, T, sigma, r, q, stockUnits }: 
 
   return (
     <div className="risk-simulator mt-8 bg-white border border-dw-rule rounded-xl p-6 shadow-sm">
-      <div className="mb-6 border-b-2 border-dw-ink pb-2">
-        <h2 className="text-xl font-serif text-dw-ink mb-1">Risk Management & Monte Carlo</h2>
-        <p className="text-sm text-dw-ink-muted">
-          Simulação com {numPaths.toLocaleString()} caminhos via Movimento Browniano Geométrico.
+      <div className="mb-6 border-b border-slate-200 pb-3">
+        <h2 className="text-base font-extrabold tracking-tight text-dw-ink mb-1">Gestão de Risco &amp; Monte Carlo</h2>
+        <p className="text-xs font-medium text-dw-ink/75">
+          Simulação com {numPaths.toLocaleString('pt-BR')} caminhos via Movimento Browniano Geométrico.
         </p>
       </div>
 
@@ -102,7 +102,7 @@ export default function RiskSimulator({ legs, S0, T, sigma, r, q, stockUnits }: 
               <span>Caminhos (N)</span>
               <span className="font-mono font-bold text-dw-blue">{numPaths.toLocaleString()}</span>
             </div>
-            <Slider value={[numPaths]} min={1000} max={50000} step={1000} onValueChange={([v]) => setNumPaths(v)} />
+            <Slider aria-label="Número de caminhos Monte Carlo" value={[numPaths]} min={1000} max={50000} step={1000} onValueChange={([v]) => setNumPaths(v)} />
           </div>
           <div className="my-4"></div>
           <div className="flex flex-col gap-2">
@@ -110,12 +110,12 @@ export default function RiskSimulator({ legs, S0, T, sigma, r, q, stockUnits }: 
               <span>Drift Esperado (μ)</span>
               <span className="font-mono font-bold text-dw-blue">{mu}% a.a.</span>
             </div>
-            <Slider value={[mu]} min={-50} max={50} step={1} onValueChange={([v]) => setMu(v)} />
+            <Slider aria-label="Drift esperado anual" value={[mu]} min={-50} max={50} step={1} onValueChange={([v]) => setMu(v)} />
           </div>
         </div>
 
         <div className="lg:col-span-3 grid grid-cols-2 md:grid-cols-4 gap-3">
-          <StatCard label="Win Rate" value={`${(result.winRate * 100).toFixed(1)}%`} color={result.winRate > 0.5 ? 'var(--dw-green)' : 'var(--dw-ink)'} />
+          <StatCard label="Taxa de Acerto" value={`${(result.winRate * 100).toFixed(1)}%`} color={result.winRate > 0.5 ? 'var(--dw-green)' : 'var(--dw-ink)'} />
           <StatCard label="PnL Médio Estimado" value={fmtCcy(result.meanPnl)} color={result.meanPnl > 0 ? 'var(--dw-green)' : 'var(--dw-red)'} />
           <StatCard label="VaR (95%)" value={fmtCcy(result.var95)} color="var(--dw-red)" desc="Pior caso (5%)" />
           <StatCard label="CVaR (95%)" value={fmtCcy(result.cvar95)} color="var(--dw-red)" desc="Média do 5% pior" />
@@ -143,7 +143,7 @@ export default function RiskSimulator({ legs, S0, T, sigma, r, q, stockUnits }: 
           <ResponsiveContainer width="100%" height="90%">
             <BarChart data={histogramData} margin={{ top: 10, right: 10, bottom: 5, left: 0 }}>
               <CartesianGrid strokeDasharray="3 3" opacity={0.4} />
-              <XAxis dataKey="pnl" fontSize={10} tickFormatter={(v) => `R$${Math.round(v)}`} />
+              <XAxis dataKey="pnl" type="number" domain={['dataMin', 'dataMax']} fontSize={10} tickFormatter={(v) => `R$${Math.round(Number(v))}`} />
               <YAxis fontSize={10} />
               <Tooltip cursor={{ fill: 'rgba(0,0,0,0.05)' }} formatter={(val: number | string | undefined) => [val ?? '—', 'Frequência'] as [number | string, string]} labelFormatter={(l: ReactNode) => `PnL: R$ ${Number(l).toFixed(2)}`} contentStyle={{ fontSize: 11 }} />
               <ReferenceLine x={0} stroke="var(--dw-ink)" strokeDasharray="3 3" />
@@ -164,9 +164,9 @@ export default function RiskSimulator({ legs, S0, T, sigma, r, q, stockUnits }: 
 function StatCard({ label, value, color, desc }: { label: string; value: string; color: string; desc?: string }) {
   return (
     <div className="bg-dw-bg-soft border border-dw-rule-soft rounded-xl p-4 flex flex-col justify-center text-center">
-      <div className="text-[11px] text-dw-ink-muted mb-1 uppercase font-bold tracking-widest">{label}</div>
+      <div className="text-[11px] text-dw-ink/75 mb-1 uppercase font-bold tracking-wider">{label}</div>
       <div className="text-xl font-mono font-bold" style={{ color }}>{value}</div>
-      {desc && <div className="text-[10px] text-dw-ink-light mt-1">{desc}</div>}
+      {desc && <div className="text-[11px] text-dw-ink/70 mt-1">{desc}</div>}
     </div>
   );
 }

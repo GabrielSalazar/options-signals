@@ -61,4 +61,13 @@ describe('calendario-eventos', () => {
     expect(events.find((e) => e.id === 'payroll-2027-01-08')).toBeDefined();
     expect(events.find((e) => e.id === 'payroll-2027-01-01')).toBeUndefined();
   });
+
+  it('antecipa vencimentos e PTAX quando caem em feriado nacional B3', () => {
+    // 20/11/2026 = Consciência Negra (3ª sexta) -> antecipa para 19/11/2026
+    expect(thirdFridayIso(2026, 10)).toBe('2026-11-19');
+    const events2026 = generateMarketCalendarEvents([2026]);
+    expect(events2026.find((e) => e.id === 'venc-mensal-2026-11-19')).toBeDefined();
+    // 31/12/2026 sem pregão na B3 -> PTAX antecipa para 30/12/2026
+    expect(events2026.find((e) => e.id === 'venc-dol-2026-12-30')).toBeDefined();
+  });
 });

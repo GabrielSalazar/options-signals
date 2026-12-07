@@ -65,10 +65,32 @@ const IMPACT_STYLE: Record<EventImpact, { label: string; badge: string; dot: str
   },
 };
 
+function isValidImpact(val: unknown): val is EventImpact {
+  return val === 'critico' || val === 'alto' || val === 'medio';
+}
+
 function loadCustomEvents(): MarketCalendarEvent[] {
   if (typeof window === 'undefined') return [];
   try {
-    return JSON.parse(localStorage.getItem(CUSTOM_EVENTS_KEY) || '[]') as MarketCalendarEvent[];
+    const raw = window.localStorage.getItem(CUSTOM_EVENTS_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (item): item is MarketCalendarEvent =>
+          Boolean(item) &&
+          typeof item === 'object' &&
+          typeof (item as MarketCalendarEvent).id === 'string' &&
+          typeof (item as MarketCalendarEvent).date === 'string' &&
+          /^\d{4}-\d{2}-\d{2}$/.test((item as MarketCalendarEvent).date) &&
+          typeof (item as MarketCalendarEvent).title === 'string'
+      )
+      .map((item) => ({
+        ...item,
+        impact: isValidImpact(item.impact) ? item.impact : 'medio',
+        affectedSectors: Array.isArray(item.affectedSectors) ? item.affectedSectors : [],
+      }));
   } catch {
     return [];
   }
@@ -124,9 +146,12 @@ function dtoToCalendarEvent(dto: AutoCorporateEventDto): MarketCalendarEvent {
 
 export default function CalendarioPage() {
   const todayIso = useMemo(() => todayIsoLocal(), []);
-  const nowDate = useMemo(() => new Date(), []);
+  const [initYear, initMonth] = useMemo(() => {
+    const [y, m] = todayIso.split('-').map(Number);
+    return [y || 2026, (m || 12) - 1];
+  }, [todayIso]);
 
-  const [customEvents, setCustomEvents] = useState<MarketCalendarEvent[]>(() => loadCustomEvents());
+  const [customEvents, setCustomEvents] = useState<MarketCalendarEvent[]>([]);
   const [autoEvents, setAutoEvents] = useState<MarketCalendarEvent[]>([]);
   const [autoLoading, setAutoLoading] = useState(true);
   const [lookupTicker, setLookupTicker] = useState('');
@@ -136,8 +161,8 @@ export default function CalendarioPage() {
   const [catFilter, setCatFilter] = useState<'all' | EventCategory>('all');
   const [impactFilter, setImpactFilter] = useState<'all' | EventImpact>('all');
   const [monthYear, setMonthYear] = useState({
-    year: nowDate.getFullYear(),
-    month0: nowDate.getMonth(),
+    year: initYear,
+    month0: initMonth,
   });
   const [selectedDayIso, setSelectedDayIso] = useState<string | null>(null);
 
@@ -149,13 +174,21 @@ export default function CalendarioPage() {
   const [formImpact, setFormImpact] = useState<EventImpact>('alto');
   const [formNote, setFormNote] = useState('');
 
-  const fetchAutoEvents = useCallback(async (tickersCsv?: string) => {
+  const fetchAutoEvents = useCallback(async (tickersCsv?: string, signal?: AbortSignal) => {
     setAutoLoading(true);
     setLookupMsg(null);
     try {
       const qs = tickersCsv ? `?tickers=${encodeURIComponent(tickersCsv)}` : '';
-      const res = await fetch(`/api/market/events${qs}`, { cache: 'no-store' });
-      if (!res.ok) return;
+      const res = await fetch(`/api/market/events${qs}`, { cache: 'no-store', signal });
+      if (!res.ok) {
+        if (tickersCsv) {
+          const body = (await res.json().catch(() => ({}))) as { error?: string };
+          setLookupMsg(
+            body.error ?? `Serviço de eventos corporativos indisponível (HTTP ${res.status}).`
+          );
+        }
+        return;
+      }
       const data = (await res.json()) as { events?: AutoCorporateEventDto[] };
       const mapped = (data.events ?? []).map(dtoToCalendarEvent);
       setAutoEvents((prev) => {
@@ -171,7 +204,8 @@ export default function CalendarioPage() {
             : `Nenhum balanço ou data-ex futura divulgada para ${tickersCsv.toUpperCase()} no momento.`
         );
       }
-    } catch {
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') return;
       if (tickersCsv) {
         setLookupMsg(`Não foi possível consultar eventos de ${tickersCsv.toUpperCase()} agora.`);
       }
@@ -181,21 +215,39 @@ export default function CalendarioPage() {
   }, []);
 
   useEffect(() => {
+    const controller = new AbortController();
     const t = setTimeout(() => {
-      void fetchAutoEvents();
+      setCustomEvents(loadCustomEvents());
+      void fetchAutoEvents(undefined, controller.signal);
     }, 0);
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(t);
+      controller.abort();
+    };
   }, [fetchAutoEvents]);
 
   const allEvents = useMemo(() => {
-    const base = generateMarketCalendarEvents([2026, 2027]);
-    return [...base, ...autoEvents, ...customEvents].sort((a, b) => a.date.localeCompare(b.date));
-  }, [autoEvents, customEvents]);
+    const years = Array.from(new Set([initYear, initYear + 1, monthYear.year]));
+    const base = generateMarketCalendarEvents(years);
+    const impactRank: Record<EventImpact, number> = { critico: 0, alto: 1, medio: 2 };
+    return [...base, ...autoEvents, ...customEvents].sort((a, b) => {
+      const dCmp = a.date.localeCompare(b.date);
+      if (dCmp !== 0) return dCmp;
+      const iCmp = (impactRank[a.impact] ?? 2) - (impactRank[b.impact] ?? 2);
+      if (iCmp !== 0) return iCmp;
+      return (a.timeBrt ?? '99h').localeCompare(b.timeBrt ?? '99h');
+    });
+  }, [autoEvents, customEvents, initYear, monthYear.year]);
 
-  // KPIs de Radar
+  // KPIs de Radar (captura TODOS os eventos críticos na mesma data — ex.: Super Quarta COPOM + FOMC)
   const radar = useMemo(() => {
     const upcoming = allEvents.filter((e) => e.date >= todayIso);
-    const nextCritical = upcoming.find((e) => e.impact === 'critico') ?? upcoming[0] ?? null;
+    const firstCritical = upcoming.find((e) => e.impact === 'critico') ?? upcoming[0] ?? null;
+    const nextCriticalDayEvents = firstCritical
+      ? upcoming
+          .filter((e) => e.date === firstCritical.date && e.impact === firstCritical.impact)
+          .sort((a, b) => (a.timeBrt ?? '99h').localeCompare(b.timeBrt ?? '99h'))
+      : [];
     const nextMonthlyExp =
       upcoming.find((e) => e.id.startsWith('venc-mensal-')) ?? null;
     const highNext30 = upcoming.filter(
@@ -203,8 +255,17 @@ export default function CalendarioPage() {
         (e.impact === 'critico' || e.impact === 'alto') &&
         diffDaysIso(todayIso, e.date) <= 30
     ).length;
-    return { nextCritical, nextMonthlyExp, highNext30 };
-  }, [allEvents, todayIso]);
+    const futureAuto = autoEvents.filter((e) => e.date >= todayIso).length;
+    const futureCustom = customEvents.filter((e) => e.date >= todayIso).length;
+    return {
+      nextCritical: nextCriticalDayEvents[0] ?? null,
+      nextCriticalDayEvents,
+      nextMonthlyExp,
+      highNext30,
+      futureAuto,
+      futureCustom,
+    };
+  }, [allEvents, autoEvents, customEvents, todayIso]);
 
   const filteredEvents = useMemo(() => {
     const monthPrefix = `${monthYear.year}-${String(monthYear.month0 + 1).padStart(2, '0')}`;
@@ -293,8 +354,8 @@ export default function CalendarioPage() {
 
   return (
     <div className="min-h-screen bg-[#F5F7FA] text-dw-ink pb-16">
-      {/* Sticky Top Bar */}
-      <div className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 shadow-sm">
+      {/* Institutional Top Bar */}
+      <div className="bg-white border-b border-slate-200 shadow-sm">
         <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-lg bg-[#0F2440] text-white flex items-center justify-center shadow-sm">
@@ -352,12 +413,29 @@ export default function CalendarioPage() {
                 </span>
               )}
             </div>
-            <div className="text-sm font-extrabold mt-1.5 leading-snug">
-              {radar.nextCritical ? radar.nextCritical.title : 'Nenhum agendado'}
+            <div className="text-sm font-extrabold mt-1.5 leading-snug space-y-1">
+              {radar.nextCriticalDayEvents.length > 0 ? (
+                radar.nextCriticalDayEvents.map((ev) => (
+                  <div key={ev.id} className="leading-snug">
+                    {ev.title}
+                    {ev.timeBrt && radar.nextCriticalDayEvents.length > 1 && (
+                      <span className="ml-1.5 font-mono text-[11px] font-semibold text-blue-200">
+                        ({ev.timeBrt})
+                      </span>
+                    )}
+                  </div>
+                ))
+              ) : (
+                'Nenhum agendado'
+              )}
             </div>
             <div className="text-xs font-mono text-blue-100/90 mt-1">
               {radar.nextCritical
-                ? `${weekdayShort(radar.nextCritical.date)}, ${formatIsoBr(radar.nextCritical.date)} · ${radar.nextCritical.timeBrt ?? ''}`
+                ? `${weekdayShort(radar.nextCritical.date)}, ${formatIsoBr(radar.nextCritical.date)}${
+                    radar.nextCriticalDayEvents.length === 1 && radar.nextCritical.timeBrt
+                      ? ` · ${radar.nextCritical.timeBrt}`
+                      : ''
+                  }`
                 : '—'}
             </div>
           </div>
@@ -410,10 +488,10 @@ export default function CalendarioPage() {
               </button>
             </div>
             <div className="text-2xl font-extrabold text-blue-700 tabular-nums mt-1">
-              {autoEvents.length + customEvents.length}
+              {radar.futureAuto + radar.futureCustom}
             </div>
             <div className="text-[11px] font-medium text-dw-ink/75 mt-1">
-              {autoEvents.length} automático(s) · {customEvents.length} manual(is)
+              {radar.futureAuto} automático(s) · {radar.futureCustom} manual(is) futuros
             </div>
           </div>
         </section>
@@ -672,72 +750,74 @@ export default function CalendarioPage() {
 
         {/* Visual Monthly Grid */}
         {viewMode === 'month' && (
-          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
-            <div className="grid grid-cols-7 gap-1.5 text-center text-[11px] font-extrabold uppercase text-dw-ink/70">
-              {['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((d) => (
-                <div key={d} className="py-1">
-                  {d}
-                </div>
-              ))}
-            </div>
+          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm overflow-x-auto">
+            <div className="min-w-[600px] space-y-3">
+              <div className="grid grid-cols-7 gap-1.5 text-center text-[11px] font-extrabold uppercase text-dw-ink/70">
+                {['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map((d) => (
+                  <div key={d} className="py-1">
+                    {d}
+                  </div>
+                ))}
+              </div>
 
-            <div className="grid grid-cols-7 gap-1.5">
-              {monthCells.map((iso, idx) => {
-                if (!iso) {
-                  return <div key={`empty-${idx}`} className="h-20 rounded-xl bg-slate-50/50" />;
-                }
-                const dayEvs = eventsByDate.get(iso) ?? [];
-                const isToday = iso === todayIso;
-                const isSelected = iso === selectedDayIso;
-                const dayNum = Number(iso.slice(8, 10));
+              <div className="grid grid-cols-7 gap-1.5">
+                {monthCells.map((iso, idx) => {
+                  if (!iso) {
+                    return <div key={`empty-${idx}`} className="h-20 rounded-xl bg-slate-50/50" />;
+                  }
+                  const dayEvs = eventsByDate.get(iso) ?? [];
+                  const isToday = iso === todayIso;
+                  const isSelected = iso === selectedDayIso;
+                  const dayNum = Number(iso.slice(8, 10));
 
-                return (
-                  <button
-                    key={iso}
-                    type="button"
-                    onClick={() => setSelectedDayIso((prev) => (prev === iso ? null : iso))}
-                    className={`h-20 p-2 rounded-xl border text-left flex flex-col justify-between transition ${
-                      isSelected
-                        ? 'border-blue-600 bg-blue-50/70 ring-2 ring-blue-600/20'
-                        : isToday
-                          ? 'border-[#0F2440] bg-slate-50'
-                          : 'border-slate-200 bg-white hover:border-slate-300'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span
-                        className={`text-xs font-extrabold tabular-nums ${
-                          isToday ? 'text-blue-700' : 'text-dw-ink'
-                        }`}
-                      >
-                        {dayNum}
-                      </span>
-                      {isToday && (
-                        <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-[#0F2440] text-white">
-                          Hoje
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="space-y-0.5 overflow-hidden">
-                      {dayEvs.slice(0, 2).map((ev) => (
-                        <div
-                          key={ev.id}
-                          className="flex items-center gap-1 text-[10px] font-bold text-dw-ink truncate"
+                  return (
+                    <button
+                      key={iso}
+                      type="button"
+                      onClick={() => setSelectedDayIso((prev) => (prev === iso ? null : iso))}
+                      className={`h-20 p-2 rounded-xl border text-left flex flex-col justify-between transition ${
+                        isSelected
+                          ? 'border-blue-600 bg-blue-50/70 ring-2 ring-blue-600/20'
+                          : isToday
+                            ? 'border-[#0F2440] bg-slate-50'
+                            : 'border-slate-200 bg-white hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span
+                          className={`text-xs font-extrabold tabular-nums ${
+                            isToday ? 'text-blue-700' : 'text-dw-ink'
+                          }`}
                         >
-                          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${IMPACT_STYLE[ev.impact].dot}`} />
-                          <span className="truncate">{ev.title}</span>
-                        </div>
-                      ))}
-                      {dayEvs.length > 2 && (
-                        <div className="text-[9px] font-bold text-blue-700">
-                          +{dayEvs.length - 2} mais
-                        </div>
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
+                          {dayNum}
+                        </span>
+                        {isToday && (
+                          <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-[#0F2440] text-white">
+                            Hoje
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="space-y-0.5 overflow-hidden">
+                        {dayEvs.slice(0, 2).map((ev) => (
+                          <div
+                            key={ev.id}
+                            className="flex items-center gap-1 text-[10px] font-bold text-dw-ink truncate"
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${(IMPACT_STYLE[ev.impact] ?? IMPACT_STYLE.medio).dot}`} />
+                            <span className="truncate">{ev.title}</span>
+                          </div>
+                        ))}
+                        {dayEvs.length > 2 && (
+                          <div className="text-[9px] font-bold text-blue-700">
+                            +{dayEvs.length - 2} mais
+                          </div>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </section>
         )}

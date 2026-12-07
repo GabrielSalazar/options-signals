@@ -88,9 +88,10 @@ export function instantiateLegs(def: StrategyDef, strikes: number[]): Leg[] {
   }));
 }
 
-/** Strikes default (arredondados) a partir dos offsets de S. */
+/** Strikes default (arredondados e sempre positivos >= 1) a partir dos offsets de S. */
 export function defaultStrikes(def: StrategyDef, S: number): number[] {
-  return def.strikeOffsets.map((o) => Math.round(S + o));
+  const safeS = Math.max(1, S);
+  return def.strikeOffsets.map((o) => Math.max(1, Math.round(safeS + o)));
 }
 
 // ── Registro completo (35 entradas: custom + 16 atuais + 18 novas) ────────────
@@ -318,7 +319,7 @@ export const STRATEGY_DEFS: Record<StrategyId, StrategyDef> = {
   // ── Crédito Híbridas ──
   jadeLizard: {
     id: 'jadeLizard', label: 'Jade Lizard', labelPT: 'Jade Lizard',
-    description: 'Vende put OTM + call spread de alta. Sem risco de alta se o crédito ≥ largura do call spread.',
+    description: 'Vende put OTM + trava de baixa com Call (Bear Call Spread). Sem risco de alta se o crédito ≥ largura da trava.',
     category: 'creditoHibridas', profile: 'renda', icon: '🦎', unlimitedLoss: false, stockUnits: 0,
     legs: [
       { type: 'put', side: 'short', qty: 1, strikeRef: 0 },
@@ -661,11 +662,10 @@ function analyzeExpiration(
   stockUnits: number = 0,
 ) {
   const strikes = Array.from(new Set(legs.map((l) => l.strike))).sort((a, b) => a - b);
-  const minStrike = strikes.length > 0 ? strikes[0] : S_center;
   const maxStrike = strikes.length > 0 ? strikes[strikes.length - 1] : S_center;
 
   const pointsToEval = [
-    Math.max(0.01, minStrike * 0.1),
+    0,
     ...strikes,
     maxStrike * 2,
   ];
@@ -688,13 +688,13 @@ function analyzeExpiration(
   let finalMaxProfit: number | 'Infinito' = maxP;
   let finalMaxLoss: number | 'Ilimitado'  = maxL;
 
-  // Detect infinite profit/loss via slope at extremes
-  const p0   = payoffs[0];
-  const p1   = payoffs[1];
+  // Apenas o extremo direito (S -> ∞) gera lucro ilimitado (Long Put tem piso em S = 0).
+  // Para perda descoberta na queda (ex.: Short Put / Fence), preserva a classificação 'Ilimitado'.
+  const p0 = payoffs[0];
+  const p1 = payoffs[1];
   const pend = payoffs[payoffs.length - 1];
   const pprev = payoffs[payoffs.length - 2];
 
-  if (p1    && p0.pnl   > p1.pnl   && p0.pnl   > 0) finalMaxProfit = 'Infinito';
   if (pprev && pend.pnl > pprev.pnl && pend.pnl > 0) finalMaxProfit = 'Infinito';
   if (pprev && pend.pnl < pprev.pnl && pend.pnl < 0) finalMaxLoss   = 'Ilimitado';
   if (p1    && p0.pnl   < p1.pnl   && p0.pnl   < 0) finalMaxLoss   = 'Ilimitado';

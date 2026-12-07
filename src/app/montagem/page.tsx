@@ -126,6 +126,10 @@ export default function MontagemPage() {
   const toastSeq = useRef(0);
   const userModifiedRef = useRef(false);
   const hydratedRef = useRef(false);
+  const stateRef = useRef<SimState>(state);
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
   const syncedTickersRef = useRef<Set<string>>(new Set());
   const [syncStatus, setSyncStatus] = useState<'idle' | 'syncing' | 'live' | 'offline'>('syncing');
   const [syncTime, setSyncTime] = useState<string | null>(null);
@@ -184,7 +188,9 @@ export default function MontagemPage() {
 
         const count = Object.keys(patches).length;
         if (count === 0) {
-          setSyncStatus('offline');
+          if (syncedTickersRef.current.size === 0) {
+            setSyncStatus('offline');
+          }
           if (manual) {
             pushToasts([{ msg: 'Não foi possível obter cotações reais da B3 no momento.', kind: 'warn' }]);
           }
@@ -222,6 +228,7 @@ export default function MontagemPage() {
             return next;
           });
           setDraft((prev) => {
+            if (userModifiedRef.current || prev.tpl === 'custom') return prev;
             const p = patches[prev.tk];
             if (!p) return prev;
             const step = p.spot >= 50 ? 1.0 : p.spot >= 15 ? 0.5 : 0.25;
@@ -251,7 +258,9 @@ export default function MontagemPage() {
           ]);
         }
       } catch {
-        setSyncStatus('offline');
+        if (syncedTickersRef.current.size === 0) {
+          setSyncStatus('offline');
+        }
         if (manual) {
           pushToasts([{ msg: 'Falha ao conectar com os dados reais da B3.', kind: 'warn' }]);
         }
@@ -349,20 +358,18 @@ export default function MontagemPage() {
   const mutate = useCallback(
     (fn: (s: SimState) => SimToast[] | void) => {
       userModifiedRef.current = true;
-      const pending: SimToast[] = [];
-      setState((prev) => {
-        const next = cloneState(prev);
-        const res = fn(next);
-        if (res && res.length) pending.push(...res);
-        return next;
-      });
-      if (pending.length) {
-        // Schedule toast outside state updater
-        setTimeout(() => pushToasts(pending), 0);
+      const next = cloneState(stateRef.current);
+      const res = fn(next);
+      stateRef.current = next;
+      setState(next);
+      if (res && res.length) {
+        pushToasts(res);
       }
     },
     [pushToasts]
   );
+
+  const handleCloseExecModal = useCallback(() => setExecModal(null), []);
 
   // Market simulation timer
   useEffect(() => {
@@ -613,16 +620,18 @@ export default function MontagemPage() {
       ]),
     ];
 
+    const netCashFlow = -plan.net;
+
     mutate((s) => {
       const target = s.ops.find((o) => o.id === curOp.id);
       if (!target) return;
       applyRoll(s, target, plan, `${closeText} → ${openText}`);
       return [
         {
-          msg: `${curOp.tk}: rolagem executada para ${fmtDateBr(plan.targetExp)} (${fmtBrl(plan.net, {
+          msg: `${curOp.tk}: rolagem executada para ${fmtDateBr(plan.targetExp)} (${fmtBrl(netCashFlow, {
             sign: true,
           })}).`,
-          kind: plan.net >= 0 ? 'pos' : 'warn',
+          kind: netCashFlow >= 0 ? 'pos' : 'warn',
         },
       ];
     });
@@ -630,10 +639,10 @@ export default function MontagemPage() {
     setExecModal({
       title: `Rolagem · ${curOp.tk} → ${fmtDateBr(plan.targetExp)}`,
       rows,
-      summary: `Fluxo líquido da rolagem (após taxas de ${fmtBrl(plan.fs.total)}): ${fmtBrl(plan.net, {
+      summary: `Fluxo líquido da rolagem (após taxas de ${fmtBrl(plan.fs.total)}): ${fmtBrl(netCashFlow, {
         sign: true,
       })}`,
-      summaryPositive: plan.net >= 0,
+      summaryPositive: netCashFlow >= 0,
     });
     const nextExps = listExpiries(state.simDate, 8);
     const nextAfter = nextExps.find((e) => e > plan.targetExp) ?? nextExps[nextExps.length - 1];
@@ -658,7 +667,7 @@ export default function MontagemPage() {
       {/* =====================================================================
           STICKY MARKET CONSOLE
           ===================================================================== */}
-      <div className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 shadow-sm">
+      <div className="sticky top-[70px] md:top-[114px] z-20 bg-white/95 backdrop-blur border-b border-slate-200 shadow-sm">
         <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-3 flex flex-col gap-3">
           {/* Row 1: Title + Simulation Time Controls + Parameters */}
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -776,7 +785,7 @@ export default function MontagemPage() {
                   <Settings2 className="w-3.5 h-3.5 text-dw-ink" />
                   Parâmetros
                 </summary>
-                <div className="absolute right-0 mt-2 w-72 rounded-xl border border-slate-200 bg-white shadow-xl p-4 z-30 space-y-3">
+                <div className="absolute left-0 sm:left-auto sm:right-0 mt-2 w-72 rounded-xl border border-slate-200 bg-white shadow-xl p-4 z-30 space-y-3">
                   <div className="text-xs font-bold text-dw-ink uppercase tracking-wider border-b border-slate-100 pb-2">
                     Parâmetros do modelo &amp; custos B3
                   </div>
@@ -1273,7 +1282,6 @@ export default function MontagemPage() {
                 cfg={state.cfg}
                 simDate={state.simDate}
                 showClosed={true}
-                onToggleClosed={() => {}}
               />
             </div>
 
@@ -1332,7 +1340,7 @@ export default function MontagemPage() {
       {/* =====================================================================
           EXECUTION MODAL
           ===================================================================== */}
-      {execModal && <ExecModal spec={execModal} onClose={() => setExecModal(null)} />}
+      {execModal && <ExecModal spec={execModal} onClose={handleCloseExecModal} />}
 
       {/* =====================================================================
           TOAST STACK
@@ -1340,7 +1348,7 @@ export default function MontagemPage() {
       {toasts.length > 0 && (
         <div
           aria-live="polite"
-          className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none"
+          className="fixed bottom-4 inset-x-4 sm:left-auto sm:right-4 z-50 flex flex-col gap-2 sm:max-w-sm sm:w-full pointer-events-none"
         >
           {toasts.map((t) => (
             <div

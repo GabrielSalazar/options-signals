@@ -108,9 +108,9 @@ export default function HedgingSimulator({ legs, S0, T, sigma, r, q, stockUnits 
 
   return (
     <div className="hedging-simulator mt-8 bg-white border border-dw-rule rounded-xl p-6 shadow-sm">
-      <div className="mb-6 border-b-2 border-dw-ink pb-2">
-        <h2 className="text-xl font-serif text-dw-ink mb-1">Delta Hedging & Gamma Scalping</h2>
-        <p className="text-sm text-dw-ink-muted">
+      <div className="mb-6 border-b border-slate-200 pb-3">
+        <h2 className="text-base font-extrabold tracking-tight text-dw-ink mb-1">Delta Hedging &amp; Gamma Scalping</h2>
+        <p className="text-xs font-medium text-dw-ink/75">
           Simule a neutralização do risco direcional e a captura de prêmio através do rebalanceamento diário.
         </p>
       </div>
@@ -124,7 +124,7 @@ export default function HedgingSimulator({ legs, S0, T, sigma, r, q, stockUnits 
               <span>Multiplicador (Tamanho)</span>
               <span className="font-mono font-bold text-dw-blue">{fmtNum(multiplier)}x</span>
             </div>
-            <Slider value={[multiplier]} min={100} max={10000} step={100} onValueChange={([v]) => setMultiplier(v)} />
+            <Slider aria-label="Multiplicador de tamanho da posição" value={[multiplier]} min={100} max={10000} step={100} onValueChange={([v]) => setMultiplier(v)} />
           </div>
           <div className="my-4"></div>
           <div className="flex flex-col gap-2">
@@ -132,37 +132,37 @@ export default function HedgingSimulator({ legs, S0, T, sigma, r, q, stockUnits 
               <span>Vol. Realizada (vs {sigma}%)</span>
               <span className="font-mono font-bold text-dw-blue">{realizedVol}%</span>
             </div>
-            <Slider value={[realizedVol]} min={5} max={100} step={1} onValueChange={([v]) => setRealizedVol(v)} />
+            <Slider aria-label="Volatilidade realizada simulada" value={[realizedVol]} min={5} max={100} step={1} onValueChange={([v]) => setRealizedVol(v)} />
           </div>
         </div>
 
         {/* Dashboard */}
         <div className="lg:col-span-3 grid grid-cols-1 md:grid-cols-3 gap-3">
           <div className="bg-dw-bg-soft border border-dw-rule-soft rounded-xl p-4 flex flex-col justify-center">
-            <div className="text-[11px] text-dw-ink-muted mb-1 uppercase font-bold tracking-widest">Delta Total da Posição</div>
+            <div className="text-[11px] text-dw-ink/75 mb-1 uppercase font-bold tracking-wider">Delta Total da Posição</div>
             <div className="text-xl font-mono font-bold text-dw-ink">{fmtNum(totalDelta)}</div>
-            <div className="text-xs text-dw-ink-light mt-2">
+            <div className="text-xs text-dw-ink/70 mt-2">
               Você está {totalDelta > 0 ? 'comprado' : 'vendido'} em Risco de Preço.
             </div>
           </div>
           <div className="bg-dw-bg-soft border border-dw-blue rounded-xl p-4 flex flex-col justify-center" style={{ background: 'rgba(24, 95, 165, 0.05)' }}>
-            <div className="text-[11px] text-dw-blue mb-1 uppercase font-bold tracking-widest">Ação Necessária (Zero Delta)</div>
+            <div className="text-[11px] text-dw-blue mb-1 uppercase font-bold tracking-wider">Ação Necessária (Zero Delta)</div>
             <div className="text-xl font-mono font-bold" style={{ color: hedgeShares > 0 ? 'var(--dw-green)' : 'var(--dw-red)' }}>
               {hedgeShares > 0 ? `Comprar ${fmtNum(hedgeShares)} ações` : hedgeShares < 0 ? `Vender a descoberto ${fmtNum(Math.abs(hedgeShares))} ações` : 'Posição já neutra'}
             </div>
-            <div className="text-xs text-dw-blue mt-2 opacity-80">
+            <div className="text-xs text-dw-blue mt-2">
               Isso neutraliza seu risco de S±R$1.
             </div>
           </div>
           <div className="bg-dw-bg-soft border border-dw-rule-soft rounded-xl p-4 flex flex-col justify-center">
-            <div className="text-[11px] text-dw-ink-muted mb-1 uppercase font-bold tracking-widest">Perfil Gamma / Theta</div>
+            <div className="text-[11px] text-dw-ink/75 mb-1 uppercase font-bold tracking-wider">Perfil Gamma / Theta</div>
             <div className="text-sm font-mono font-bold mt-1">
               Gamma: <span className={totalGamma > 0 ? 'text-dw-green' : 'text-dw-red'}>{fmtNum(totalGamma)}</span>
             </div>
             <div className="text-sm font-mono font-bold mt-1">
               Theta/Dia: <span className={totalTheta > 0 ? 'text-dw-green' : 'text-dw-red'}>{fmtCcy(totalTheta)}</span>
             </div>
-            <div className="text-[10px] text-dw-ink-light mt-2">
+            <div className="text-[11px] text-dw-ink/70 mt-2">
               {totalGamma > 0 ? 'Você precisa de Vol Realizada > Vol Implícita' : 'Você precisa de Vol Realizada < Vol Implícita'}
             </div>
           </div>

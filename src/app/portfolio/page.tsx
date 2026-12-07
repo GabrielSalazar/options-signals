@@ -5,8 +5,8 @@ import PortfolioDashboard from '@/components/PortfolioDashboard';
 export default function PortfolioPage() {
   return (
     <div className="min-h-screen bg-[#F5F7FA] text-dw-ink pb-16">
-      {/* Sticky Institutional Top Bar */}
-      <div className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 shadow-sm">
+      {/* Institutional Top Bar */}
+      <div className="bg-white border-b border-slate-200 shadow-sm">
         <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-lg bg-[#0F2440] text-white flex items-center justify-center shadow-sm">

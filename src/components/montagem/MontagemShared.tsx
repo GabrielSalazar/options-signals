@@ -206,18 +206,20 @@ export function LegsTable({
                   </td>
                 </tr>
               ))}
-            <tr className="font-bold bg-slate-50/50">
-              <td className="py-2 px-2" colSpan={7}>
-                Total das pernas abertas (sem custos)
-              </td>
-              <td className="py-2 px-2 text-right font-mono">{fmtBrl(tc)}</td>
-              <td className="py-2 px-2 text-right font-mono">{fmtBrl(tm)}</td>
-              <td />
-              <td />
-              <td className={`py-2 px-2 text-right font-mono ${valTone(tr)}`}>
-                {fmtBrl(tr, { sign: true })}
-              </td>
-            </tr>
+            {openRows.length > 0 && (
+              <tr className="font-bold bg-slate-50/50">
+                <td className="py-2 px-2" colSpan={7}>
+                  Total das pernas abertas (sem custos)
+                </td>
+                <td className="py-2 px-2 text-right font-mono">{fmtBrl(tc)}</td>
+                <td className="py-2 px-2 text-right font-mono">{fmtBrl(tm)}</td>
+                <td />
+                <td />
+                <td className={`py-2 px-2 text-right font-mono ${valTone(tr)}`}>
+                  {fmtBrl(tr, { sign: true })}
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>

@@ -54,19 +54,42 @@ const INITIAL_POSITIONS: Position[] = [
 ];
 
 const QUICK_TICKERS = ['PETR4', 'VALE3', 'BOVA11', 'ITUB4', 'BBAS3', 'MGLU3'];
+const B3_TICKER_RE = /^[A-Z]{4}\d{1,2}$/;
+
+function fmtGamma(v: number): string {
+  const clean = Math.abs(v) < 0.005 ? 0 : v;
+  return `${clean >= 0 ? '+' : ''}${clean.toFixed(2).replace('.', ',')}`;
+}
+
+function cleanZero(v: number): number {
+  return Math.abs(v) < 0.005 ? 0 : v;
+}
 
 export default function PortfolioDashboard() {
   const [positions, setPositions] = useState<Position[]>(INITIAL_POSITIONS);
   const [newTicker, setNewTicker] = useState('BOVA11');
   const [newType, setNewType] = useState<PosType>('call');
+  const [tickerError, setTickerError] = useState<string | null>(null);
   const [stressDays, setStressDays] = useState<0 | 1 | 5 | 10>(0);
   const hydratedRef = useRef(false);
 
   useEffect(() => {
     const timer = setTimeout(() => {
       const saved = loadPortfolioPositions<Position>();
-      if (saved && saved.length > 0) {
-        setPositions(saved);
+      if (saved !== null) {
+        const valid = saved.filter(
+          (p) =>
+            p &&
+            typeof p.id === 'string' &&
+            typeof p.ticker === 'string' &&
+            (p.type === 'call' || p.type === 'put' || p.type === 'stock') &&
+            typeof p.quantity === 'number' &&
+            Number.isFinite(p.quantity) &&
+            typeof p.S0 === 'number' &&
+            Number.isFinite(p.S0) &&
+            p.S0 > 0
+        );
+        setPositions(valid);
       }
       hydratedRef.current = true;
     }, 0);
@@ -90,10 +113,21 @@ export default function PortfolioDashboard() {
       let value = 0;
 
       if (pos.type === 'stock') {
-        value = pos.S0 * pos.quantity;
-        delta = pos.quantity;
-      } else if (pos.T && pos.sigma && pos.strike && pos.S0 > 0) {
-        const bs = calcAll(pos.S0, pos.strike, pos.T / 365, pos.sigma / 100, r, q, pos.type);
+        if (pos.S0 > 0) {
+          value = pos.S0 * pos.quantity;
+          delta = pos.quantity;
+        }
+      } else if (
+        pos.T != null &&
+        pos.T > 0 &&
+        pos.sigma != null &&
+        pos.sigma > 0 &&
+        pos.strike != null &&
+        pos.strike > 0 &&
+        pos.S0 > 0
+      ) {
+        const sigmaEff = Math.max(0.05, pos.sigma / 100);
+        const bs = calcAll(pos.S0, pos.strike, pos.T / 365, sigmaEff, r, q, pos.type);
         value = bs.price * pos.quantity;
         delta = bs.delta * pos.quantity;
         gamma = bs.gamma * pos.quantity;
@@ -131,8 +165,16 @@ export default function PortfolioDashboard() {
         for (const pos of positions) {
           const sShock = pos.S0 * sp.mult;
           if (pos.type === 'stock') {
-            scenarioVal += sShock * pos.quantity;
-          } else if (pos.strike && pos.T != null && pos.sigma != null && sShock > 0) {
+            if (sShock > 0) scenarioVal += sShock * pos.quantity;
+          } else if (
+            pos.strike != null &&
+            pos.strike > 0 &&
+            pos.T != null &&
+            pos.T > 0 &&
+            pos.sigma != null &&
+            pos.sigma > 0 &&
+            sShock > 0
+          ) {
             const remDays = pos.T - stressDays;
             if (remDays <= 0) {
               const intr =
@@ -149,7 +191,7 @@ export default function PortfolioDashboard() {
         }
         return {
           ivLabel: iv.label,
-          pnl: scenarioVal - totalValue,
+          pnl: cleanZero(scenarioVal - totalValue),
           value: scenarioVal,
         };
       }),
@@ -215,10 +257,17 @@ export default function PortfolioDashboard() {
     }));
   }, [evaluatedPositions]);
 
-  const addPosition = () => {
-    const tk = newTicker.trim().toUpperCase() || 'BOVA11';
+  const addPosition = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const tk = newTicker.trim().toUpperCase();
+    if (!B3_TICKER_RE.test(tk)) {
+      setTickerError('Use um código B3 válido (ex.: PETR4, BOVA11, VALE3).');
+      return;
+    }
+    setTickerError(null);
+    const existingSpot = positions.find((p) => p.ticker === tk)?.S0;
     const ref = B3_CATALOG_MAP[tk];
-    const spot = ref?.spot ?? 50;
+    const spot = existingSpot ?? ref?.spot ?? 50;
     const ivPct = ref ? Math.round(ref.iv * 100) : 28;
     const p: Position = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -226,7 +275,7 @@ export default function PortfolioDashboard() {
       type: newType,
       quantity: 100,
       S0: spot,
-      ...(newType !== 'stock' ? { strike: Math.round(spot), T: 30, sigma: ivPct } : {}),
+      ...(newType !== 'stock' ? { strike: Math.max(1, Math.round(spot)), T: 30, sigma: ivPct } : {}),
     };
     setPositions((prev) => [...prev, p]);
   };
@@ -237,7 +286,7 @@ export default function PortfolioDashboard() {
     setPositions((prev) => [
       ...prev,
       {
-        id: `hedge-${Date.now()}`,
+        id: `hedge-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         ticker,
         type: 'stock',
         quantity: hedgeQty,
@@ -251,15 +300,24 @@ export default function PortfolioDashboard() {
   };
 
   const updatePosition = (id: string, field: keyof Position, val: string | number) => {
-    setPositions((prev) =>
-      prev.map((p) => {
-        if (p.id !== id) return p;
-        return {
-          ...p,
-          [field]: typeof val === 'string' && field !== 'ticker' && field !== 'type' ? Number(val) : val,
-        };
-      })
-    );
+    setPositions((prev) => {
+      const target = prev.find((p) => p.id === id);
+      if (!target) return prev;
+      if (field === 'ticker' || field === 'type') {
+        return prev.map((p) => (p.id === id ? { ...p, [field]: val } : p));
+      }
+      const num = Number(val);
+      if (!Number.isFinite(num)) return prev;
+      if (field === 'S0') {
+        if (num <= 0) return prev;
+        // Sincroniza o Spot em todas as pernas do mesmo ativo-objeto
+        return prev.map((p) => (p.ticker === target.ticker ? { ...p, S0: num } : p));
+      }
+      if (field === 'strike' && num <= 0) return prev;
+      if (field === 'T' && num < 1) return prev;
+      if (field === 'sigma' && num < 5) return prev;
+      return prev.map((p) => (p.id === id ? { ...p, [field]: num } : p));
+    });
   };
 
   return (
@@ -311,11 +369,10 @@ export default function PortfolioDashboard() {
           </div>
           <div
             className={`text-2xl font-extrabold font-mono tabular-nums mt-1 ${
-              totalGamma >= 0 ? 'text-emerald-700' : 'text-rose-700'
+              cleanZero(totalGamma) >= 0 ? 'text-emerald-700' : 'text-rose-700'
             }`}
           >
-            {totalGamma >= 0 ? '+' : ''}
-            {fmtNum(totalGamma)}
+            {fmtGamma(totalGamma)}
           </div>
           <div className="text-[11px] font-medium text-dw-ink/75 mt-1">
             {totalGamma >= 0 ? 'Acelera ganhos em movimentos fortes' : 'Acelera perdas em movimentos fortes'}
@@ -373,11 +430,14 @@ export default function PortfolioDashboard() {
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <form onSubmit={addPosition} className="flex flex-wrap items-center gap-2">
               <input
                 type="text"
                 value={newTicker}
-                onChange={(e) => setNewTicker(e.target.value.toUpperCase())}
+                onChange={(e) => {
+                  setNewTicker(e.target.value.toUpperCase());
+                  if (tickerError) setTickerError(null);
+                }}
                 placeholder="Ticker"
                 aria-label="Novo ativo"
                 className="h-8 w-24 rounded-lg border border-slate-300 bg-slate-50 px-2.5 font-mono text-xs font-bold uppercase text-dw-ink focus:bg-white focus:border-blue-500 outline-none"
@@ -393,8 +453,7 @@ export default function PortfolioDashboard() {
                 <option value="stock">Ação</option>
               </select>
               <button
-                type="button"
-                onClick={addPosition}
+                type="submit"
                 className="h-8 px-3 rounded-lg bg-[#0F2440] hover:bg-[#1a365d] text-white text-xs font-bold inline-flex items-center gap-1 transition"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -405,6 +464,7 @@ export default function PortfolioDashboard() {
                 onClick={() => {
                   clearPortfolioPositions();
                   setPositions(INITIAL_POSITIONS);
+                  setTickerError(null);
                 }}
                 title="Restaurar book exemplo"
                 className="h-8 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-dw-ink inline-flex items-center gap-1"
@@ -412,8 +472,13 @@ export default function PortfolioDashboard() {
                 <RotateCcw className="w-3.5 h-3.5" />
                 Restaurar exemplo
               </button>
-            </div>
+            </form>
           </div>
+          {tickerError && (
+            <p className="text-xs font-semibold text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-1.5">
+              {tickerError}
+            </p>
+          )}
 
           {/* Atalhos rápidos de tickers */}
           <div className="flex flex-wrap items-center gap-1.5">
@@ -606,11 +671,10 @@ export default function PortfolioDashboard() {
                       <span className="text-[10px] font-bold text-dw-ink/65 block">Gamma</span>
                       <span
                         className={`font-mono font-extrabold ${
-                          g.gamma >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                          cleanZero(g.gamma) >= 0 ? 'text-emerald-700' : 'text-rose-700'
                         }`}
                       >
-                        {g.gamma >= 0 ? '+' : ''}
-                        {fmtNum(g.gamma)}
+                        {fmtGamma(g.gamma)}
                       </span>
                     </div>
                   </div>
@@ -682,7 +746,7 @@ export default function PortfolioDashboard() {
                   }}
                 />
                 <ReferenceLine x={0} stroke="#0F2440" strokeWidth={1.5} />
-                <Bar dataKey="delta" barSize={32} radius={[0, 6, 6, 0]}>
+                <Bar dataKey="delta" barSize={32} radius={[6, 6, 6, 6]}>
                   {greeksByTicker.map((entry, idx) => (
                     <Cell key={`delta-${idx}`} fill={entry.delta >= 0 ? '#059669' : '#DC2626'} />
                   ))}
@@ -725,8 +789,8 @@ export default function PortfolioDashboard() {
                 />
                 <ReferenceLine y={0} stroke="#0F2440" strokeWidth={1.5} />
                 <Legend wrapperStyle={{ fontSize: 12, fontWeight: 600 }} />
-                <Bar dataKey="theta" name="Theta (R$/dia)" fill="#E11D48" radius={[6, 6, 0, 0]} maxBarSize={44} />
-                <Bar dataKey="vega" name="Vega (R$ por +1% IV)" fill="#1D4ED8" radius={[6, 6, 0, 0]} maxBarSize={44} />
+                <Bar dataKey="theta" name="Theta (R$/dia)" fill="#E11D48" radius={[6, 6, 6, 6]} maxBarSize={44} />
+                <Bar dataKey="vega" name="Vega (R$ por +1% IV)" fill="#1D4ED8" radius={[6, 6, 6, 6]} maxBarSize={44} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -775,17 +839,21 @@ export default function PortfolioDashboard() {
                   <tr key={row.spotLabel}>
                     <td className="py-2.5 px-2.5 font-sans font-bold text-dw-ink">{row.spotLabel}</td>
                     {row.cells.map((cell) => {
+                      const isZero = Math.abs(cell.pnl) < 0.005;
                       const pos = cell.pnl >= 0;
                       return (
                         <td
                           key={cell.ivLabel}
                           className={`py-2.5 px-2.5 text-right font-extrabold ${
-                            pos ? 'text-emerald-700 bg-emerald-50/40' : 'text-rose-700 bg-rose-50/40'
+                            isZero
+                              ? 'text-dw-ink bg-slate-50/70'
+                              : pos
+                                ? 'text-emerald-700 bg-emerald-50/40'
+                                : 'text-rose-700 bg-rose-50/40'
                           }`}
                           title={`Valor projetado do book: ${fmtCcy(cell.value)}`}
                         >
-                          {cell.pnl >= 0 ? '+' : ''}
-                          {fmtCcy(cell.pnl)}
+                          {isZero ? fmtCcy(0) : `${pos ? '+' : ''}${fmtCcy(cell.pnl)}`}
                         </td>
                       );
                     })}

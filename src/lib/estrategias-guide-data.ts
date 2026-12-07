@@ -442,6 +442,21 @@ export const STRATEGY_GUIDE_ITEMS: StrategyGuideItem[] = [
     s0: 58,
     strikes: [54, 62],
   },
+  {
+    chartId: 'fence',
+    name: 'Fence',
+    subtitle: 'Cerca (Collar Financiado)',
+    category: 'hibridas',
+    bias: 'hedge',
+    flow: 'Misto',
+    risk: true,
+    description:
+      'Ação + trava de baixa com Put (compra Put OTM, vende Put mais OTM) + venda de Call OTM. Reduz ou zera o custo do hedge mantendo proteção parcial na queda.',
+    example:
+      'PETR4 a R$37 — compra Put R$35, vende Put R$32 e vende Call R$40 para financiar a proteção da carteira.',
+    s0: 37,
+    strikes: [32, 35, 40],
+  },
 
   // Direcionais (Vol)
   {

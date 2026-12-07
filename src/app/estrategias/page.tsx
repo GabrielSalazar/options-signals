@@ -68,10 +68,8 @@ export default function EstrategiasPage() {
 
   return (
     <div className="min-h-screen bg-[#F5F7FA] text-dw-ink pb-16">
-      {/* =====================================================================
-          STICKY TOP BAR (Padrão institucional Scanner / Montagem / Metodologia)
-          ===================================================================== */}
-      <div className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 shadow-sm">
+      {/* Institutional Top Header */}
+      <div className="bg-white border-b border-slate-200 shadow-sm">
         <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-lg bg-[#0F2440] text-white flex items-center justify-center shadow-sm">
@@ -239,15 +237,31 @@ export default function EstrategiasPage() {
                   ))}
                 </div>
 
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Buscar estratégia (ex: borboleta, collar)..."
-                    className="h-8 pl-8 pr-3 w-64 rounded-lg border border-slate-300 bg-white text-xs font-medium text-dw-ink"
-                  />
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative flex-1 sm:flex-initial">
+                    <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      aria-label="Buscar estratégia no guia visual"
+                      placeholder="Buscar estratégia (ex: borboleta, collar)..."
+                      className="h-8 pl-8 pr-3 w-full sm:w-64 rounded-lg border border-slate-300 bg-white text-xs font-medium text-dw-ink"
+                    />
+                  </div>
+                  {(catFilter !== 'all' || biasFilter !== 'all' || query.trim() !== '') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCatFilter('all');
+                        setBiasFilter('all');
+                        setQuery('');
+                      }}
+                      className="h-8 px-2.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-blue-700"
+                    >
+                      Limpar filtros
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -288,6 +302,25 @@ export default function EstrategiasPage() {
             </div>
 
             {/* Cards Grid */}
+            {filteredGuide.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center space-y-2.5">
+                <p className="text-sm font-extrabold text-dw-ink">Nenhuma estratégia encontrada</p>
+                <p className="text-xs text-dw-ink/75">
+                  Tente alterar o filtro de categoria, viés ou o termo buscado.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCatFilter('all');
+                    setBiasFilter('all');
+                    setQuery('');
+                  }}
+                  className="inline-flex items-center px-3.5 py-1.5 rounded-lg bg-[#0F2440] text-white text-xs font-bold hover:bg-[#1a365d]"
+                >
+                  Limpar filtros
+                </button>
+              </div>
+            ) : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {filteredGuide.map((item) => {
                 const catLabel =
@@ -351,6 +384,7 @@ export default function EstrategiasPage() {
                 );
               })}
             </div>
+            )}
           </div>
         )}
       </div>

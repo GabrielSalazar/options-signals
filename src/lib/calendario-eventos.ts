@@ -30,9 +30,47 @@ export function toIsoDate(y: number, m0: number, d: number): string {
   return `${y}-${pad(m0 + 1)}-${pad(d)}`;
 }
 
+/** Data atual em ISO (YYYY-MM-DD) no fuso oficial da B3 (America/Sao_Paulo), evitando divergência SSR/BRT. */
 export function todayIsoLocal(): string {
-  const now = new Date();
-  return toIsoDate(now.getFullYear(), now.getMonth(), now.getDate());
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+  } catch {
+    const now = new Date();
+    return toIsoDate(now.getFullYear(), now.getMonth(), now.getDate());
+  }
+}
+
+/** Principais feriados nacionais sem pregão na B3 (2026–2027) para antecipação de vencimentos/PTAX. */
+const B3_HOLIDAYS = new Set<string>([
+  // 2026
+  '2026-01-01', '2026-02-16', '2026-02-17', '2026-04-03', '2026-04-21',
+  '2026-05-01', '2026-06-04', '2026-09-07', '2026-10-12', '2026-11-02',
+  '2026-11-15', '2026-11-20', '2026-12-25', '2026-12-31',
+  // 2027
+  '2027-01-01', '2027-02-08', '2027-02-09', '2027-03-26', '2027-04-21',
+  '2027-05-01', '2027-05-27', '2027-09-07', '2027-10-12', '2027-11-02',
+  '2027-11-15', '2027-11-20', '2027-12-25', '2027-12-31',
+]);
+
+function previousB3TradingDayIso(iso: string): string {
+  let [y, m, d] = iso.split('-').map(Number);
+  let cur = new Date(Date.UTC(y, m - 1, d));
+  while (true) {
+    const curIso = toIsoDate(cur.getUTCFullYear(), cur.getUTCMonth(), cur.getUTCDate());
+    const dow = cur.getUTCDay();
+    if (dow !== 0 && dow !== 6 && !B3_HOLIDAYS.has(curIso)) {
+      return curIso;
+    }
+    cur = new Date(cur.getTime() - 86_400_000);
+    y = cur.getUTCFullYear();
+    m = cur.getUTCMonth() + 1;
+    d = cur.getUTCDate();
+  }
 }
 
 export function diffDaysIso(fromIso: string, toIso: string): number {
@@ -54,11 +92,11 @@ export function weekdayShort(iso: string): string {
   return WD_SHORT[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
 }
 
-/** 3ª sexta-feira do mês (vencimento mensal oficial de opções de ações na B3). */
+/** 3ª sexta-feira do mês (vencimento mensal oficial B3; antecipa ao dia útil anterior se feriado). */
 export function thirdFridayIso(year: number, month0: number): string {
   const firstDow = new Date(Date.UTC(year, month0, 1)).getUTCDay();
   const firstFri = 1 + ((5 - firstDow + 7) % 7);
-  return toIsoDate(year, month0, firstFri + 14);
+  return previousB3TradingDayIso(toIsoDate(year, month0, firstFri + 14));
 }
 
 /** 1ª sexta-feira do mês (Payroll EUA). */
@@ -98,15 +136,10 @@ export function indexFutureExpiryIso(year: number, month0: number): string | nul
   return toIsoDate(year, month0, bestDay);
 }
 
-/** Último dia útil do mês (Vencimento Dólar Futuro WDO/DOL + PTAX). */
+/** Último dia útil com pregão na B3 do mês (Vencimento Dólar Futuro WDO/DOL + PTAX). */
 export function lastBizDayIso(year: number, month0: number): string {
-  let d = new Date(Date.UTC(year, month0 + 1, 0)).getUTCDate();
-  while (d > 1) {
-    const dow = new Date(Date.UTC(year, month0, d)).getUTCDay();
-    if (dow !== 0 && dow !== 6) break;
-    d -= 1;
-  }
-  return toIsoDate(year, month0, d);
+  const lastDay = new Date(Date.UTC(year, month0 + 1, 0)).getUTCDate();
+  return previousB3TradingDayIso(toIsoDate(year, month0, lastDay));
 }
 
 /** Dia útil mais próximo de um dia alvo (para estimativa mensal de IPCA/CPI). */
@@ -276,14 +309,20 @@ export function generateMarketCalendarEvents(years: number[] = [2026, 2027]): Ma
     for (let m0 = 0; m0 < 12; m0 += 1) {
       // Vencimento Mensal + Semanais de Opções B3
       const fridays = allFridaysOfMonth(year, m0);
+      const rawThirdFri = (() => {
+        const firstDow = new Date(Date.UTC(year, m0, 1)).getUTCDay();
+        const firstFri = 1 + ((5 - firstDow + 7) % 7);
+        return toIsoDate(year, m0, firstFri + 14);
+      })();
       const monthlyFri = thirdFridayIso(year, m0);
 
       fridays.forEach((fri, idx) => {
         const weekCode = `W${idx + 1}`;
-        if (fri === monthlyFri) {
+        const effFri = previousB3TradingDayIso(fri);
+        if (fri === rawThirdFri || effFri === monthlyFri) {
           events.push({
-            id: `venc-mensal-${fri}`,
-            date: fri,
+            id: `venc-mensal-${monthlyFri}`,
+            date: monthlyFri,
             title: 'Vencimento Mensal de Opções sobre Ações (B3)',
             category: 'vencimento',
             impact: 'alto',
@@ -295,7 +334,7 @@ export function generateMarketCalendarEvents(years: number[] = [2026, 2027]): Ma
             actionTip:
               'Zere ou role posições abertas até 3–5 DU antes para não sofrer risco de exercício automático.',
           });
-        } else {
+        } else if (!B3_HOLIDAYS.has(fri)) {
           events.push({
             id: `venc-semanal-${fri}`,
             date: fri,
@@ -427,5 +466,12 @@ export function generateMarketCalendarEvents(years: number[] = [2026, 2027]): Ma
     });
   }
 
-  return events.sort((a, b) => a.date.localeCompare(b.date));
+  const impactRank: Record<EventImpact, number> = { critico: 0, alto: 1, medio: 2 };
+  return events.sort((a, b) => {
+    const dCmp = a.date.localeCompare(b.date);
+    if (dCmp !== 0) return dCmp;
+    const iCmp = impactRank[a.impact] - impactRank[b.impact];
+    if (iCmp !== 0) return iCmp;
+    return (a.timeBrt ?? '99h').localeCompare(b.timeBrt ?? '99h');
+  });
 }

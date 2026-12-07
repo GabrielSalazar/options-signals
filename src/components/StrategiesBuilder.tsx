@@ -216,18 +216,23 @@ export default function StrategiesBuilder() {
             {def.strikeLabels.length === 0 ? (
               <p className="text-xs text-dw-ink-muted">Sem strikes (estrutura personalizada).</p>
             ) : (
-              def.strikeLabels.map((label, i) => (
-                <div key={`${strategy}-${i}`}>
-                  {i > 0 && <div className="my-3" />}
-                  <SliderControl
-                    label={label}
-                    value={strikes[i] ?? defaultStrikes(def, S)[i]}
-                    min={50} max={200} step={1}
-                    onChange={(v) => setStrike(i, v)}
-                    suffix=" R$"
-                  />
-                </div>
-              ))
+              def.strikeLabels.map((label, i) => {
+                const curStrike = strikes[i] ?? defaultStrikes(def, S)[i];
+                const minK = Math.max(1, Math.min(curStrike, Math.round(S * 0.4)));
+                const maxK = Math.max(curStrike, Math.round(S * 1.8), 20);
+                return (
+                  <div key={`${strategy}-${i}`}>
+                    {i > 0 && <div className="my-3" />}
+                    <SliderControl
+                      label={label}
+                      value={curStrike}
+                      min={minK} max={maxK} step={1}
+                      onChange={(v) => setStrike(i, v)}
+                      suffix=" R$"
+                    />
+                  </div>
+                );
+              })
             )}
           </div>
 
@@ -258,9 +263,23 @@ export default function StrategiesBuilder() {
               color="var(--dw-green)"
             />
             <SummaryCard
-              label={`Max Loss${def.unlimitedLoss ? ' ⚠️' : ''}`}
-              value={typeof result.maxLoss === 'number' ? fmtCcy(Math.abs(result.maxLoss)) : result.maxLoss}
-              color={def.unlimitedLoss ? '#B91C1C' : 'var(--dw-red)'}
+              label={
+                typeof result.maxLoss === 'number' && result.maxLoss >= 0
+                  ? 'Lucro Mínimo'
+                  : `Max Loss${def.unlimitedLoss ? ' ⚠️' : ''}`
+              }
+              value={
+                typeof result.maxLoss === 'number'
+                  ? fmtCcy(result.maxLoss >= 0 ? result.maxLoss : Math.abs(result.maxLoss))
+                  : result.maxLoss
+              }
+              color={
+                typeof result.maxLoss === 'number' && result.maxLoss >= 0
+                  ? 'var(--dw-green)'
+                  : def.unlimitedLoss
+                    ? '#B91C1C'
+                    : 'var(--dw-red)'
+              }
               highlight={def.unlimitedLoss}
             />
             <SummaryCard
@@ -275,7 +294,7 @@ export default function StrategiesBuilder() {
           </div>
 
           {/* Greeks Row */}
-          <div className="grid grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <GreekMiniCard symbol="Δ" name="Delta" value={result.greeks.delta} color="#185FA5" />
             <GreekMiniCard symbol="Γ" name="Gamma" value={result.greeks.gamma} color="#0F6E56" />
             <GreekMiniCard symbol="Θ" name="Theta" value={result.greeks.theta} color="#993C1D" />
@@ -290,11 +309,13 @@ export default function StrategiesBuilder() {
             <h3 className="text-xs font-bold text-dw-blue uppercase tracking-widest mb-4">
               Gráfico de Payoff (P&amp;L)
             </h3>
-            <ResponsiveContainer width="100%" height="90%">
+            <ResponsiveContainer width="100%" height={320}>
               <LineChart data={chartData} margin={{ top: 24, right: 20, bottom: 5, left: 10 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--dw-rule)" opacity={0.6} />
                 <XAxis
                   dataKey="S"
+                  type="number"
+                  domain={['dataMin', 'dataMax']}
                   stroke="var(--dw-ink-muted)" fontSize={11}
                   tickLine={false} axisLine={false}
                   tickFormatter={(v) => `R$${Number(v).toFixed(0)}`}
@@ -361,6 +382,7 @@ function SliderControl({
         <span className="font-mono font-bold text-dw-blue">{value}{suffix}</span>
       </div>
       <Slider
+        aria-label={label}
         value={[value]}
         min={min}
         max={max}

@@ -106,7 +106,8 @@ export function PayoffChart({
   const h = H - pt - pb;
   const xMin = Math.min(...xs);
   const xMax = Math.max(...xs);
-  const X = (x: number) => (xReverse ? pl + ((xMax - x) / (xMax - xMin)) * w : pl + ((x - xMin) / (xMax - xMin)) * w);
+  const xSpan = xMax - xMin || 1;
+  const X = (x: number) => (xReverse ? pl + ((xMax - x) / xSpan) * w : pl + ((x - xMin) / xSpan) * w);
   const Y = (y: number) => pt + ((yMax - y) / (yMax - yMin)) * h;
   const y0 = Math.max(pt, Math.min(pt + h, Y(0)));
 
@@ -233,8 +234,12 @@ export function PayoffChart({
 
         {hover != null && hoverX != null && (
           <div
-            className="absolute pointer-events-none bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs shadow-md whitespace-nowrap z-10 tabular-nums"
-            style={{ left: Math.min(W - 220, Math.max(4, hoverX + 12)), top: 34 }}
+            className="absolute pointer-events-none bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs shadow-md whitespace-nowrap max-w-[calc(100%-16px)] z-10 tabular-nums"
+            style={
+              hoverX > W / 2
+                ? { right: Math.max(8, W - hoverX + 12), top: 34 }
+                : { left: Math.max(8, hoverX + 12), top: 34 }
+            }
           >
             <b className="text-dw-ink">{tipX ? tipX(xs[hover]) : fmtN(xs[hover])}</b>
             {series.map((s) => {
@@ -278,6 +283,7 @@ export function PayoffChart({
 }
 
 export function Donut({ value }: { value: number }) {
+  const safeVal = Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
   const r = 26;
   const c = 2 * Math.PI * r;
   return (
@@ -291,12 +297,12 @@ export function Donut({ value }: { value: number }) {
         stroke={CHART_COLORS.acc}
         strokeWidth={7}
         strokeLinecap="round"
-        strokeDasharray={`${(c * value).toFixed(1)} ${c.toFixed(1)}`}
+        strokeDasharray={`${(c * safeVal).toFixed(1)} ${c.toFixed(1)}`}
         transform="rotate(-90 32 32)"
         style={{ transition: 'stroke-dasharray .4s' }}
       />
       <text x={32} y={36.5} textAnchor="middle" fontSize={13} fontWeight={700} fill="#12223a">
-        {Math.round(value * 100)}%
+        {Math.round(safeVal * 100)}%
       </text>
     </svg>
   );

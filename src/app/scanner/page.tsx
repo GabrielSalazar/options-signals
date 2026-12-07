@@ -64,7 +64,7 @@ function saveScannerFilters(filters: ScannerFiltersState) {
     if (typeof window === 'undefined') return;
     try {
         // Não persistir vencimentoData para evitar que datas antigas de scans anteriores ocultem resultados novos
-        const toSave: ScannerFiltersState = { ...filters, vencimentoData: null };
+        const toSave: ScannerFiltersState = { ...filters, vencimentoData: '' };
         window.localStorage.setItem(SCANNER_FILTERS_KEY, JSON.stringify(toSave));
     } catch {
         // ignore storage quota errors
