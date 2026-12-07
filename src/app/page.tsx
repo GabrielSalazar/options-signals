@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   Activity,
@@ -33,6 +33,12 @@ function loadCachedSignals(): Signal[] {
   }
 }
 
+function getNormalizedScore(s: Signal): number {
+  const raw = s.score_ponderado ?? ((s.score ?? 0) * 10);
+  if (!Number.isFinite(raw)) return 0;
+  return Math.max(0, Math.min(100, Math.round(raw)));
+}
+
 const QUICK_MODULES = [
   {
     href: '/scanner',
@@ -54,45 +60,66 @@ const QUICK_MODULES = [
     href: '/estrategias',
     title: 'Construtor de Estratégias',
     badge: 'Payoff & Gregas',
-    desc: 'Analise curvas de vencimento e guia visual com 30 estruturas documentadas.',
+    desc: 'Analise curvas de vencimento e guia visual com 35 estruturas documentadas.',
     icon: Network,
     accent: 'bg-indigo-50 text-indigo-700 border-indigo-200',
   },
   {
     href: '/portfolio',
     title: 'Portfólio & Risco',
-    badge: 'Gregas agregadas',
-    desc: 'Acompanhe exposição de Delta, Gamma, Theta e Vega consolidada da sua carteira.',
+    badge: 'Gregas & Estresse',
+    desc: 'Acompanhe Delta, Gamma, Theta, Vega e matriz de estresse Black-Scholes da sua carteira.',
     icon: Briefcase,
     accent: 'bg-amber-50 text-amber-800 border-amber-200',
   },
 ] as const;
 
 export default function Dashboard() {
-  const { signals, isLoading } = useSignals(true);
-  const [cachedSignals] = useState<Signal[]>(() => loadCachedSignals());
+  const { signals, isLoading, isError, mutate } = useSignals(true);
+  const [cachedSignals, setCachedSignals] = useState<Signal[]>([]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setCachedSignals(loadCachedSignals());
+    }, 0);
+    return () => clearTimeout(timer);
+  }, []);
+
+  const liveList = useMemo(
+    () => (signals && signals.length > 0 ? signals : []),
+    [signals]
+  );
+  const usingCache = liveList.length === 0 && cachedSignals.length > 0;
 
   const summary = useMemo(() => {
-    const list = signals && signals.length > 0 ? signals : cachedSignals;
+    const list = liveList.length > 0 ? liveList : cachedSignals;
     const calls = list.filter((s) => s.tipo_sinal === 'CALL').length;
     const puts = list.filter((s) => s.tipo_sinal === 'PUT').length;
-    const scores = list.map((s) => s.score_ponderado ?? (s.score ? s.score * 10 : 0));
+    const scores = list.map(getNormalizedScore);
     const avgScore = scores.length
       ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length)
       : 0;
     const topSignal = [...list].sort(
-      (a, b) => (b.score_ponderado ?? b.score * 10) - (a.score_ponderado ?? a.score * 10)
+      (a, b) => getNormalizedScore(b) - getNormalizedScore(a)
     )[0];
     return { total: list.length, calls, puts, avgScore, topSignal };
-  }, [signals, cachedSignals]);
+  }, [liveList, cachedSignals]);
+
+  const statusLabel = isLoading
+    ? 'Atualizando'
+    : usingCache
+      ? 'Cache Scanner'
+      : isError
+        ? 'Offline'
+        : 'Online';
 
   return (
     <div className="min-h-screen bg-[#F5F7FA] text-dw-ink pb-16">
-      {/* Sticky Institutional Top Bar */}
-      <div className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 shadow-sm">
-        <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      {/* Institutional Top Header */}
+      <div className="bg-white border-b border-slate-200 shadow-sm">
+        <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-[#0F2440] text-white flex items-center justify-center shadow-sm">
+            <div className="w-9 h-9 rounded-lg bg-[#0F2440] text-white flex items-center justify-center shadow-sm shrink-0">
               <LayoutDashboard className="w-4 h-4" />
             </div>
             <div>
@@ -141,13 +168,19 @@ export default function Dashboard() {
               <span className="text-[11px] font-bold uppercase tracking-wider text-blue-200">
                 Sinais Detectados
               </span>
-              <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">
+              <span
+                className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                  isError && !usingCache
+                    ? 'bg-amber-500/20 text-amber-200'
+                    : 'bg-emerald-500/20 text-emerald-300'
+                }`}
+              >
                 <Activity className="w-3 h-3" />
-                {isLoading ? 'Atualizando' : 'Online'}
+                {statusLabel}
               </span>
             </div>
             <div className="text-2xl font-extrabold tabular-nums mt-1">
-              {isLoading ? '…' : summary.total}
+              {isLoading && summary.total === 0 ? '…' : summary.total}
             </div>
             <div className="text-[11px] font-medium text-blue-100/90 mt-1">
               Monitoramento contínuo de 84+ ativos líquidos B3
@@ -203,7 +236,7 @@ export default function Dashboard() {
                     {summary.topSignal.tipo_sinal}
                   </span>
                   <span className="text-xs font-extrabold text-blue-800 tabular-nums ml-auto">
-                    {summary.topSignal.score_ponderado ?? summary.topSignal.score * 10}/100
+                    {getNormalizedScore(summary.topSignal)}/100
                   </span>
                 </div>
                 <div className="text-xs font-medium text-dw-ink/75 mt-1 truncate">
@@ -250,7 +283,7 @@ export default function Dashboard() {
           })}
         </section>
 
-        {/* Main Workspace: Live Feed + Market Widget */}
+        {/* Main Workspace: Live Feed + Events Widget */}
         <div className="grid grid-cols-1 xl:grid-cols-3 gap-5 items-start">
           <div className="xl:col-span-2 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -261,14 +294,20 @@ export default function Dashboard() {
                 </p>
               </div>
               <Link
-                href="/signals"
+                href={usingCache ? '/scanner' : '/signals'}
                 className="inline-flex items-center gap-1 text-xs font-bold text-blue-700 hover:text-blue-900"
               >
-                Ver todos
+                {usingCache ? 'Abrir Scanner' : 'Ver todos'}
                 <ArrowRight className="w-3.5 h-3.5" />
               </Link>
             </div>
-            <LiveFeed />
+            <LiveFeed
+              externalSignals={liveList}
+              externalLoading={isLoading}
+              externalError={isError}
+              externalCached={cachedSignals}
+              onRefresh={() => mutate()}
+            />
           </div>
 
           <div className="space-y-4">

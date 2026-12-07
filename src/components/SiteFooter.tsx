@@ -1,7 +1,9 @@
 import Link from "next/link"
+import { BACKEND_URL } from "@/lib/config"
 
 export default function SiteFooter() {
     const year = new Date().getFullYear()
+    const apiBase = BACKEND_URL.replace(/\/+$/, "")
 
     return (
         <footer className="site-footer">
@@ -36,12 +38,12 @@ export default function SiteFooter() {
                 <div>
                     <div className="site-footer-col-title">Recursos</div>
                     <nav className="site-footer-links">
-                        <a href={`${process.env.NEXT_PUBLIC_API_URL ?? ""}/docs`}
+                        <a href={`${apiBase}/docs`}
                            target="_blank" rel="noopener noreferrer"
                            className="site-footer-link">
                             API Docs
                         </a>
-                        <a href={`${process.env.NEXT_PUBLIC_API_URL ?? ""}/health`}
+                        <a href={`${apiBase}/health`}
                            target="_blank" rel="noopener noreferrer"
                            className="site-footer-link">
                             Status do Backend
@@ -66,7 +68,7 @@ export default function SiteFooter() {
                             <span className="site-footer-hours-value">Seg–Sex</span>
                         </div>
                         <div className="site-footer-hours-row">
-                            <span className="site-footer-hours-label">Fusos</span>
+                            <span className="site-footer-hours-label">Fuso</span>
                             <span className="site-footer-hours-value">BRT (UTC−3)</span>
                         </div>
                     </div>

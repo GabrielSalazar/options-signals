@@ -11,19 +11,27 @@ export async function GET() {
     if (!response.ok) {
       return NextResponse.json(
         { error: 'Dados de mercado indisponíveis', indices: [], acoes: [] },
-        { status: response.status },
+        { status: response.status, headers: { 'Cache-Control': 'no-store' } },
       );
     }
 
     const data = await response.json();
+    const hasQuotes =
+      (Array.isArray(data?.indices) && data.indices.length > 0) ||
+      (Array.isArray(data?.acoes) && data.acoes.length > 0);
+
     return NextResponse.json(data, {
-      headers: { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=120' },
+      headers: {
+        'Cache-Control': hasQuotes
+          ? 'public, s-maxage=60, stale-while-revalidate=120'
+          : 'no-store',
+      },
     });
   } catch (error) {
     console.error('Error proxying /market:', error);
     return NextResponse.json(
       { error: 'Backend indisponível', indices: [], acoes: [] },
-      { status: 503 },
+      { status: 503, headers: { 'Cache-Control': 'no-store' } },
     );
   }
 }

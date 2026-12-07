@@ -17,14 +17,14 @@ const FALLBACK: TickerItem[] = [
     { name: "WEGE3",  price: "52,70",    change: "-0,19%", positive: false },
     { name: "ABEV3",  price: "11,94",    change: "+0,59%", positive: true  },
     { name: "BBAS3",  price: "28,72",    change: "-0,28%", positive: false },
-    { name: "MGLU3",  price: "4,35",     change: "+2,11%", positive: true  },
+    { name: "MGLU3",  price: "9,85",     change: "+2,11%", positive: true  },
     { name: "RENT3",  price: "42,10",    change: "+0,45%", positive: true  },
 ]
 
 interface MarketQuote {
-    ticker: string
-    price: number | string
-    chg_pct: number
+    ticker?: string
+    price?: number | string | null
+    chg_pct?: number | null
 }
 
 const REFRESH_MS = 5 * 60 * 1000
@@ -42,39 +42,49 @@ export default function TickerBar() {
                 signal: controller.signal,
                 cache: "no-store",
             })
-            if (!res.ok) return
+            if (!res.ok) {
+                setIsOffline(true)
+                return
+            }
             const data = await res.json()
             const list: TickerItem[] = []
 
             const pushQuote = (q: MarketQuote, isIndex: boolean) => {
-                const formattedPrice =
-                    typeof q.price === "number"
-                        ? q.price.toLocaleString("pt-BR", {
-                              minimumFractionDigits: isIndex ? 0 : 2,
-                              maximumFractionDigits: isIndex ? 0 : 2,
-                          })
-                        : String(q.price)
+                if (!q || !q.ticker || q.price == null) return
+                const chg = typeof q.chg_pct === "number" && Number.isFinite(q.chg_pct) ? q.chg_pct : null
+                if (chg == null) return
+
+                const numPrice = typeof q.price === "number" ? q.price : Number(q.price)
+                const formattedPrice = Number.isFinite(numPrice)
+                    ? numPrice.toLocaleString("pt-BR", {
+                          minimumFractionDigits: isIndex ? 0 : 2,
+                          maximumFractionDigits: isIndex ? 0 : 2,
+                      })
+                    : String(q.price)
+
                 list.push({
-                    name: q.ticker,
+                    name: String(q.ticker),
                     price: formattedPrice,
-                    change: `${q.chg_pct >= 0 ? "+" : ""}${q.chg_pct.toFixed(2).replace(".", ",")}%`,
-                    positive: q.chg_pct >= 0,
+                    change: `${chg >= 0 ? "+" : ""}${chg.toFixed(2).replace(".", ",")}%`,
+                    positive: chg >= 0,
                 })
             }
 
-            if (Array.isArray(data.indices)) {
+            if (Array.isArray(data?.indices)) {
                 data.indices.forEach((ind: MarketQuote) => pushQuote(ind, true))
             }
-            if (Array.isArray(data.acoes)) {
+            if (Array.isArray(data?.acoes)) {
                 data.acoes.forEach((ac: MarketQuote) => pushQuote(ac, false))
             }
 
             if (list.length > 0) {
                 setItems(list)
                 setIsOffline(false)
+            } else {
+                setIsOffline(true)
             }
         } catch {
-            // Mantém últimas cotações válidas ou referência offline
+            setIsOffline(true)
         } finally {
             clearTimeout(timer)
         }
@@ -92,8 +102,6 @@ export default function TickerBar() {
             clearInterval(interval)
         }
     }, [fetchQuotes])
-
-    const doubled = [...items, ...items]
 
     return (
         <div className="ticker-bar" aria-label="Dados de mercado">
@@ -113,15 +121,24 @@ export default function TickerBar() {
                         borderRadius: "9999px",
                         marginRight: "6px",
                         verticalAlign: "middle",
-                        backgroundColor: isOffline ? "#F59E0B" : "#10B981",
+                        backgroundColor: isOffline ? "#D97706" : "#059669",
                     }}
                 />
                 {isOffline ? "Referência (Offline)" : "Mercado B3"}
             </span>
             <div className="ticker-track-wrap">
                 <div className="ticker-track">
-                    {doubled.map((item, i) => (
-                        <div key={i} className="ticker-pill">
+                    {items.map((item, i) => (
+                        <div key={`a-${item.name}-${i}`} className="ticker-pill">
+                            <span className="ticker-pill-name">{item.name}</span>
+                            <span className="ticker-pill-price">{item.price}</span>
+                            <span className={`ticker-pill-change ${item.positive ? "pos" : "neg"}`}>
+                                {item.change}
+                            </span>
+                        </div>
+                    ))}
+                    {items.map((item, i) => (
+                        <div key={`b-${item.name}-${i}`} aria-hidden="true" className="ticker-pill">
                             <span className="ticker-pill-name">{item.name}</span>
                             <span className="ticker-pill-price">{item.price}</span>
                             <span className={`ticker-pill-change ${item.positive ? "pos" : "neg"}`}>
