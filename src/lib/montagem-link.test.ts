@@ -1,7 +1,10 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   buildMontagemUrl,
+  buildMontagemOpUrl,
+  buildMontagemNewUrl,
   parseMontagemQuery,
+  parseMontagemOpQuery,
   isoDateToUtcMs,
   saveMontagemState,
   loadMontagemState,
@@ -9,6 +12,9 @@ import {
   savePortfolioPositions,
   loadPortfolioPositions,
   clearPortfolioPositions,
+  savePortfolioHedges,
+  loadPortfolioHedges,
+  clearPortfolioHedges,
 } from './montagem-link';
 import { createSimState } from './montagem-state';
 
@@ -66,5 +72,21 @@ describe('montagem-link', () => {
     expect(loadPortfolioPositions()).toHaveLength(1);
     clearPortfolioPositions();
     expect(loadPortfolioPositions()).toBeNull();
+
+    savePortfolioHedges([{ id: 'h1', ticker: 'PETR4', type: 'stock', quantity: -200, S0: 36.8 }]);
+    expect(loadPortfolioHedges()).toHaveLength(1);
+    clearPortfolioHedges();
+    expect(loadPortfolioHedges()).toEqual([]);
+  });
+
+  it('constrói e interpreta URLs de foco de operação na Montagem', () => {
+    expect(buildMontagemOpUrl('op1', 'roll')).toBe('/montagem?op=op1&tab=roll');
+    expect(buildMontagemOpUrl('op2')).toBe('/montagem?op=op2&tab=overview');
+    expect(buildMontagemNewUrl()).toBe('/montagem?tab=build');
+
+    expect(parseMontagemOpQuery('?op=op1&tab=unwind')).toEqual({ opId: 'op1', tab: 'unwind' });
+    expect(parseMontagemOpQuery('?tab=build')).toEqual({ opId: undefined, tab: 'build' });
+    expect(parseMontagemOpQuery('?op=op5&tab=invalida')).toEqual({ opId: 'op5', tab: undefined });
+    expect(parseMontagemOpQuery('')).toBeNull();
   });
 });

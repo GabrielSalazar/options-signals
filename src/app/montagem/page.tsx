@@ -56,6 +56,7 @@ import {
   clearMontagemState,
   isoDateToUtcMs,
   loadMontagemState,
+  parseMontagemOpQuery,
   parseMontagemQuery,
   saveMontagemState,
 } from '@/lib/montagem-link';
@@ -269,7 +270,7 @@ export default function MontagemPage() {
     [pushToasts]
   );
 
-  // Hidrata carteira salva em localStorage e aplica query params vindos do Scanner (?tk=...&type=...&strike=...&exp=...)
+  // Hidrata carteira salva em localStorage e aplica query params do Scanner (?tk=...) ou do Portfólio (?op=...&tab=...)
   useEffect(() => {
     const timer = setTimeout(() => {
       const saved = loadMontagemState();
@@ -278,7 +279,11 @@ export default function MontagemPage() {
         userModifiedRef.current = true;
       }
 
+      const openOpTickers = baseState.ops.filter((o) => o.status === 'open').map((o) => o.tk);
       const q = typeof window !== 'undefined' ? parseMontagemQuery(window.location.search) : null;
+      const opFocus =
+        typeof window !== 'undefined' ? parseMontagemOpQuery(window.location.search) : null;
+
       if (q) {
         userModifiedRef.current = true;
         const next = cloneState(baseState);
@@ -325,13 +330,38 @@ export default function MontagemPage() {
             kind: 'pos',
           },
         ]);
-        const initialList = Array.from(new Set([q.tk, ...B3_INITIAL_SYNC_TICKERS]));
+        const initialList = Array.from(new Set([q.tk, ...openOpTickers, ...B3_INITIAL_SYNC_TICKERS]));
+        void syncLiveB3(initialList, false);
+      } else if (opFocus) {
+        const next = cloneState(baseState);
+        const targetOp = opFocus.opId ? next.ops.find((o) => o.id === opFocus.opId) : undefined;
+        if (targetOp) {
+          userModifiedRef.current = true;
+          next.sel = targetOp.id;
+          next.mktTk = targetOp.tk;
+          const firstExp = targetOp.legs.find((l) => l.qty > 0)?.exp;
+          setUnwindOpts(defaultUnwindOpts());
+          setRollOpts(defaultRollOpts(next.simDate, firstExp));
+          const requestedTab = opFocus.tab ?? 'overview';
+          const resolvedTab: ActiveTab =
+            targetOp.status === 'closed' && (requestedTab === 'unwind' || requestedTab === 'roll')
+              ? 'overview'
+              : requestedTab;
+          setTab(resolvedTab);
+        } else if (opFocus.tab === 'build') {
+          const activeTk = next.assets[next.mktTk] ? next.mktTk : 'PETR4';
+          setDraft(createDraft(activeTk, next.assets[activeTk], next.simDate));
+          setTab('build');
+        }
+        setState(next);
+        const initialList = Array.from(new Set([...openOpTickers, ...B3_INITIAL_SYNC_TICKERS]));
         void syncLiveB3(initialList, false);
       } else {
         if (saved) {
           setState(saved);
         }
-        void syncLiveB3([...B3_INITIAL_SYNC_TICKERS], false);
+        const initialList = Array.from(new Set([...openOpTickers, ...B3_INITIAL_SYNC_TICKERS]));
+        void syncLiveB3(initialList, false);
       }
 
       hydratedRef.current = true;

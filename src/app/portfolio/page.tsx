@@ -14,22 +14,28 @@ export default function PortfolioPage() {
             </div>
             <div>
               <h1 className="text-base font-extrabold text-dw-ink leading-tight">
-                Portfólio &amp; Gestão de Risco · B3
+                Carteira &amp; Gestão de Operações · B3
               </h1>
               <p className="text-[11px] font-medium text-dw-ink/75">
-                Visão consolidada de Gregas (Delta, Gamma, Theta, Vega), cenários de estresse e balanceamento do book
+                Acompanhamento das operações montadas, risco consolidado por Gregas, alvos TP/SL e cenários de estresse
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <Link
-              href="/montagem"
+              href="/montagem?tab=build"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F2440] text-white text-xs font-bold hover:bg-[#1a365d] transition shadow-sm"
             >
               <Layers className="w-3.5 h-3.5" />
-              Simular / Montar Estrutura
+              Nova Operação
               <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+            <Link
+              href="/montagem"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-dw-ink hover:bg-slate-50 transition"
+            >
+              Abrir Montagem
             </Link>
             <Link
               href="/scanner"

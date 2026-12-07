@@ -5,6 +5,36 @@ import { createSimState } from '@/lib/montagem-state';
 
 export const MONTAGEM_STORAGE_KEY = 'options_signals_montagem_state_v1';
 export const PORTFOLIO_STORAGE_KEY = 'options_signals_portfolio_positions_v1';
+export const PORTFOLIO_HEDGES_STORAGE_KEY = 'options_signals_portfolio_hedges_v2';
+
+export type MontagemOpTab = 'overview' | 'build' | 'unwind' | 'roll' | 'history';
+
+export interface MontagemOpFocus {
+  opId?: string;
+  tab?: MontagemOpTab;
+}
+
+const VALID_OP_TABS: readonly MontagemOpTab[] = ['overview', 'build', 'unwind', 'roll', 'history'];
+
+export function buildMontagemOpUrl(opId: string, tab: MontagemOpTab = 'overview'): string {
+  const params = new URLSearchParams();
+  params.set('op', opId);
+  params.set('tab', tab);
+  return `/montagem?${params.toString()}`;
+}
+
+export function buildMontagemNewUrl(): string {
+  return '/montagem?tab=build';
+}
+
+export function parseMontagemOpQuery(search: string): MontagemOpFocus | null {
+  const params = new URLSearchParams(search);
+  const rawOp = params.get('op')?.trim() || undefined;
+  const rawTab = params.get('tab')?.trim() as MontagemOpTab | undefined;
+  const tab = rawTab && VALID_OP_TABS.includes(rawTab) ? rawTab : undefined;
+  if (!rawOp && !tab) return null;
+  return { opId: rawOp, tab };
+}
 
 export interface MontagemQueryParams {
   tk: string;
@@ -153,6 +183,36 @@ export function clearPortfolioPositions(): void {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.removeItem(PORTFOLIO_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function loadPortfolioHedges<T>(): T[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(PORTFOLIO_HEDGES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function savePortfolioHedges<T>(hedges: T[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(PORTFOLIO_HEDGES_STORAGE_KEY, JSON.stringify(hedges));
+  } catch {
+    // ignore
+  }
+}
+
+export function clearPortfolioHedges(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(PORTFOLIO_HEDGES_STORAGE_KEY);
   } catch {
     // ignore
   }
