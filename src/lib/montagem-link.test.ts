@@ -32,15 +32,17 @@ describe('montagem-link', () => {
   });
 
   it('faz parse válido de query params e ignora ticker inválido', () => {
-    const parsed = parseMontagemQuery('?tk=vale3&type=P&strike=58.00&exp=2026-07-17&spot=60.10');
-    expect(parsed).toEqual({
+    expect(parseMontagemQuery('?tk=vale3&type=P&strike=58.00&exp=2026-07-17&spot=60.10')).toEqual({
       tk: 'VALE3',
       type: 'P',
+      tpl: undefined,
       strike: 58,
       exp: '2026-07-17',
       spot: 60.1,
       series: undefined,
     });
+    expect(parseMontagemQuery('?tk=PETR4&type=C&tpl=bull_call&strike=39.00')?.tpl).toBe('bull_call');
+    expect(parseMontagemQuery('?tk=PETR4&tpl=inexistente')?.tpl).toBeUndefined();
     expect(parseMontagemQuery('?tk=INVALIDO!')).toBeNull();
     expect(parseMontagemQuery('')).toBeNull();
   });

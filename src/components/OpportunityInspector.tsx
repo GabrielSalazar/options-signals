@@ -22,6 +22,7 @@ import { formatVencimentoCurto } from '@/components/SignalCard';
 import { PayoffChart } from '@/components/montagem/MontagemCharts';
 import { FILTRO_LABEL, PERFIS, descreverAvaliacao } from '@/lib/risk-profile';
 import { buildMontagemUrl } from '@/lib/montagem-link';
+import { recommendStrategyForSignal } from '@/lib/strategy-recommender';
 
 const fmtNum = (v: number | null | undefined, digits = 2): string =>
     v != null && Number.isFinite(v) ? v.toFixed(digits) : '—';
@@ -100,6 +101,7 @@ export default function OpportunityInspector({ signal, onClose }: Props) {
             ? `${signal.stop_pct.toFixed(1)}%`
             : pctChange(premioBase, signal.stop);
     const hasRealCode = Boolean(signal.ticker_opcao && !signal.ticker_opcao.startsWith('N/A'));
+    const strategyRec = recommendStrategyForSignal(signal);
 
     const handleCopy = () => {
         if (!hasRealCode) return;
@@ -170,6 +172,50 @@ export default function OpportunityInspector({ signal, onClose }: Props) {
                         {score}
                         <span className="text-xs font-medium text-dw-ink">/100</span>
                     </span>
+                </div>
+            </div>
+
+            {/* ── 0. Sugestão de estratégia para esta oportunidade ── */}
+            <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-blue-800">
+                        Sugestão de estratégia
+                    </span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white border border-blue-200 text-blue-800">
+                        {strategyRec.riskProfile}
+                    </span>
+                </div>
+                <div>
+                    <p className="text-sm font-extrabold text-[#0F2440] leading-tight">
+                        {strategyRec.name}{' '}
+                        <span className="text-xs font-semibold text-dw-ink/75">
+                            ({strategyRec.subtitle})
+                        </span>
+                    </p>
+                    <p className="text-[11px] font-medium text-dw-ink mt-0.5 leading-snug">
+                        {strategyRec.headline}
+                    </p>
+                </div>
+                <ul className="space-y-1">
+                    {strategyRec.reasons.map((r, idx) => (
+                        <li key={idx} className="text-[11px] text-dw-ink/85 flex items-start gap-1.5">
+                            <CheckCircle2 className="w-3 h-3 text-blue-600 shrink-0 mt-0.5" />
+                            <span>{r}</span>
+                        </li>
+                    ))}
+                </ul>
+                <div className="pt-2 border-t border-blue-200/70 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="text-dw-ink/80">
+                        Alternativa:{' '}
+                        <strong className="text-dw-ink">{strategyRec.alternative.name}</strong>
+                    </span>
+                    <Link
+                        href={buildMontagemUrl(signal, strategyRec.alternative.templateKey)}
+                        className="font-bold text-blue-700 hover:underline"
+                        title={strategyRec.alternative.note}
+                    >
+                        Simular alternativa →
+                    </Link>
                 </div>
             </div>
 
@@ -519,11 +565,11 @@ export default function OpportunityInspector({ signal, onClose }: Props) {
             {/* ── Ações do rodapé ── */}
             <div className="space-y-2 pt-2 border-t border-slate-200">
                 <Link
-                    href={buildMontagemUrl(signal)}
+                    href={buildMontagemUrl(signal, strategyRec.templateKey)}
                     className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-[#0F2440] hover:bg-[#1a365d] text-white text-xs font-bold transition-colors"
                 >
                     <Layers className="w-3.5 h-3.5" />
-                    Simular na Montagem
+                    Montar {strategyRec.name}
                 </Link>
                 <div className="grid grid-cols-2 gap-2">
                     <button

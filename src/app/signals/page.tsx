@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import SignalCard, { LIFECYCLE_BADGE } from '@/components/SignalCard';
+import StrategySuggestionBanner from '@/components/StrategySuggestionBanner';
 import { useSignals } from '@/hooks/useSignals';
 import { LifecycleStatus, Signal } from '@/types/signals';
 import { getTickerSector, SECTORS } from '@/lib/tickers';
@@ -490,6 +491,11 @@ export default function SignalsPage() {
             </div>
           </div>
         </section>
+
+        {/* Sugestão de Estratégia do Momento */}
+        {filtered.length > 0 && (
+          <StrategySuggestionBanner signals={filtered} contextLabel="sinais filtrados" />
+        )}
 
         {/* Results */}
         {filtered.length === 0 ? (

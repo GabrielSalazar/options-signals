@@ -24,6 +24,7 @@ import { LifecycleStatus, Moneyness, NivelQualidade, NivelVolatilidade, SerieCom
 import { FILTRO_LABEL, PERFIS, descreverAvaliacao } from '@/lib/risk-profile'
 import { classificarVolatilidade } from '@/lib/volatility-filter'
 import { buildMontagemUrl } from '@/lib/montagem-link'
+import { recommendStrategyForSignal } from '@/lib/strategy-recommender'
 
 const fmtNum = (v: number | null | undefined, digits = 2): string =>
     v != null && Number.isFinite(v) ? v.toFixed(digits) : '—'
@@ -178,6 +179,7 @@ export default function SignalCard({
 
     const premioRef = signal.preco_tela ?? signal.premio_est
     const rrBaixo = (signal.rr_alvo1 ?? 0) < 1.0
+    const strategyRec = recommendStrategyForSignal(signal)
 
     const hasRealOptionTicker = Boolean(signal.ticker_opcao && !signal.ticker_opcao.startsWith('N/A'))
     const hasBadges = Boolean(
@@ -1033,6 +1035,37 @@ export default function SignalCard({
                     </div>
                 )}
 
+                {/* ── 7B. ESTRATÉGIA SUGERIDA (1-CLIQUE PARA MONTAGEM) ── */}
+                <div
+                    className="rounded-xl border border-blue-200/80 bg-blue-50/40 px-3 py-2 flex flex-wrap items-center justify-between gap-2"
+                    title={`${strategyRec.headline} · Alternativa: ${strategyRec.alternative.name}`}
+                >
+                    <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-blue-700">
+                                Estratégia sugerida
+                            </span>
+                            <span className="text-xs font-extrabold text-[#0F2440]">
+                                {strategyRec.name}
+                            </span>
+                            <span className="text-[10px] font-medium text-dw-ink/75">
+                                ({strategyRec.subtitle})
+                            </span>
+                        </div>
+                        <p className="text-[11px] text-dw-ink/80 truncate mt-0.5">
+                            {strategyRec.headline}
+                        </p>
+                    </div>
+                    <Link
+                        href={buildMontagemUrl(signal, strategyRec.templateKey)}
+                        onClick={(e) => e.stopPropagation()}
+                        className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0F2440] hover:bg-[#1a365d] text-white text-[11px] font-bold transition-colors"
+                    >
+                        <Layers className="w-3 h-3" />
+                        Montar
+                    </Link>
+                </div>
+
                 {/* ── 8. FOOTER: Detalhamento técnico | Simular | Ver Detalhes ↓ ── */}
                 <div className="mt-auto pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 text-xs font-bold text-dw-ink">
@@ -1041,10 +1074,10 @@ export default function SignalCard({
                     </span>
                     <div className="flex items-center gap-1.5">
                         <Link
-                            href={buildMontagemUrl(signal)}
+                            href={buildMontagemUrl(signal, strategyRec.templateKey)}
                             onClick={(e) => e.stopPropagation()}
                             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-dw-ink transition-colors"
-                            title="Abrir esta opção no Simulador de Montagem B3"
+                            title={`Abrir ${strategyRec.name} no Simulador de Montagem B3`}
                         >
                             <Layers className="w-3 h-3 text-blue-600" />
                             Simular

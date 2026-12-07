@@ -1,4 +1,5 @@
 import type { Signal } from '@/types/signals';
+import { STRATEGY_TEMPLATES, type TemplateKey } from '@/lib/montagem-engine';
 import type { SimState } from '@/lib/montagem-state';
 import { createSimState } from '@/lib/montagem-state';
 
@@ -8,6 +9,7 @@ export const PORTFOLIO_STORAGE_KEY = 'options_signals_portfolio_positions_v1';
 export interface MontagemQueryParams {
   tk: string;
   type: 'C' | 'P';
+  tpl?: TemplateKey;
   strike?: number;
   exp?: string;
   spot?: number;
@@ -18,11 +20,15 @@ export function buildMontagemUrl(
   signal: Pick<
     Signal,
     'ticker' | 'tipo_sinal' | 'strike_ref' | 'vencimento_data' | 'preco_acao' | 'ticker_opcao'
-  >
+  >,
+  templateKey?: TemplateKey
 ): string {
   const params = new URLSearchParams();
   params.set('tk', signal.ticker.toUpperCase());
   params.set('type', signal.tipo_sinal === 'PUT' ? 'P' : 'C');
+  if (templateKey && templateKey in STRATEGY_TEMPLATES) {
+    params.set('tpl', templateKey);
+  }
   if (signal.strike_ref != null && Number.isFinite(signal.strike_ref) && signal.strike_ref > 0) {
     params.set('strike', signal.strike_ref.toFixed(2));
   }
@@ -46,6 +52,9 @@ export function parseMontagemQuery(search: string): MontagemQueryParams | null {
   const rawType = params.get('type')?.trim().toUpperCase();
   const type: 'C' | 'P' = rawType === 'P' || rawType === 'PUT' ? 'P' : 'C';
 
+  const rawTpl = params.get('tpl')?.trim() as TemplateKey | undefined;
+  const tpl = rawTpl && rawTpl in STRATEGY_TEMPLATES ? rawTpl : undefined;
+
   const strikeNum = Number(params.get('strike'));
   const strike = Number.isFinite(strikeNum) && strikeNum > 0 ? strikeNum : undefined;
 
@@ -57,7 +66,7 @@ export function parseMontagemQuery(search: string): MontagemQueryParams | null {
 
   const series = params.get('series')?.trim() || undefined;
 
-  return { tk: rawTk, type, strike, exp, spot, series };
+  return { tk: rawTk, type, tpl, strike, exp, spot, series };
 }
 
 export function isoDateToUtcMs(iso: string): number | null {

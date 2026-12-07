@@ -286,10 +286,20 @@ export default function MontagemPage() {
 
         const asset = next.assets[q.tk];
         const baseDraft = createDraft(q.tk, asset, next.simDate);
-        const tpl = q.type === 'P' ? 'long_put' : 'long_call';
+        const tpl = q.tpl ?? (q.type === 'P' ? 'long_put' : 'long_call');
         const strike = q.strike ? r2(q.strike) : baseDraft.K;
         const parsedExp = q.exp ? isoDateToUtcMs(q.exp) : null;
         const exp = parsedExp && parsedExp > next.simDate ? parsedExp : baseDraft.exp;
+        const tplSpec = STRATEGY_TEMPLATES[tpl];
+        const legs = tplSpec
+          ? tplSpec.f(strike, baseDraft.w).map(([side, type, kVal, mult]) => ({
+              side,
+              type,
+              K: r2(kVal),
+              qty: baseDraft.qty * mult,
+              exp,
+            }))
+          : [{ side: 1 as const, type: q.type, K: strike, qty: baseDraft.qty, exp }];
 
         setDraft({
           ...baseDraft,
@@ -297,12 +307,12 @@ export default function MontagemPage() {
           tpl,
           K: strike,
           exp,
-          legs: [{ side: 1, type: q.type, K: strike, qty: baseDraft.qty, exp }],
+          legs,
         });
         setTab('build');
         pushToasts([
           {
-            msg: `Oportunidade carregada do Scanner: ${q.tk} ${q.type === 'P' ? 'PUT' : 'CALL'} K=R$ ${fmtN(strike)}${q.series ? ` (${q.series})` : ''}.`,
+            msg: `Estratégia carregada do Scanner: ${tplSpec?.n ?? q.type} em ${q.tk} · K=R$ ${fmtN(strike)}${q.series ? ` (${q.series})` : ''}.`,
             kind: 'pos',
           },
         ]);

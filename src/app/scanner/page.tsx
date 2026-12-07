@@ -9,6 +9,7 @@ import { Moneyness, SerieComparativo, Signal } from '@/types/signals';
 import SignalCard, { formatVencimentoCurto } from '@/components/SignalCard';
 import OpportunityInspector from '@/components/OpportunityInspector';
 import ScanInterrompidoBanner from '@/components/ScanInterrompidoBanner';
+import StrategySuggestionBanner from '@/components/StrategySuggestionBanner';
 import ScannerFilterPanel, {
     DEFAULT_SCANNER_FILTERS,
     getSignalVencimentoKey,
@@ -764,6 +765,14 @@ export default function ScannerPage() {
                             onPatch={patchFilters}
                             onReset={limparFiltros}
                         />
+
+                        {visiveis.length > 0 && (
+                            <StrategySuggestionBanner
+                                signals={visiveis}
+                                onSelectSignal={(sig) => setSelectedUid(getSignalUid(sig))}
+                                contextLabel="séries filtradas no Scanner"
+                            />
+                        )}
 
                         {/* Barra de título "Oportunidades encontradas" + Cards/Tabela + Ordenar por */}
                         <div className="rounded-2xl bg-white border border-slate-200 shadow-[0_1px_3px_rgba(15,23,42,0.05)] p-4 space-y-4">
