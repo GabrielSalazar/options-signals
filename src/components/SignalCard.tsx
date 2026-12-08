@@ -12,6 +12,7 @@ import {
     CheckCircle2,
     ChevronDown,
     ChevronUp,
+    Clock,
     Coins,
     Copy,
     Layers,
@@ -23,6 +24,7 @@ import {
 import { LifecycleStatus, Moneyness, NivelQualidade, NivelVolatilidade, SerieComparativo, Signal } from '@/types/signals'
 import { FILTRO_LABEL, PERFIS, descreverAvaliacao } from '@/lib/risk-profile'
 import { classificarVolatilidade } from '@/lib/volatility-filter'
+import { fmtSignalDate } from '@/lib/format'
 import { buildMontagemUrl } from '@/lib/montagem-link'
 import { recommendStrategyForSignal } from '@/lib/strategy-recommender'
 
@@ -184,6 +186,7 @@ export default function SignalCard({
     const strategyRec = recommendStrategyForSignal(signal)
 
     const hasRealOptionTicker = Boolean(signal.ticker_opcao && !signal.ticker_opcao.startsWith('N/A'))
+    const geradoEm = fmtSignalDate(signal.timestamp ?? signal.created_at)
     const hasBadges = Boolean(
         qualidade || signal.tipo_vencimento || signal.vencimento_data
         || signal.mtf_alinhado != null || signal.rs_ibov_20d != null || signal.squeeze_release || signal.squeeze_on
@@ -300,6 +303,18 @@ export default function SignalCard({
                                     <Calendar className="w-3 h-3 text-blue-600" />
                                     {formatVencimentoCurto(signal)}
                                 </span>
+                                {geradoEm && (
+                                    <>
+                                        <span aria-hidden="true">·</span>
+                                        <span
+                                            className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold"
+                                            title="Data e hora (Brasília) em que o sinal foi gerado — preços do card são desse momento"
+                                        >
+                                            <Clock className="w-3 h-3 text-blue-600" />
+                                            Gerado em {geradoEm}
+                                        </span>
+                                    </>
+                                )}
                             </div>
                         </div>
                     </div>

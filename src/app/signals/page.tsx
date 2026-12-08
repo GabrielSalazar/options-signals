@@ -22,6 +22,7 @@ import { useSignals } from '@/hooks/useSignals';
 import { LifecycleStatus } from '@/types/signals';
 import { getTickerSector, SECTORS } from '@/lib/tickers';
 import { getDemoSignals, getNormalizedScore } from '@/lib/demo-signals';
+import { fmtSignalDate } from '@/lib/format';
 
 type SortKey = 'score' | 'dte' | 'rr' | 'premio';
 type ViewMode = 'cards' | 'table';
@@ -467,6 +468,7 @@ export default function SignalsPage() {
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 font-extrabold text-dw-ink">
                     <th className="py-3 px-3">Ativo</th>
+                    <th className="py-3 px-3">Gerado em</th>
                     <th className="py-3 px-3">Setor</th>
                     <th className="py-3 px-3">Dir.</th>
                     <th className="py-3 px-3">Série</th>
@@ -485,6 +487,9 @@ export default function SignalsPage() {
                       className="hover:bg-slate-50"
                     >
                       <td className="py-2.5 px-3 font-extrabold">{s.ticker}</td>
+                      <td className="py-2.5 px-3 font-mono text-xs whitespace-nowrap">
+                        {fmtSignalDate(s.timestamp ?? s.created_at) ?? '—'}
+                      </td>
                       <td className="py-2.5 px-3 text-dw-ink/80">{getTickerSector(s.ticker)}</td>
                       <td className="py-2.5 px-3">
                         <span
