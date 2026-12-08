@@ -234,6 +234,31 @@ def test_fetch_brapi_historical_sucesso_monta_df_ohlcv(monkeypatch):
     assert sets["v"]  # cache_set foi chamado com registros não vazios
 
 
+def test_fetch_brapi_historical_datas_no_fuso_da_b3(monkeypatch):
+    """Candle do dia carimbado após 21h BRT (já 'amanhã' em UTC) mantém a data do pregão."""
+    from datetime import date, datetime, timezone
+
+    monkeypatch.setattr(dp, "cache_get", lambda k: None)
+    monkeypatch.setattr(dp, "cache_set", lambda k, v, ttl=0: None)
+    pregao_anterior = int(datetime(2026, 12, 4, 13, 0, tzinfo=timezone.utc).timestamp())
+    after_market = int(datetime(2026, 12, 8, 1, 47, tzinfo=timezone.utc).timestamp())  # 07/12 22:47 BRT
+    resp = MagicMock()
+    resp.raise_for_status.return_value = None
+    resp.json.return_value = {
+        "results": [{
+            "historicalDataPrice": [
+                {"date": pregao_anterior, "open": 10.0, "high": 11.0, "low": 9.5,
+                 "close": 10.5, "volume": 1000},
+                {"date": after_market, "open": 10.5, "high": 11.5, "low": 10.0,
+                 "close": 11.0, "volume": 1200},
+            ]
+        }]
+    }
+    monkeypatch.setattr(dp, "get_with_retry", lambda *a, **k: resp)
+    out = dp.fetch_brapi_historical("BOVA11.SA")
+    assert [ts.date() for ts in out.index] == [date(2026, 12, 4), date(2026, 12, 7)]
+
+
 def test_fetch_brapi_historical_erro_de_rede_retorna_df_vazio(monkeypatch):
     monkeypatch.setattr(dp, "cache_get", lambda k: None)
 

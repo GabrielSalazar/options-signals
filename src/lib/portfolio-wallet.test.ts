@@ -132,6 +132,16 @@ describe('portfolio-wallet', () => {
       expect(nextState.simDate).toBe(D(11, 7));
     });
 
+    it('nunca avança além de hoje (BRT) mesmo se a cotação vier com data futura', () => {
+      const state = createSimState(D(11, 4));
+      const { nextState } = applyLiveQuotesToWallet(
+        state,
+        { BOVA11: { spot: 166, iv: 0.2, hv: 0.18, date: D(11, 8) } },
+        BRT(11, 7, 22) // seg 07/12 22h BRT = 08/12 01h UTC
+      );
+      expect(nextState.simDate).toBe(D(11, 7));
+    });
+
     it('não volta a data quando a simulação está à frente da cotação', () => {
       const state = createSimState(D(11, 10));
       const { nextState } = applyLiveQuotesToWallet(state, {

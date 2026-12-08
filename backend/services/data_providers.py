@@ -46,7 +46,10 @@ def fetch_brapi_historical(ticker: str, range_: str = "6mo", interval: str = "1d
         if not results or "historicalDataPrice" not in results[0]:
             return pd.DataFrame()
         df = pd.DataFrame(results[0]["historicalDataPrice"])
-        df["date"] = pd.to_datetime(df["date"], unit="s")
+        # Unix ts -> horário da B3 (sem tz): o candle do dia vem carimbado com a hora da
+        # cotação, e em UTC ele vira "amanhã" após 21h BRT.
+        df["date"] = (pd.to_datetime(df["date"], unit="s", utc=True)
+                        .dt.tz_convert("America/Sao_Paulo").dt.tz_localize(None))
         df = (df.rename(columns={"open": "Open", "high": "High", "low": "Low",
                                  "close": "Close", "volume": "Volume"})
                 .set_index("date").sort_index()

@@ -199,11 +199,17 @@ const BRT_OFFSET_MS = 3 * 3600 * 1000;
 /** Hora (BRT) a partir da qual o candle do dia é tratado como fechamento oficial. */
 const B3_CLOSE_FINAL_HOUR = 18;
 
+/** Dia de hoje em Brasília (UTC ms à meia-noite). */
+function todayBrtMs(now: number): number {
+  const brt = new Date(now - BRT_OFFSET_MS);
+  return Date.UTC(brt.getUTCFullYear(), brt.getUTCMonth(), brt.getUTCDate());
+}
+
 /** O fechamento do pregão `day` (UTC ms) já é oficial no instante `now`? */
 function isFinalClose(day: number, now: number): boolean {
-  const brt = new Date(now - BRT_OFFSET_MS);
-  const todayBrt = Date.UTC(brt.getUTCFullYear(), brt.getUTCMonth(), brt.getUTCDate());
-  return day < todayBrt || (day === todayBrt && brt.getUTCHours() >= B3_CLOSE_FINAL_HOUR);
+  const todayBrt = todayBrtMs(now);
+  const brtHour = new Date(now - BRT_OFFSET_MS).getUTCHours();
+  return day < todayBrt || (day === todayBrt && brtHour >= B3_CLOSE_FINAL_HOUR);
 }
 
 /** Fechamento oficial do dia do vencimento `exp` (ou do último pregão antes dele), se coberto. */
@@ -233,7 +239,8 @@ function advanceToMarketDate(
     .map((p) => p.date)
     .filter((d): d is number => typeof d === 'number');
   if (dates.length === 0) return [];
-  const target = Math.max(...dates);
+  // Uma fonte com data futura (ex.: timestamp UTC após 21h BRT) não pode adiantar o relógio.
+  const target = Math.min(Math.max(...dates), todayBrtMs(now));
   if (target <= s.simDate) return [];
 
   const from = s.simDate;
