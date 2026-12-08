@@ -65,7 +65,7 @@ def start():
     )
     scheduler.add_job(
         refresh_signals_lifecycle,
-        trigger=CronTrigger(day_of_week="mon-fri", hour="12,15,18", minute=15, timezone="America/Sao_Paulo"),
+        trigger=CronTrigger(day_of_week="mon-fri", hour="12,15,17", minute=15, timezone="America/Sao_Paulo"),
         id="signals_lifecycle_job",
         name="Atualização de ciclo de vida dos sinais (ACTIVE/TARGET/STOP/EXPIRED)",
         replace_existing=True,

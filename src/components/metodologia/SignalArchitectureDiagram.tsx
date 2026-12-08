@@ -481,7 +481,7 @@ export default function SignalArchitectureDiagram() {
             ))}
           </div>
           <p className="text-[11px] text-dw-ink/75">
-            O motor <code>signal_lifecycle.py</code> reprecifica cada sinal contra a cotação atual via Black-Scholes (ou prêmio real), calcula o <code>resultado_final_pct</code> e atualiza automaticamente os filtros de status em <code>/signals</code>.
+            O motor <code>signal_lifecycle.py</code> reprecifica cada sinal contra a cotação atual via Black-Scholes calibrado na vol implícita do prêmio de entrada (spot parado ≈ 0%), calcula o <code>resultado_final_pct</code> e atualiza automaticamente os filtros de status em <code>/signals</code>.
           </p>
         </div>
       )}

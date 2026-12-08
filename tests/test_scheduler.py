@@ -26,3 +26,13 @@ def test_start_registra_job_scan(monkeypatch):
     sch.start()
     ids_depois = {j.id for j in sch.scheduler.get_jobs()}
     assert "scan_job" in ids_depois - ids_antes or "scan_job" in ids_depois
+
+
+def test_job_lifecycle_roda_dentro_da_janela_do_keep_alive(monkeypatch):
+    """Render free hiberna fora do keep-alive (seg-sex até ~17h50): job das 18:15 nunca rodava."""
+    monkeypatch.setattr(sch.scheduler, "start", lambda: None)
+    sch.start()
+    job = sch.scheduler.get_job("signals_lifecycle_job")
+    hour_field = next(f for f in job.trigger.fields if f.name == "hour")
+    horas = {int(h) for h in str(hour_field).split(",")}
+    assert horas and max(horas) <= 17
