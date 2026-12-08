@@ -34,6 +34,7 @@ import {
   bizDays,
   buildRollPlan,
   buildUnwindPlan,
+  OPTION_LOT,
   describeProfitRegions,
   feesSplit,
   fillOpen,
@@ -1567,6 +1568,8 @@ export function UnwindTab({
                 <b className={valTone(plan.closedPnl)}>{fmtBrl(plan.closedPnl, { sign: true })}</b> líquidos, com custo
                 estimado de {fmtBrl(plan.fs.total)}.
               </>
+            ) : opts.method === 'parcial' && op.legs.some((l) => l.qty > 0 && opts.selectedLegs[l.id] !== false) ? (
+              `${opts.pct}% da quantidade não chega a 1 lote (${OPTION_LOT}) nas pernas selecionadas — escolha um percentual maior.`
             ) : (
               'Selecione ao menos uma perna.'
             )}

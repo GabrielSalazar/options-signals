@@ -774,6 +774,22 @@ export interface UnwindPlan {
   slip: number;
 }
 
+/** Lote padrão de opções na B3. */
+export const OPTION_LOT = 100;
+
+/**
+ * Quantidade a encerrar de uma perna numa desmontagem parcial (`factor` = fração pedida).
+ * Nunca vende mais que o pedido nem que a perna: pernas em lotes cheios encerram em lotes
+ * de 100 arredondando para baixo (0 quando o pedido não chega a 1 lote); quantidade fora de
+ * lote é encerrada em unidades.
+ */
+export function partialUnwindQty(qty: number, factor: number): number {
+  if (factor >= 1) return qty;
+  const raw = qty * Math.max(0, factor) + 1e-9;
+  const q = qty % OPTION_LOT === 0 ? Math.floor(raw / OPTION_LOT) * OPTION_LOT : Math.floor(raw);
+  return Math.min(qty, Math.max(0, q));
+}
+
 export function buildUnwindPlan(
   op: SimOperation,
   asset: SimAsset,
@@ -791,10 +807,7 @@ export function buildUnwindPlan(
   const trades: UnwindTrade[] = sel
     .map((l) => {
       const p = modelLeg(l, asset, cfg, simDate).p;
-      const q =
-        factor >= 1
-          ? l.qty
-          : Math.max(0, Math.round((l.qty * factor) / 100) * 100 || Math.round(l.qty * factor));
+      const q = partialUnwindQty(l.qty, factor);
       return { l, q, p, fill: fillClose(p, l.side, slip) };
     })
     .filter((t) => t.q > 0);

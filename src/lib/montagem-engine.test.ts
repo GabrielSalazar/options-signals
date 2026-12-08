@@ -169,3 +169,52 @@ describe('montagem-engine', () => {
     ).toBe(true);
   });
 });
+
+describe('desmontagem parcial — quantidade por perna', () => {
+  const partial = (pct: number, legIds: string[]) => ({
+    method: 'parcial' as const,
+    selectedLegs: Object.fromEntries(legIds.map((id) => [id, true])),
+    pct,
+    order: 'mkt' as const,
+    tp: 25,
+    sl: 30,
+  });
+
+  function openSpread(qty: number) {
+    const s = cloneState(createSimState());
+    const exps = listExpiries(s.simDate, 6);
+    const op = openOperation(s, 'PETR4', 'Trava de Alta', [
+      [1, 'C', 38, qty, exps[1]],
+      [-1, 'C', 40, qty, exps[1]],
+    ]);
+    return { s, op, ids: op.legs.map((l) => l.id) };
+  }
+
+  it('50% de 1 lote não encerra a perna inteira', () => {
+    const { s, op, ids } = openSpread(100);
+    const plan = buildUnwindPlan(op, s.assets.PETR4, s.cfg, s.simDate, partial(50, ids));
+    expect(plan.trades).toHaveLength(0);
+    expect(plan.after.legs.map((l) => l.qty)).toEqual([100, 100]);
+  });
+
+  it('arredonda para baixo em lotes de 100: nunca vende mais que o percentual pedido', () => {
+    const { s, op, ids } = openSpread(1000);
+    const plan = buildUnwindPlan(op, s.assets.PETR4, s.cfg, s.simDate, partial(75, ids));
+    expect(plan.trades.map((t) => t.q)).toEqual([700, 700]);
+  });
+
+  it('25% e depois 75% nunca deixam perna negativa', () => {
+    const { s, op, ids } = openSpread(100);
+    applyUnwind(s, op, buildUnwindPlan(op, s.assets.PETR4, s.cfg, s.simDate, partial(25, ids)), 'Parcial 25%');
+    applyUnwind(s, op, buildUnwindPlan(op, s.assets.PETR4, s.cfg, s.simDate, partial(75, ids)), 'Parcial 75%');
+    expect(op.legs.every((l) => l.qty >= 0 && l.qty <= 100)).toBe(true);
+  });
+
+  it('perna com quantidade fora de lote (herdada) encerra em unidades, limitada à quantidade', () => {
+    const { s, op, ids } = openSpread(100);
+    op.legs.forEach((l) => (l.qty = 75));
+    const plan = buildUnwindPlan(op, s.assets.PETR4, s.cfg, s.simDate, partial(75, ids));
+    expect(plan.trades.map((t) => t.q)).toEqual([56, 56]);
+    expect(plan.after.legs.map((l) => l.qty)).toEqual([19, 19]);
+  });
+});
