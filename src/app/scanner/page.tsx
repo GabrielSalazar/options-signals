@@ -853,7 +853,6 @@ export default function ScannerPage() {
                                         <thead>
                                             <tr className="border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-dw-ink bg-slate-50">
                                                 <th className="py-2 px-2">Ativo</th>
-                                                <th className="py-2 px-2">Série B3</th>
                                                 <th className="py-2 px-2">Dir.</th>
                                                 <th className="py-2 px-2">Moneyness</th>
                                                 <th className="py-2 px-2">Venc.</th>
@@ -879,11 +878,6 @@ export default function ScannerPage() {
                                                         }`}
                                                     >
                                                         <td className="py-2 px-2 font-sans font-extrabold">{sig.ticker}</td>
-                                                        <td className="py-2 px-2 font-bold text-blue-700">
-                                                            {sig.ticker_opcao && !sig.ticker_opcao.startsWith('N/A')
-                                                                ? sig.ticker_opcao
-                                                                : 'Est.'}
-                                                        </td>
                                                         <td className="py-2 px-2">
                                                             <span
                                                                 className="font-sans text-[10px] font-bold px-1.5 py-0.5 rounded"

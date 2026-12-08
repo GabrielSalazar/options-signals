@@ -164,11 +164,6 @@ export default function OpportunityInspector({ signal, onClose }: Props) {
                         </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono text-dw-ink">
-                        {hasRealCode && (
-                            <span className="font-bold text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded">
-                                {signal.ticker_opcao}
-                            </span>
-                        )}
                         <span>Venc: {formatVencimentoCurto(signal)} ({signal.dte}d)</span>
                     </div>
                 </div>
