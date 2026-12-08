@@ -45,7 +45,7 @@ import {
   fmtDateBr,
   fmtN,
   fmtPct,
-  optionSeriesCode,
+  optionLegLabel,
   todayUtc,
 } from '@/lib/montagem-engine';
 import {
@@ -355,7 +355,7 @@ export default function PortfolioDashboard() {
         const matchTk = item.op.tk.toUpperCase().includes(q);
         const matchName = item.op.name.toUpperCase().includes(q);
         const matchSeries = item.op.legs.some((l) =>
-          optionSeriesCode(item.op.tk, l.type, l.exp, l.K).toUpperCase().includes(q)
+          optionLegLabel(item.op.tk, l.type, l.exp, l.K).toUpperCase().includes(q)
         );
         if (!matchTk && !matchName && !matchSeries) return false;
       }

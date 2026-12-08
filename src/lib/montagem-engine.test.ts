@@ -8,7 +8,7 @@ import {
   buildUnwindPlan,
   listExpiries,
   opToPos,
-  optionSeriesCode,
+  optionLegLabel,
   pnlAt,
   thirdFriday,
 } from './montagem-engine';
@@ -55,11 +55,10 @@ describe('montagem-engine', () => {
     expect(d.getUTCDate()).toBeGreaterThanOrEqual(15);
     expect(d.getUTCDate()).toBeLessThanOrEqual(21);
 
-    const callCode = optionSeriesCode('PETR4', 'C', fri, 38.5);
-    const putCode = optionSeriesCode('PETR4', 'P', fri, 38.5);
-    // May => Call letter 'E', Put letter 'Q'
-    expect(callCode).toBe('PETRE385');
-    expect(putCode).toBe('PETRQ385');
+    // Sem código de série inventado (o ticker B3 real não deriva do strike):
+    // a perna é identificada por ativo, tipo, strike e vencimento.
+    expect(optionLegLabel('PETR4', 'C', fri, 38.5)).toBe('PETR4 Call 38,50 · 15/05');
+    expect(optionLegLabel('BOVA11', 'P', fri, 166)).toBe('BOVA11 Put 166,00 · 15/05');
 
     const exps = listExpiries(Date.UTC(2026, 3, 20), 6);
     expect(exps).toHaveLength(6);

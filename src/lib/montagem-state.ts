@@ -25,7 +25,7 @@ import {
   legDescription,
   modelLeg,
   opToPos,
-  optionSeriesCode,
+  optionLegLabel,
   pnlAt,
   r2,
   randn,
@@ -154,7 +154,7 @@ export function settleExpiries(
         const intr = l.type === 'C' ? Math.max(0, sp - l.K) : Math.max(0, l.K - sp);
         const cf = l.side * l.qty * intr;
         op.cash += cf;
-        const code = optionSeriesCode(op.tk, l.type, l.exp, l.K);
+        const code = optionLegLabel(op.tk, l.type, l.exp, l.K);
         logEvent(
           s,
           op,
@@ -188,7 +188,7 @@ export function applyUnwind(s: SimState, op: SimOperation, plan: UnwindPlan, lab
     `${label}: ${plan.trades
       .map(
         (t) =>
-          `${t.l.side > 0 ? 'Venda' : 'Compra'} ${t.q.toLocaleString('pt-BR')} ${optionSeriesCode(
+          `${t.l.side > 0 ? 'Venda' : 'Compra'} ${t.q.toLocaleString('pt-BR')} ${optionLegLabel(
             op.tk,
             t.l.type,
             t.l.exp,

@@ -15,7 +15,6 @@ import {
   fmtSigned,
   makeGrid,
   modelLeg,
-  optionSeriesCode,
   pnlAt,
   xRangeFor,
 } from '@/lib/montagem-engine';
@@ -138,7 +137,6 @@ export function LegsTable({
               <th className="py-2 px-2 text-left">Perna</th>
               <th className="py-2 px-2 text-left">Lado</th>
               <th className="py-2 px-2 text-left">Tipo</th>
-              <th className="py-2 px-2 text-left">Série</th>
               <th className="py-2 px-2 text-right">Strike</th>
               <th className="py-2 px-2 text-right">Qtd</th>
               <th className="py-2 px-2 text-left">Vencimento</th>
@@ -172,9 +170,6 @@ export function LegsTable({
                       {l.type === 'C' ? 'Call' : 'Put'}
                     </span>
                   </td>
-                  <td className="py-2 px-2 font-mono font-bold text-blue-700">
-                    {optionSeriesCode(op.tk, l.type, l.exp, l.K)}
-                  </td>
                   <td className="py-2 px-2 text-right font-mono">{fmtN(l.K)}</td>
                   <td className="py-2 px-2 text-right font-mono">{l.qty.toLocaleString('pt-BR')}</td>
                   <td className="py-2 px-2 whitespace-nowrap">{fmtDateBr(l.exp)}</td>
@@ -196,7 +191,6 @@ export function LegsTable({
                   <td className="py-2 px-2">–</td>
                   <td className="py-2 px-2">{l.side > 0 ? 'Compra' : 'Venda'}</td>
                   <td className="py-2 px-2">{l.type === 'C' ? 'Call' : 'Put'}</td>
-                  <td className="py-2 px-2 font-mono">{optionSeriesCode(op.tk, l.type, l.exp, l.K)}</td>
                   <td className="py-2 px-2 text-right font-mono">{fmtN(l.K)}</td>
                   <td className="py-2 px-2 text-right font-mono">{l.qty0.toLocaleString('pt-BR')}</td>
                   <td className="py-2 px-2">{fmtDateBr(l.exp)}</td>
@@ -208,7 +202,7 @@ export function LegsTable({
               ))}
             {openRows.length > 0 && (
               <tr className="font-bold bg-slate-50/50">
-                <td className="py-2 px-2" colSpan={7}>
+                <td className="py-2 px-2" colSpan={6}>
                   Total das pernas abertas (sem custos)
                 </td>
                 <td className="py-2 px-2 text-right font-mono">{fmtBrl(tc)}</td>

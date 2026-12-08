@@ -31,7 +31,7 @@ import {
   fmtPct,
   listExpiries,
   opToPos,
-  optionSeriesCode,
+  optionLegLabel,
   pnlAt,
   r2,
 } from '@/lib/montagem-engine';
@@ -528,7 +528,7 @@ export default function MontagemPage() {
       createdOpCash = op.cash;
       createdOpFees = op.fees;
       modalRows = op.legs.map((l) => [
-        `${l.side > 0 ? 'Compra' : 'Venda'} ${l.qty.toLocaleString('pt-BR')} ${optionSeriesCode(
+        `${l.side > 0 ? 'Compra' : 'Venda'} ${l.qty.toLocaleString('pt-BR')} ${optionLegLabel(
           op.tk,
           l.type,
           l.exp,
@@ -545,7 +545,7 @@ export default function MontagemPage() {
       rows: modalRows.length
         ? modalRows
         : draft.legs.map((l) => [
-            `${l.side > 0 ? 'Compra' : 'Venda'} ${l.qty.toLocaleString('pt-BR')} ${optionSeriesCode(
+            `${l.side > 0 ? 'Compra' : 'Venda'} ${l.qty.toLocaleString('pt-BR')} ${optionLegLabel(
               draft.tk,
               l.type,
               l.exp,
@@ -571,7 +571,7 @@ export default function MontagemPage() {
     if (!plan.trades.length) return;
     const label = unwindOpts.method === 'total' ? 'Desmontagem total' : `Desmontagem parcial (${unwindOpts.pct}%)`;
     const rows: [string, string][] = plan.trades.map((t) => [
-      `${t.l.side > 0 ? 'Venda' : 'Compra'} ${t.q.toLocaleString('pt-BR')} ${optionSeriesCode(
+      `${t.l.side > 0 ? 'Venda' : 'Compra'} ${t.q.toLocaleString('pt-BR')} ${optionLegLabel(
         curOp.tk,
         t.l.type,
         t.l.exp,
@@ -641,7 +641,7 @@ export default function MontagemPage() {
     const closeText = plan.close
       .map(
         (t) =>
-          `Fecha ${t.q.toLocaleString('pt-BR')} ${optionSeriesCode(curOp.tk, t.l.type, t.l.exp, t.l.K)} a ${fmtN(
+          `Fecha ${t.q.toLocaleString('pt-BR')} ${optionLegLabel(curOp.tk, t.l.type, t.l.exp, t.l.K)} a ${fmtN(
             t.fill
           )}`
       )
@@ -649,7 +649,7 @@ export default function MontagemPage() {
     const openText = plan.opens
       .map(
         (o) =>
-          `Abre ${o.qty.toLocaleString('pt-BR')} ${optionSeriesCode(curOp.tk, o.type, o.exp, o.K)} a ${fmtN(
+          `Abre ${o.qty.toLocaleString('pt-BR')} ${optionLegLabel(curOp.tk, o.type, o.exp, o.K)} a ${fmtN(
             o.entry
           )}`
       )
@@ -657,11 +657,11 @@ export default function MontagemPage() {
 
     const rows: [string, string][] = [
       ...plan.close.map<[string, string]>((t) => [
-        `Fechar ${t.q.toLocaleString('pt-BR')} ${optionSeriesCode(curOp.tk, t.l.type, t.l.exp, t.l.K)}`,
+        `Fechar ${t.q.toLocaleString('pt-BR')} ${optionLegLabel(curOp.tk, t.l.type, t.l.exp, t.l.K)}`,
         `R$ ${fmtN(t.fill)} · ${fmtBrl(t.l.side * t.q * t.fill, { sign: true })}`,
       ]),
       ...plan.opens.map<[string, string]>((o) => [
-        `Abrir ${o.qty.toLocaleString('pt-BR')} ${optionSeriesCode(curOp.tk, o.type, o.exp, o.K)}`,
+        `Abrir ${o.qty.toLocaleString('pt-BR')} ${optionLegLabel(curOp.tk, o.type, o.exp, o.K)}`,
         `R$ ${fmtN(o.entry)} · ${fmtBrl(-o.side * o.qty * o.entry, { sign: true })}`,
       ]),
     ];

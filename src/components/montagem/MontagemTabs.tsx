@@ -47,7 +47,7 @@ import {
   makeGrid,
   modelLeg,
   opToPos,
-  optionSeriesCode,
+  optionLegLabel,
   pnlAt,
   r2,
   roundStep,
@@ -1003,7 +1003,6 @@ export function BuildTab({
                 <th className="py-2 px-2 text-left">Strike</th>
                 <th className="py-2 px-2 text-left">Qtd</th>
                 <th className="py-2 px-2 text-left">Vencimento</th>
-                <th className="py-2 px-2 text-left">Série</th>
                 <th className="py-2 px-2 text-right">Teórico</th>
                 <th className="py-2 px-2 text-right">Execução est.</th>
                 <th className="py-2 px-2 text-right">Delta</th>
@@ -1013,7 +1012,7 @@ export function BuildTab({
             <tbody className="divide-y divide-slate-200">
               {draft.legs.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="py-4 text-center text-dw-ink">
+                  <td colSpan={9} className="py-4 text-center text-dw-ink">
                     Adicione ao menos uma perna.
                   </td>
                 </tr>
@@ -1079,9 +1078,6 @@ export function BuildTab({
                             </option>
                           ))}
                         </select>
-                      </td>
-                      <td className="py-1.5 px-2 font-mono font-bold text-blue-700">
-                        {optionSeriesCode(draft.tk, l.type, l.exp, l.K)}
                       </td>
                       <td className="py-1.5 px-2 text-right font-mono">{fmtN(mod.p)}</td>
                       <td className="py-1.5 px-2 text-right font-mono font-bold">
@@ -1485,7 +1481,7 @@ export function UnwindTab({
                       <td className="py-1.5">
                         {t.l.side > 0 ? 'Venda' : 'Compra'} {t.q.toLocaleString('pt-BR')}{' '}
                         <span className="font-mono font-bold text-blue-700">
-                          {optionSeriesCode(op.tk, t.l.type, t.l.exp, t.l.K)}
+                          {optionLegLabel(op.tk, t.l.type, t.l.exp, t.l.K)}
                         </span>
                       </td>
                       <td className="py-1.5 text-right font-mono font-bold">{fmtN(t.fill)}</td>
@@ -1853,7 +1849,6 @@ export function RollTab({
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 font-bold">
                       <th className="py-1.5 px-1.5 text-left">Tipo</th>
-                      <th className="py-1.5 px-1.5 text-left">Série</th>
                       <th className="py-1.5 px-1.5 text-right">Strike</th>
                       <th className="py-1.5 px-1.5 text-right">Qtd</th>
                       <th className="py-1.5 px-1.5 text-right">Preço</th>
@@ -1866,7 +1861,6 @@ export function RollTab({
                       return (
                         <tr key={l.id}>
                           <td className="py-1.5 px-1.5">{l.type === 'C' ? 'Call' : 'Put'}</td>
-                          <td className="py-1.5 px-1.5 font-mono font-bold text-blue-700">{optionSeriesCode(op.tk, l.type, l.exp, l.K)}</td>
                           <td className="py-1.5 px-1.5 text-right font-mono">{fmtN(l.K)}</td>
                           <td className="py-1.5 px-1.5 text-right font-mono">{(l.side * l.qty).toLocaleString('pt-BR')}</td>
                           <td className="py-1.5 px-1.5 text-right font-mono">{fmtN(p)}</td>
@@ -1875,7 +1869,7 @@ export function RollTab({
                       );
                     })}
                     <tr className="font-bold bg-slate-50/70">
-                      <td className="py-1.5 px-1.5" colSpan={5}>Total</td>
+                      <td className="py-1.5 px-1.5" colSpan={4}>Total</td>
                       <td className="py-1.5 px-1.5 text-right font-mono">{fmtBrl(mvCur, { sign: true })}</td>
                     </tr>
                   </tbody>
@@ -1890,7 +1884,6 @@ export function RollTab({
                   <thead>
                     <tr className="bg-slate-50 border-b border-slate-200 font-bold">
                       <th className="py-1.5 px-1.5 text-left">Tipo</th>
-                      <th className="py-1.5 px-1.5 text-left">Série</th>
                       <th className="py-1.5 px-1.5 text-right">Strike</th>
                       <th className="py-1.5 px-1.5 text-right">Qtd</th>
                       <th className="py-1.5 px-1.5 text-right">Preço est.</th>
@@ -1901,7 +1894,6 @@ export function RollTab({
                     {plan.opens.map((l) => (
                       <tr key={l.id}>
                         <td className="py-1.5 px-1.5">{l.type === 'C' ? 'Call' : 'Put'}</td>
-                        <td className="py-1.5 px-1.5 font-mono font-bold text-blue-700">{optionSeriesCode(op.tk, l.type, l.exp, l.K)}</td>
                         <td className="py-1.5 px-1.5 text-right font-mono">{fmtN(l.K)}</td>
                         <td className="py-1.5 px-1.5 text-right font-mono">{(l.side * l.qty).toLocaleString('pt-BR')}</td>
                         <td className="py-1.5 px-1.5 text-right font-mono">{fmtN(l.modelPrice)}</td>
@@ -1909,7 +1901,7 @@ export function RollTab({
                       </tr>
                     ))}
                     <tr className="font-bold bg-slate-50/70">
-                      <td className="py-1.5 px-1.5" colSpan={5}>Total</td>
+                      <td className="py-1.5 px-1.5" colSpan={4}>Total</td>
                       <td className="py-1.5 px-1.5 text-right font-mono">{fmtBrl(mvNew, { sign: true })}</td>
                     </tr>
                   </tbody>

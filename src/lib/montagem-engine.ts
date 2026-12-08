@@ -438,11 +438,15 @@ export function fmtSigned(v: number, digits = 2): string {
   return `${prefix}${fmtN(Math.abs(v), digits)}`;
 }
 
-export function optionSeriesCode(tk: string, type: OptionType, exp: number, K: number): string {
-  const m = new Date(exp).getUTCMonth();
-  const letter = (type === 'C' ? 'ABCDEFGHIJKL' : 'MNOPQRSTUVWX')[m];
-  const strikePart = K >= 100 ? Math.round(K) : Math.round(K * 10);
-  return `${tk.slice(0, 4).toUpperCase()}${letter}${strikePart}`;
+/**
+ * Identificação da perna por ativo, tipo, strike e vencimento (ex.: "PETR4 Call 38,50 · 15/05").
+ * Não gera código de série: o ticker B3 real não deriva do strike (ajustes de proventos,
+ * numeração sequencial) e um código inventado pode apontar para OUTRA série na corretora.
+ */
+export function optionLegLabel(tk: string, type: OptionType, exp: number, K: number): string {
+  const d = new Date(exp);
+  const venc = `${pad(d.getUTCDate())}/${pad(d.getUTCMonth() + 1)}`;
+  return `${tk.toUpperCase()} ${type === 'C' ? 'Call' : 'Put'} ${fmtN(K)} · ${venc}`;
 }
 
 export function randn(): number {
@@ -737,7 +741,7 @@ export function makeGrid(lo: number, hi: number, n = 121): number[] {
 }
 
 export function legDescription(l: Pick<SimLeg, 'side' | 'type' | 'K' | 'qty' | 'exp'>, tk: string): string {
-  return `${l.side > 0 ? 'Compra' : 'Venda'} ${l.qty.toLocaleString('pt-BR')} ${optionSeriesCode(tk, l.type, l.exp, l.K)}`;
+  return `${l.side > 0 ? 'Compra' : 'Venda'} ${l.qty.toLocaleString('pt-BR')} ${optionLegLabel(tk, l.type, l.exp, l.K)}`;
 }
 
 export function legsSummaryText(op: SimOperation): string {
