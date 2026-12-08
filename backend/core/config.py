@@ -79,7 +79,7 @@ OTM_POR_ATIVO = {
     "VALE3":  0.07,  "SUZB5": 0.07,  "LREN3":  0.07,  "RADL3": 0.07,
     "GGBR4":  0.08,  "GOAU4": 0.08,  "PETR4":  0.06,  "PETR3": 0.06,
     "ITUB4":  0.05,  "BBDC4": 0.05,  "ABEV3":  0.05,  "BBSE3": 0.05,
-    "BBAS3":  0.05,  "SANB11":0.05,  "B3SA3":  0.06,  "BPAC11":0.05,
+    "BBAS3":  0.05,  "SANB11":0.05,  "B3SA3":  0.06,  "BPAC11":0.06,
     "WEGE3":  0.06,  "EGIE3": 0.05,  "KLBN11": 0.07,
     "BOVA11": 0.04,  "RANI3": 0.08,  "SMAL11": 0.05,
     "COGN3":  0.10,  "EMBR3": 0.07,  "RENT3":  0.06,  "PRIO3": 0.07,

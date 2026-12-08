@@ -278,6 +278,8 @@ GATILHOS: dict[str, dict] = {
     "B27": {"familia": "LIQUIDEZ",  "pontos": 2},   # Perda VWAP 20D + CMF negativo
     "G28": {"familia": "TENDENCIA", "pontos": 4},   # Tendência estrutural altista (EMA9/21/50/200 + SuperTrend + OBV)
     "B28": {"familia": "TENDENCIA", "pontos": 4},   # Tendência estrutural baixista (EMA9/21/50/200 + SuperTrend + OBV)
+    "G29": {"familia": "MOMENTUM",  "pontos": 4},   # Ignição de virada / impulso altista (candle forte + CLV + MACD + OBV)
+    "B29": {"familia": "MOMENTUM",  "pontos": 4},   # Ignição de virada / impulso baixista (candle forte + CLV + MACD + OBV)
 }
 
 

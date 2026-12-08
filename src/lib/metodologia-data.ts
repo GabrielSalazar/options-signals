@@ -493,7 +493,7 @@ export const TRIGGERS_CATALOG: TriggerSpec[] = [
     rationale: 'Pullback clássico em resistência rompida agora defendida como suporte institucional.',
   },
 
-  // ── COBERTURA V3 CALL (G24–G28) ──
+  // ── COBERTURA V3 CALL (G24–G29) ──
   {
     id: 'G24', direction: 'CALL', points: 4, family: 'ESTRUTURA', layer: 'v3',
     label: 'Rompimento Donchian 20D Confirmado',
@@ -514,15 +514,21 @@ export const TRIGGERS_CATALOG: TriggerSpec[] = [
   },
   {
     id: 'G27', direction: 'CALL', points: 2, family: 'LIQUIDEZ', layer: 'v3',
-    label: 'Defesa / Rompimento VWAP 20D + CMF',
-    condition: 'Close > VWAP 20D com fluxo comprador (CMF > 0)',
-    rationale: 'Compradores assumem o controle acima do preço médio ponderado por volume.',
+    label: 'Defesa / Rompimento VWAP 20D + Fluxo',
+    condition: 'Close > VWAP 20D com CMF > 0,03 ou (OBV subindo + CLV ≥ 0,50 + Vol ≥ 1,15×)',
+    rationale: 'Compradores assumem o controle acima do preço médio ponderado por volume mesmo logo após viradas de fundo.',
   },
   {
     id: 'G28', direction: 'CALL', points: 4, family: 'TENDENCIA', layer: 'v3',
     label: 'Tendência Estrutural Altista Alinhada',
-    condition: 'Close > EMA9/21/50/200 + SuperTrend + OBV + impulso ≥ 1,2% + ADX ≥ 18',
+    condition: 'Close > EMA9/21/50/200 + SuperTrend + OBV + impulso ≥ 1,2% + ADX ≥ 18 (fora de exaustão)',
     rationale: 'Alinhamento total de médias, fluxo e impulso direcional — captura rompimentos limpos em tendência.',
+  },
+  {
+    id: 'G29', direction: 'CALL', points: 4, family: 'MOMENTUM', layer: 'v3',
+    label: 'Ignição de Momentum Altista',
+    condition: 'Candle forte (var ≥ +2,5% ou corpo ≥ +2%) + CLV ≥ 0,65 + MACD > 0 acelerando + OBV > 0 + Vol ≥ 1,1× + virada (MACD/SuperTrend/VWAP)',
+    rationale: 'Captura viradas fortes saindo de correções antes das médias longas acompanharem e suprime contra-sinais cegos (B3/B11).',
   },
 
   // ── PRINCIPAL PUT (B1–B11) ──
@@ -684,15 +690,21 @@ export const TRIGGERS_CATALOG: TriggerSpec[] = [
   },
   {
     id: 'B27', direction: 'PUT', points: 2, family: 'LIQUIDEZ', layer: 'v3',
-    label: 'Perda da VWAP 20D + CMF Negativo',
-    condition: 'Close < VWAP 20D com fluxo vendedor (CMF < 0)',
-    rationale: 'Vendedores dominam abaixo do preço médio ponderado por volume.',
+    label: 'Perda da VWAP 20D + Fluxo Vendedor',
+    condition: 'Close < VWAP 20D com CMF < −0,03 ou (OBV caindo + CLV ≤ −0,50 + Vol ≥ 1,15×)',
+    rationale: 'Vendedores dominam abaixo do preço médio ponderado por volume mesmo logo após topos.',
   },
   {
     id: 'B28', direction: 'PUT', points: 4, family: 'TENDENCIA', layer: 'v3',
     label: 'Tendência Estrutural Baixista Alinhada',
-    condition: 'Close < EMA9/21/50/200 + SuperTrend + OBV + queda ≥ 1,2% + ADX ≥ 18',
-    rationale: 'Alinhamento completo de médias, fluxo e impulso baixista.',
+    condition: 'Close < EMA9/21/50/200 + SuperTrend + OBV + queda ≥ 1,2% + ADX ≥ 18 (fora de sobrevenda extrema)',
+    rationale: 'Alinhamento completo de médias, fluxo e impulso baixista sem vender fundos em exaustão.',
+  },
+  {
+    id: 'B29', direction: 'PUT', points: 4, family: 'MOMENTUM', layer: 'v3',
+    label: 'Ignição de Momentum Baixista',
+    condition: 'Candle forte de queda (var ≤ −2,5% ou corpo ≤ −2%) + CLV ≤ −0,65 + MACD < 0 acelerando + OBV < 0 + Vol ≥ 1,1× + virada (MACD/SuperTrend/VWAP)',
+    rationale: 'Captura viradas fortes de topo antes das médias longas acompanharem e suprime contra-sinais cegos (G3/G8).',
   },
 ];
 

@@ -1,4 +1,5 @@
 import logging
+import math
 import os
 import threading
 import time
@@ -301,9 +302,10 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
 
     # Tendência Estrutural Alinhada (G28/B28): preço acima/abaixo de TODAS as 4
     # médias (EMA9/21/50/200) + SuperTrend alinhado + OBV a favor + candle de
-    # impulso direcional (>= 1.2%) fechando forte (|CLV| >= 0.25) com ADX >= 18.
-    impulso_alta = open_ > 0 and (preco - open_) / open_ >= 0.012
-    impulso_baixa = open_ > 0 and (open_ - preco) / open_ >= 0.012
+    # impulso direcional (>= 1.2%) fechando a favor vs pregão anterior e fora de
+    # exaustão extrema (evita vender fundo em RSI<35/Stoch<20 ou comprar topo).
+    impulso_alta = open_ > 0 and (preco - open_) / open_ >= 0.012 and preco > penult_close
+    impulso_baixa = open_ > 0 and (open_ - preco) / open_ >= 0.012 and preco < penult_close
     tendencia_estrutural_alta = (
         ema50 is not None and ema200 is not None
         and st_dir is not None and int(st_dir) == 1
@@ -312,6 +314,7 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
         and clv is not None and clv >= 0.25
         and adx is not None and adx >= 18.0
         and obv_slope is not None and obv_slope > 0
+        and rsi <= 65.0 and stoch_k <= 80.0
     )
     tendencia_estrutural_baixa = (
         ema50 is not None and ema200 is not None
@@ -321,11 +324,62 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
         and clv is not None and clv <= -0.25
         and adx is not None and adx >= 18.0
         and obv_slope is not None and obv_slope < 0
+        and rsi >= 35.0 and stoch_k >= 20.0
     )
 
-    # Gatilhos v3 (G24-G28/B24-B28) em shadow até a validação da Fase 4: 0 pontos,
-    # fora das listas principais e sem suprimir contra-sinais — G3/G8/B3/B11 seguem
-    # como antes de db05cc2. Os IDs vão para a telemetria v2 (gatilhos_v2_ids).
+    # Rompimento/perda de VWAP 20D e Ignição de Virada de Momentum (G29/B29):
+    # captura viradas fortes saindo de correção/fundo (ex.: candle >= +2.5% ou corpo
+    # >= +2.0%, fechando perto da máxima CLV >= 0.65, MACD positivo acelerando,
+    # OBV comprador e rompimento de EMA9/VWAP/SuperTrend), antes de EMA50/Donchian
+    # alcançarem o movimento, e suprime contra-sinais cegos (B3/B11 ou G3/G8).
+    var_close = (preco - penult_close) / penult_close if penult_close > 0 else 0.0
+    var_body = (preco - open_) / open_ if open_ > 0 else 0.0
+    vwap_break_alta = (
+        vwap is not None and vwap > 0
+        and penult_vwap is not None and penult_vwap > 0
+        and preco > vwap
+        and penult_close <= penult_vwap * 1.005
+    )
+    vwap_break_baixa = (
+        vwap is not None and vwap > 0
+        and penult_vwap is not None and penult_vwap > 0
+        and preco < vwap
+        and penult_close >= penult_vwap * 0.995
+    )
+    ignicao_alta = (
+        (var_close >= 0.025 or var_body >= 0.020)
+        and preco > open_
+        and clv is not None and clv >= 0.65
+        and macd_d > 0 and macd_d > macd_d_prev
+        and rsi <= 70.0
+        and preco > ema9
+        and obv_slope is not None and obv_slope > 0
+        and vol_ratio >= 1.10
+        and (
+            macd_d_prev <= 0
+            or (st_dir is not None and int(st_dir) == 1 and preco > ema21)
+            or vwap_break_alta
+        )
+    )
+    ignicao_baixa = (
+        (var_close <= -0.025 or var_body <= -0.020)
+        and preco < open_
+        and clv is not None and clv <= -0.65
+        and macd_d < 0 and macd_d < macd_d_prev
+        and rsi >= 30.0
+        and preco < ema9
+        and obv_slope is not None and obv_slope < 0
+        and vol_ratio >= 1.10
+        and (
+            macd_d_prev >= 0
+            or (st_dir is not None and int(st_dir) == -1 and preco < ema21)
+            or vwap_break_baixa
+        )
+    )
+
+    # Gatilhos v3 (G24-G29/B24-B29): em "ativo" (padrão calibrado) pontuam e
+    # suprimem contra-sinais cegos (B3/B11 na alta; G3/G8 na baixa). Em "shadow"
+    # registram 0 pontos apenas na telemetria v2 (gatilhos_v2_ids).
     v3_ativo = CONFIG.get("gatilhos_v3_mode") == "ativo"
     v3_shadow: dict[str, list[str]] = {
         "ids_alta": [], "sinais_alta": [], "ids_baixa": [], "sinais_baixa": [],
@@ -341,8 +395,8 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
         else:
             sinais_baixa.append(texto); ids_baixa.append(gid); score_baixa += pontos
 
-    suprimir_contra_alta = v3_ativo and (rompimento_alta or tendencia_estrutural_alta)
-    suprimir_contra_baixa = v3_ativo and (rompimento_baixa or tendencia_estrutural_baixa)
+    suprimir_contra_alta = v3_ativo and (rompimento_alta or tendencia_estrutural_alta or ignicao_alta)
+    suprimir_contra_baixa = v3_ativo and (rompimento_baixa or tendencia_estrutural_baixa or ignicao_baixa)
 
     ordem = CONFIG["pivot_ordem"]
     ultimos_fundos, ultimos_topos = ultimos_pivots_confirmados(df, ordem, n=3)
@@ -424,19 +478,18 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
     if squeeze_rel and preco > ema9 and macd_d > 0 and preco > open_:
         _fire_v3("alta", "G26", "📈 Disparo TTM Squeeze altista (expansão de volatilidade)", 3)
 
-    if (
-        vwap is not None and vwap > 0
-        and penult_vwap is not None and penult_vwap > 0
-        and cmf is not None
-        and preco > vwap
-        and penult_close <= penult_vwap * 1.005
-        and cmf > 0.03
-        and preco > open_
-    ):
+    fluxo_vwap_alta = (
+        (cmf is not None and cmf > 0.03)
+        or (obv_slope is not None and obv_slope > 0 and clv is not None and clv >= 0.50 and vol_ratio >= 1.15)
+    )
+    if vwap_break_alta and fluxo_vwap_alta and preco > open_:
         _fire_v3("alta", "G27", f"📈 Rompimento/defesa VWAP 20D (R${vwap:.2f}) com fluxo comprador", 2)
 
     if tendencia_estrutural_alta:
         _fire_v3("alta", "G28", "📈 Tendência estrutural altista (acima EMA9/21/50/200 + SuperTrend + OBV)", 4)
+
+    if ignicao_alta:
+        _fire_v3("alta", "G29", f"📈 Ignição de momentum altista (var {var_close*100:+.1f}%, CLV {clv:+.2f}, MACD acelerando)", 4)
 
     # ── GATILHOS DE BAIXA ────────────────────────────────────────────
     if (stoch_k > CONFIG["stoch_overbought"] - 10 and stoch_k < stoch_d and stoch_k_prev >= stoch_d_prev):
@@ -515,19 +568,18 @@ def _avaliar_gatilhos(df: pd.DataFrame, ultimo, penult, preco: float,
     if squeeze_rel and preco < ema9 and macd_d < 0 and preco < open_:
         _fire_v3("baixa", "B26", "📉 Disparo TTM Squeeze baixista (expansão de volatilidade)", 3)
 
-    if (
-        vwap is not None and vwap > 0
-        and penult_vwap is not None and penult_vwap > 0
-        and cmf is not None
-        and preco < vwap
-        and penult_close >= penult_vwap * 0.995
-        and cmf < -0.03
-        and preco < open_
-    ):
+    fluxo_vwap_baixa = (
+        (cmf is not None and cmf < -0.03)
+        or (obv_slope is not None and obv_slope < 0 and clv is not None and clv <= -0.50 and vol_ratio >= 1.15)
+    )
+    if vwap_break_baixa and fluxo_vwap_baixa and preco < open_:
         _fire_v3("baixa", "B27", f"📉 Perda da VWAP 20D (R${vwap:.2f}) com fluxo vendedor", 2)
 
     if tendencia_estrutural_baixa:
         _fire_v3("baixa", "B28", "📉 Tendência estrutural baixista (abaixo EMA9/21/50/200 + SuperTrend + OBV)", 4)
+
+    if ignicao_baixa:
+        _fire_v3("baixa", "B29", f"📉 Ignição de momentum baixista (var {var_close*100:+.1f}%, CLV {clv:+.2f}, MACD acelerando)", 4)
 
     # ── GATILHOS MATRIZ v2 (G12-G19/B12-B19) + REDUTORES ────────────────
     # Em modo "shadow" (default) só reportam nos campos *_v2; em "ativo"
@@ -902,6 +954,50 @@ def _montar_estrutura_opcao(ticker_base: str, preco: float, tipo_sinal: str,
     delta_min = cfg_m.delta_min if cfg_m.delta_min is not None else CONFIG.get("delta_min", 0.0)
     delta_max = cfg_m.delta_max if cfg_m.delta_max is not None else CONFIG.get("delta_max", 1.0)
     delta_abs = abs(greeks["delta"])
+
+    # Resgate adaptativo OTM por volatilidade/Delta: quando a volatilidade sobe muito
+    # (ex.: pós-gap/evento), o strike fixo (+5%..+8%) pode virar ATM (|delta| > delta_max).
+    # Antes de descartar um sinal forte, reajusta o strike OTM para o regime de vol atual
+    # (na grade real via delta-alvo 0,30 ou na curva teórica via 0,52 * IV * sqrt(T)).
+    if modo == "OTM" and delta_abs and delta_abs > delta_max:
+        dist_adapt = round(min(0.25, max(dist_efetiva, 0.52 * iv_impl * math.sqrt(T))), 4)
+        strike_adapt, dist_otm_adapt = calcular_strike_teorico(preco, tipo_sinal, modo, dist_adapt)
+        resgatado = False
+        if not is_backtest:
+            cands_adapt = listar_opcoes_vencimento(
+                ticker_base, tipo_sinal, mes_v, ano_v, vencimento_data=venc_data
+            )
+            op_adapt = selecionar_melhor_opcao_por_moneyness(
+                cands_adapt, preco=preco, tipo_sinal=tipo_sinal, moneyness=modo,
+                dte=dte, hv_20d=hv_20d, r=get_selic_anual(), strike_teorico=strike_adapt,
+            )
+            op_adapt = _descartar_opcao_de_outro_vencimento(op_adapt, ticker_base, mes_v, ano_v)
+            if op_adapt:
+                k_new = op_adapt["strike_real"]
+                p_new = op_adapt["preco_tela"]
+                iv_new, iv_src_new = resolver_iv(p_new, preco, k_new, T, tipo_sinal, hv_20d, ivs_vizinhos)
+                g_new = calculate_greeks(preco, k_new, T, iv_new, tipo_sinal, r=get_selic_anual())
+                if delta_min <= abs(g_new["delta"]) <= delta_max:
+                    opcao_real = op_adapt
+                    strike_ref = k_new
+                    preco_tela = p_new
+                    ticker_opcao = op_adapt["ticker_opcao"]
+                    _, dist_otm = classificar_moneyness_real(preco, strike_ref, tipo_sinal)
+                    premio_est = estimar_premio_otm(preco, strike_ref, dte, hv_20d, tipo_sinal)
+                    iv_impl, iv_source = iv_new, iv_src_new
+                    iv_mercado = iv_impl if iv_source == "tela" else None
+                    greeks = g_new
+                    delta_abs = abs(greeks["delta"])
+                    resgatado = True
+        if not resgatado and opcao_real is None and strike_adapt != strike_ref:
+            g_adapt = calculate_greeks(preco, strike_adapt, T, iv_impl, tipo_sinal, r=get_selic_anual())
+            if delta_min <= abs(g_adapt["delta"]) <= delta_max:
+                strike_ref = strike_adapt
+                dist_otm = dist_otm_adapt
+                premio_est = estimar_premio_otm(preco, strike_ref, dte, hv_20d, tipo_sinal)
+                greeks = g_adapt
+                delta_abs = abs(greeks["delta"])
+
     if delta_abs and not (delta_min <= delta_abs <= delta_max):
         if verbose:
             logger.info(f"⚠ {ticker_base}: |delta|={delta_abs:.2f} fora da faixa {modo} ideal ({delta_min:.2f}-{delta_max:.2f})")

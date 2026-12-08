@@ -62,6 +62,10 @@ def decodificar_opcao_b3(codigo: str) -> dict:
     elif strike_raw >= 100:
         candidato = strike_raw / 100.0
         strike = strike_raw / 1000.0 if candidato < 1.0 else candidato
+    elif len(sufixo) == 2 and not sufixo.startswith("0"):
+        # Convenção B3: sufixo de 2 dígitos sem zero à esquerda (ex.: BPACL57,
+        # BPACL56, VALEL58, PETRL38) representa strike inteiro em R$.
+        strike = float(strike_raw)
     else:
         strike = strike_raw / 10.0
 

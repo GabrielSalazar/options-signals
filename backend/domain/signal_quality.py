@@ -155,6 +155,7 @@ def avaliar_qualidade_sinal(sinal: dict) -> dict:
 
 SETUP_LABELS: dict[str, str] = {
     "ROMPIMENTO_DONCHIAN": "Rompimento 20D",
+    "IGNICAO_MOMENTUM": "Ignição de Momentum",
     "PULLBACK_TENDENCIA": "Pullback Tendência",
     "TENDENCIA_ESTRUTURAL": "Tendência Estrutural",
     "EXPLOSAO_SQUEEZE": "Explosão Squeeze",
@@ -207,6 +208,8 @@ def classificar_setup_e_gestao(sinal: dict) -> dict:
 
     if "G24" in ids or "B24" in ids:
         setup_id = "ROMPIMENTO_DONCHIAN"
+    elif "G29" in ids or "B29" in ids:
+        setup_id = "IGNICAO_MOMENTUM"
     elif "G26" in ids or "B26" in ids or squeeze_release or (squeeze_on and vol_ratio >= 1.3):
         setup_id = "EXPLOSAO_SQUEEZE"
     elif "G25" in ids or "B25" in ids:

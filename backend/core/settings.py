@@ -63,12 +63,11 @@ class MotorSettings(BaseSettings):
     # "shadow": gatilhos G20/B20/G21/B21 reportam com 0 pontos; modificadores
     # de classe só registram razões. "ativo": pontos reais e classe alterada.
     puck_gatilhos_mode: str = Field(default="shadow", pattern="^(shadow|ativo)$")
-    # ── Gatilhos de cobertura v3 (G24-G28/B24-B28: Donchian 20D, pullback EMA21,
-    # TTM Squeeze, VWAP 20D + CMF, tendência estrutural) ──
-    # "shadow": avaliados com 0 pontos, só na telemetria v2 (gatilhos_v2_ids), sem
-    # suprimir G3/G8/B3/B11. "ativo": pontos reais, supressão e IDs nas listas
-    # principais. Env: MOTOR_GATILHOS_V3_MODE.
-    gatilhos_v3_mode: str = Field(default="shadow", pattern="^(shadow|ativo)$")
+    # ── Gatilhos de cobertura v3 (G24-G29/B24-B29: Donchian 20D, pullback EMA21,
+    # TTM Squeeze, VWAP 20D + fluxo, tendência estrutural, ignição de momentum) ──
+    # "ativo": pontos reais, supressão de contra-sinais cegos (B3/B11 e G3/G8) e
+    # IDs nas listas principais. "shadow": 0 pontos (telemetria v2). Env: MOTOR_GATILHOS_V3_MODE.
+    gatilhos_v3_mode: str = Field(default="ativo", pattern="^(shadow|ativo)$")
     absorcao_classe_mode: str = Field(default="shadow", pattern="^(shadow|ativo)$")
     fluxo_upgrade_mode: str = Field(default="shadow", pattern="^(shadow|ativo)$")
     hc_fator_volume: float = 1.5        # HC exige volume > fator × média20 (institucional)
@@ -86,7 +85,9 @@ class MotorSettings(BaseSettings):
     delta_max: float = 0.50
     option_price_min: float = 0.10
     option_price_max: float = 3.00
-    min_negocios_opcao: int = 10
+    # Piso calibrado de liquidez: grades fragmentadas de R$ 0,50 (ex.: BPAC11/BPACL57,
+    # WEGE3, EMBR3) distribuem negócios entre strikes vizinhos (5–9 negócios/dia válidos).
+    min_negocios_opcao: int = 5
     # ── DTE ──
     dte_minimo: int = 5
     dte_maximo: int = 45

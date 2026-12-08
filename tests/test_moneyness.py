@@ -373,3 +373,26 @@ def test_delta_candidato_falha_no_greeks_loga_debug_e_retorna_none(monkeypatch, 
 
     assert delta is None
     assert any("greeks inválidos" in r.getMessage() for r in caplog.records if r.levelno == logging.DEBUG)
+
+
+def test_otm_resgata_strike_adaptativo_em_regime_de_vol_alta(monkeypatch):
+    """Regressão BPACL57 (23/11): com HV elevada (~108%), o strike OTM fixo (+6%)
+    ultrapassa delta_max=0.50; o motor deve adaptar o strike pela volatilidade para
+    manter o sinal dentro da banda OTM válida em vez de descartá-lo."""
+    import pandas as pd
+
+    from backend.services import core_engine as ce
+
+    monkeypatch.setattr(ce, "mes_vencimento_ideal", lambda *a, **k: (12, 2026, 18))
+    monkeypatch.setattr(ce, "get_real_options_from_opcoes_net", lambda *a, **k: None)
+    monkeypatch.setattr(ce, "listar_opcoes_vencimento", lambda *a, **k: [])
+    monkeypatch.setattr(ce, "get_selic_anual", lambda: 0.1425)
+    monkeypatch.setattr(ce, "estimar_iv_historica", lambda *a, **k: 1.08)
+
+    df = pd.DataFrame({"Close": [49.76] * 25, "atr": [2.2] * 25})
+    est = ce._montar_estrutura_opcao(
+        "BPAC11", 49.76, "CALL", df, "1d", verbose=False, is_backtest=True, moneyness="OTM"
+    )
+    assert est is not None
+    assert est["strike_ref"] > 54.0
+    assert 0.10 <= abs(est["greeks"]["delta"]) <= 0.50

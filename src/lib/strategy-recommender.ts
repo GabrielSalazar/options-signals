@@ -224,6 +224,7 @@ export function recommendStrategyForSignal(signal: Signal): StrategySuggestion {
   const strongMomentum =
     score100 >= 75 ||
     signal.setup_operacional === 'ROMPIMENTO_DONCHIAN' ||
+    signal.setup_operacional === 'IGNICAO_MOMENTUM' ||
     signal.setup_operacional === 'TENDENCIA_ESTRUTURAL';
   const altKey: TemplateKey = strongMomentum
     ? isCall

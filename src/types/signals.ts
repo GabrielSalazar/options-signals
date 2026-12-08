@@ -7,6 +7,7 @@ export type NivelQualidade = 'ALTA' | 'MEDIA' | 'BAIXA'
 export type LifecycleStatus = 'ACTIVE' | 'TARGET_1' | 'TARGET_2' | 'STOPPED' | 'EXPIRED'
 export type SetupOperacional =
   | 'ROMPIMENTO_DONCHIAN'
+  | 'IGNICAO_MOMENTUM'
   | 'PULLBACK_TENDENCIA'
   | 'TENDENCIA_ESTRUTURAL'
   | 'EXPLOSAO_SQUEEZE'

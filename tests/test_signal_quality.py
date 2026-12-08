@@ -366,10 +366,13 @@ def test_gatilho_g28_b28_tendencia_estrutural_e_supressao_contra_sinais(monkeypa
     ultimo_b = df_b.iloc[-1].copy()
     penult_b = df_b.iloc[-2].copy()
     penult_b["suporte_20"] = 27.5
+    penult_b["Close"] = 28.0
     ultimo_b["Open"] = 28.0
     ultimo_b["High"] = 28.1
     ultimo_b["Low"] = 27.0
     ultimo_b["Close"] = 27.1
+    ultimo_b["rsi"] = 42.0
+    ultimo_b["stoch_k"] = 35.0
     ultimo_b["ema9"] = 28.5
     ultimo_b["ema21"] = 29.0
     ultimo_b["ema50"] = 30.0
@@ -390,10 +393,13 @@ def test_gatilho_g28_b28_tendencia_estrutural_e_supressao_contra_sinais(monkeypa
     ultimo_a = df_a.iloc[-1].copy()
     penult_a = df_a.iloc[-2].copy()
     penult_a["resistencia_20"] = 33.0
+    penult_a["Close"] = 32.0
     ultimo_a["Open"] = 32.0
     ultimo_a["High"] = 33.1
     ultimo_a["Low"] = 31.9
     ultimo_a["Close"] = 33.0
+    ultimo_a["rsi"] = 58.0
+    ultimo_a["stoch_k"] = 65.0
     ultimo_a["ema9"] = 31.5
     ultimo_a["ema21"] = 31.0
     ultimo_a["ema50"] = 30.0

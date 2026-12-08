@@ -88,6 +88,7 @@ const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'O
 const SETUP_FILTER_OPTIONS: { id: FiltroSetup; label: string; title: string }[] = [
     { id: 'TODOS', label: 'Todos', title: 'Exibe todos os tipos de setup' },
     { id: 'ROMPIMENTO_DONCHIAN', label: 'Rompimento 20D', title: 'Rompimento confirmado da máxima/mínima de 20 pregões (Donchian + Volume + ADX)' },
+    { id: 'IGNICAO_MOMENTUM', label: 'Ignição Momentum', title: 'Candle forte de virada (CLV ≥ 0,65, MACD acelerando, OBV e rompimento EMA9/VWAP/SuperTrend)' },
     { id: 'PULLBACK_TENDENCIA', label: 'Pullback', title: 'Reteste na EMA21 em tendência alinhada (EMA9/21/50 + SuperTrend)' },
     { id: 'TENDENCIA_ESTRUTURAL', label: 'Tendência Estrutural', title: 'Impulso direcional acima/abaixo de EMA9/21/50/200 + SuperTrend + OBV' },
     { id: 'EXPLOSAO_SQUEEZE', label: 'Squeeze', title: 'Disparo de TTM Squeeze (expansão de volatilidade)' },

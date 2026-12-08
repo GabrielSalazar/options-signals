@@ -116,9 +116,19 @@ def test_decodificar_opcao_b3_strike_faixa_100_candidato_menor_que_1_divide_mil(
 
 
 def test_decodificar_opcao_b3_strike_pequeno_divide_dez():
-    """strike_raw < 100 → strike_raw / 10."""
+    """strike_raw < 100 com zero à esquerda (3 dígitos) → strike_raw / 10."""
     decoded = decodificar_opcao_b3("PETRC050")
     assert decoded["strike"] == pytest.approx(5.0)
+
+
+def test_decodificar_opcao_b3_dois_digitos_sem_zero_a_esquerda_e_inteiro():
+    """Códigos B3 de 2 dígitos (ex.: BPACL57, BPACL56, VALEL58) representam strike inteiro."""
+    decoded = decodificar_opcao_b3("BPACL57")
+    assert decoded["acao_base"] == "BPAC"
+    assert decoded["tipo"] == "CALL"
+    assert decoded["mes_venc"] == 12
+    assert decoded["strike"] == pytest.approx(57.0)
+    assert decodificar_opcao_b3("BPACL56")["strike"] == pytest.approx(56.0)
 
 
 def test_decodificar_opcao_b3_etf_strike_pequeno_divide_dez():

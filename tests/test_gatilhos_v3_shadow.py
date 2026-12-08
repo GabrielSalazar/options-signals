@@ -18,7 +18,7 @@ from backend.domain.signal_quality import classificar_setup_e_gestao
 from backend.services import core_engine
 from backend.services.core_engine import _avaliar_gatilhos
 
-V3_IDS = {"G24", "G25", "G26", "G27", "G28", "B24", "B25", "B26", "B27", "B28"}
+V3_IDS = {"G24", "G25", "G26", "G27", "G28", "G29", "B24", "B25", "B26", "B27", "B28", "B29"}
 
 
 def _df_diario(closes: np.ndarray, spread_hl: float = 0.2) -> pd.DataFrame:
@@ -81,10 +81,13 @@ def _cenario_tendencia_estrutural_baixa():
     ultimo = df.iloc[-1].copy()
     penult = df.iloc[-2].copy()
     penult["suporte_20"] = 27.5
+    penult["Close"] = 28.0
     ultimo["Open"] = 28.0
     ultimo["High"] = 28.1
     ultimo["Low"] = 27.0
     ultimo["Close"] = 27.1
+    ultimo["rsi"] = 42.0
+    ultimo["stoch_k"] = 35.0
     ultimo["ema9"] = 28.5
     ultimo["ema21"] = 29.0
     ultimo["ema50"] = 30.0
@@ -112,9 +115,9 @@ def _pontos(ids: list[str]) -> int:
 
 # ── Configuração ──────────────────────────────────────────────────────────
 
-def test_gatilhos_v3_mode_default_e_shadow():
-    assert MotorSettings().gatilhos_v3_mode == "shadow"
-    assert core_engine.CONFIG.get("gatilhos_v3_mode") == "shadow"
+def test_gatilhos_v3_mode_default_e_ativo():
+    assert MotorSettings().gatilhos_v3_mode == "ativo"
+    assert core_engine.CONFIG.get("gatilhos_v3_mode") == "ativo"
 
 
 def test_gatilhos_v3_mode_rejeita_valor_invalido():
@@ -122,12 +125,11 @@ def test_gatilhos_v3_mode_rejeita_valor_invalido():
         MotorSettings(gatilhos_v3_mode="ligado")
 
 
-# ── Shadow (default) ──────────────────────────────────────────────────────
+# ── Shadow (opcional via env/config) ─────────────────────────────────────
 
-def test_shadow_default_g24_nao_pontua_nem_suprime_b3_b11():
-    """Sem monkeypatch: o default shadow vale para a avaliação real."""
-    df, ultimo, penult, kw = _cenario_rompimento_alta()
-    gat = _avaliar_gatilhos(df, ultimo, penult, **kw)
+def test_shadow_g24_nao_pontua_nem_suprime_b3_b11(monkeypatch):
+    """Em modo shadow explícito, G24 não pontua e B3/B11 não são suprimidos."""
+    gat = _rodar(monkeypatch, "shadow", _cenario_rompimento_alta)
 
     assert "G24" not in gat["ids_alta"]
     assert not any("Donchian" in s for s in gat["sinais_alta"])
@@ -278,3 +280,56 @@ def test_analisar_ativo_shadow_registra_g24_na_telemetria_sem_pontuar(monkeypatc
     assert shadow["score_v2_extra"] == ativo["score_v2_extra"]
     # Setup operacional (filtro "Setup" e selo do card) preservado
     assert shadow["setup_operacional"] == ativo["setup_operacional"] == "ROMPIMENTO_DONCHIAN"
+
+
+# ── Calibração BPACL57: G29/B29 (Ignição), G27 OBV+CLV e guarda B28 ──────
+
+def test_g29_ignicao_momentum_captura_virada_e_suprime_b3_b11():
+    """Espelha a virada de BPAC11 (25-26/11): candle forte de alta (+5.9%, CLV +0.86,
+    MACD cruzando zero e OBV comprador) dispara G29 e impede contra-sinal B3/B11."""
+    df = calcular_indicadores(_df_diario(np.linspace(56.0, 50.0, 50)))
+    df["obv"] = np.linspace(0.0, 1_000_000.0, len(df))
+    ultimo = df.iloc[-1].copy()
+    penult = df.iloc[-2].copy()
+    penult["Close"] = 50.0
+    penult["macd_diff"] = -0.31
+    penult["resistencia_20"] = 53.5
+    penult["vwap"] = 52.0
+    ultimo["Open"] = 50.43
+    ultimo["High"] = 53.17
+    ultimo["Low"] = 50.02
+    ultimo["Close"] = 52.95
+    ultimo["ema9"] = 52.05
+    ultimo["ema21"] = 52.50
+    ultimo["vwap"] = 52.10
+    ultimo["cmf"] = -0.10  # CMF com lag de 20d ainda negativo
+    ultimo["macd_diff"] = 0.05
+    ultimo["rsi"] = 46.5
+    ultimo["clv"] = 0.86
+    ultimo["bb_upper"] = 53.0
+
+    gat = _avaliar_gatilhos(df, ultimo, penult, preco=52.95, vol_med=10_000_000.0, volume=12_000_000.0)
+    assert "G29" in gat["ids_alta"]
+    assert "G27" in gat["ids_alta"]  # VWAP validado por OBV + CLV mesmo com CMF defasado
+    assert "B3" not in gat["ids_baixa"]
+    assert "B11" not in gat["ids_baixa"]
+
+    setup = classificar_setup_e_gestao({
+        "tipo_sinal": "CALL", "moneyness": "OTM",
+        "gatilhos_ids": gat["ids_alta"], "gatilhos_v2_ids": [],
+        "preco_acao": 52.95, "preco_tela": 1.90, "dte": 16,
+    })
+    assert setup["setup_operacional"] == "IGNICAO_MOMENTUM"
+
+
+def test_b28_nao_dispara_em_exaustao_extrema_ou_fechamento_positivo():
+    """Evita vender fundo (como BPAC11 em 18/11-24/11 com StochK<20 ou Close>prev)."""
+    df, ultimo, penult, kw = _cenario_tendencia_estrutural_baixa()
+    ultimo["stoch_k"] = 5.0  # exaustão extrema
+    gat = _avaliar_gatilhos(df, ultimo, penult, **kw)
+    assert "B28" not in gat["ids_baixa"]
+
+    df2, ultimo2, penult2, kw2 = _cenario_tendencia_estrutural_baixa()
+    penult2["Close"] = 26.5  # candle fechou acima do pregão anterior (27.1 > 26.5)
+    gat2 = _avaliar_gatilhos(df2, ultimo2, penult2, **kw2)
+    assert "B28" not in gat2["ids_baixa"]

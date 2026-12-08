@@ -317,16 +317,16 @@ def test_avaliar_filtro_iv_score_tecnico_exatamente_7_compensa_faixa_media():
     assert r["decisao"] == "normal"
 
 
-def test_gatilhos_alta_somam_59_pontos():
-    """23 clássicos + 12 da matriz v2 (G12-G19) + 8 PUCK (G20-G22) + 16 cobertura v2 (G24-G28)."""
+def test_gatilhos_alta_somam_63_pontos():
+    """23 clássicos + 12 da matriz v2 (G12-G19) + 8 PUCK (G20-G22) + 20 cobertura v3 (G24-G29)."""
     soma = sum(v["pontos"] for k, v in GATILHOS.items() if k.startswith("G"))
-    assert soma == 59
+    assert soma == 63
 
 
-def test_gatilhos_baixa_somam_59_pontos():
-    """Simetria CALL×PUT preservada também nos gatilhos PUCK e cobertura v2 (inclui G24-G28/B24-B28)."""
+def test_gatilhos_baixa_somam_63_pontos():
+    """Simetria CALL×PUT preservada também nos gatilhos PUCK e cobertura v3 (inclui G24-G29/B24-B29)."""
     soma = sum(v["pontos"] for k, v in GATILHOS.items() if k.startswith("B"))
-    assert soma == 59
+    assert soma == 63
 
 
 def test_gatilhos_v2_sao_simetricos_em_familia_e_pontos():
@@ -444,21 +444,66 @@ def test_parametros_setup_shadow_hibrido_usa_valores_de_continuacao():
 
 
 def test_paridade_ids_avaliar_gatilhos_vs_registro_gatilhos():
-    """Todo ID 'append'ado em ids_alta/ids_baixa dentro de _avaliar_gatilhos
-    precisa existir como chave em GATILHOS — senão calcular_familias()
-    o ignora silenciosamente (scoring.py: "if not info: continue")."""
-    codigo = inspect.getsource(core_engine._avaliar_gatilhos)
-    ids_no_codigo = set(re.findall(r'ids_(?:alta|baixa)\.append\("([GB]\d+)"\)', codigo))
+    """Todo ID disparado em _avaliar_gatilhos precisa existir como chave em
+    GATILHOS — senão calcular_familias() o ignora silenciosamente
+    (scoring.py: "if not info: continue").
 
-    assert ids_no_codigo, (
+    Dois caminhos de disparo são cobertos: `ids_alta/ids_baixa.append("Gx")`
+    (gatilhos clássicos/v2/PUCK) e `_fire_v3("alta"|"baixa", "G24", texto, pts)`
+    (gatilhos v3 G24-G28/B24-B28, em shadow via gatilhos_v3_mode)."""
+    codigo = inspect.getsource(core_engine._avaliar_gatilhos)
+    ids_append = set(re.findall(r'ids_(?:alta|baixa)\.append\("([GB]\d+)"\)', codigo))
+    ids_v3 = set(re.findall(r'_fire_v3\(\s*"(?:alta|baixa)",\s*"([GB]\d+)"', codigo))
+
+    assert ids_append, (
         "Regex não encontrou nenhum ID — _avaliar_gatilhos pode ter mudado de "
         "formato (ex.: append deixou de usar string literal direta). Ajustar a regex."
     )
+    assert ids_v3, (
+        "Regex não encontrou nenhuma chamada _fire_v3 — _avaliar_gatilhos pode ter "
+        "mudado de formato (ex.: _fire_v3 renomeada ou gid deixou de ser literal). "
+        "Ajustar a regex."
+    )
+    ids_no_codigo = ids_append | ids_v3
     faltando_no_registro = ids_no_codigo - set(GATILHOS.keys())
     assert not faltando_no_registro, (
         f"IDs disparados em _avaliar_gatilhos mas ausentes do registro GATILHOS: "
         f"{faltando_no_registro}. Adicione-os em backend/domain/scoring.py::GATILHOS "
         f"com sua família e pontuação."
+    )
+
+
+def test_paridade_pontos_fire_v3_vs_registro_gatilhos():
+    """O literal de pontos passado a _fire_v3(lado, gid, texto, pontos) deve ser
+    igual a GATILHOS[gid]["pontos"] — em modo "ativo" _fire_v3 soma o literal
+    direto no score, enquanto famílias/classe leem o registro: divergência faria
+    o score e o teto por família discordarem."""
+    codigo = inspect.getsource(core_engine._avaliar_gatilhos)
+    ids_v3 = set(re.findall(r'_fire_v3\(\s*"(?:alta|baixa)",\s*"([GB]\d+)"', codigo))
+    # Cada chamada ocupa uma linha; pontos é o último argumento literal antes do ")".
+    pontos_no_codigo = {
+        gid: int(pts)
+        for gid, pts in re.findall(
+            r'_fire_v3\(\s*"(?:alta|baixa)",\s*"([GB]\d+)",.*,\s*(\d+)\)\s*$',
+            codigo,
+            flags=re.MULTILINE,
+        )
+    }
+
+    assert ids_v3, "Regex não encontrou nenhuma chamada _fire_v3 — ajustar a regex."
+    sem_pontos_literais = ids_v3 - set(pontos_no_codigo)
+    assert not sem_pontos_literais, (
+        f"_fire_v3 sem literal de pontos reconhecível para: {sem_pontos_literais}. "
+        f"Ajustar a regex ou manter pontos como último argumento inteiro literal."
+    )
+    divergentes = {
+        gid: (pts, GATILHOS[gid]["pontos"])
+        for gid, pts in pontos_no_codigo.items()
+        if gid in GATILHOS and pts != GATILHOS[gid]["pontos"]
+    }
+    assert not divergentes, (
+        f"Pontos em _fire_v3 diferem de GATILHOS[gid]['pontos'] "
+        f"(gid: (código, registro)): {divergentes}"
     )
 
 
