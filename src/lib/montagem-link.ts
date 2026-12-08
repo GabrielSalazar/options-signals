@@ -106,8 +106,9 @@ export function isoDateToUtcMs(iso: string): number | null {
   return Date.UTC(y, m - 1, d);
 }
 
-export function saveMontagemState(state: SimState): void {
-  if (typeof window === 'undefined') return;
+/** Persiste a carteira e devolve o JSON gravado (null se não gravou). */
+export function saveMontagemState(state: SimState): string | null {
+  if (typeof window === 'undefined') return null;
   try {
     const payload = {
       ops: state.ops,
@@ -119,9 +120,12 @@ export function saveMontagemState(state: SimState): void {
       simDate: state.simDate,
       assets: state.assets,
     };
-    window.localStorage.setItem(MONTAGEM_STORAGE_KEY, JSON.stringify(payload));
+    const raw = JSON.stringify(payload);
+    window.localStorage.setItem(MONTAGEM_STORAGE_KEY, raw);
+    return raw;
   } catch {
     // ignore storage quota errors
+    return null;
   }
 }
 
@@ -147,6 +151,40 @@ export function loadMontagemState(): SimState | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Observa a carteira gravada por OUTRA aba (ex.: /portfolio encerrando uma operação) e chama
+ * `onExternalChange` com o estado recarregado. Ignora a própria gravação (`getLastRaw`).
+ * Também confere ao voltar o foco, para abas que perderam o evento. Devolve o cleanup.
+ */
+export function watchMontagemStorage(
+  getLastRaw: () => string | null,
+  onExternalChange: (state: SimState, raw: string) => void
+): () => void {
+  if (typeof window === 'undefined') return () => {};
+
+  const reload = () => {
+    let raw: string | null;
+    try {
+      raw = window.localStorage.getItem(MONTAGEM_STORAGE_KEY);
+    } catch {
+      return;
+    }
+    if (raw === null || raw === getLastRaw()) return;
+    const fresh = loadMontagemState();
+    if (fresh) onExternalChange(fresh, raw);
+  };
+  const handleStorage = (e: StorageEvent) => {
+    if (e.key === MONTAGEM_STORAGE_KEY) reload();
+  };
+
+  window.addEventListener('storage', handleStorage);
+  window.addEventListener('focus', reload);
+  return () => {
+    window.removeEventListener('storage', handleStorage);
+    window.removeEventListener('focus', reload);
+  };
 }
 
 export function clearMontagemState(): void {

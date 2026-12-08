@@ -28,7 +28,11 @@ def fetch_brapi_historical(ticker: str, range_: str = "6mo", interval: str = "1d
     cached = cache_get(cache_key)
     if cached is not None:
         try:
-            return pd.DataFrame(cached) if cached else pd.DataFrame()
+            df = pd.DataFrame(cached) if cached else pd.DataFrame()
+            if "date" in df.columns:
+                # O cache guarda `reset_index()`: restaura o índice de datas do fetch original.
+                df = df.assign(date=pd.to_datetime(df["date"])).set_index("date").sort_index()
+            return df
         except Exception:
             pass
 

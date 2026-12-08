@@ -6,6 +6,7 @@
  */
 
 import { B3_CATALOG_MAP } from './montagem-b3-catalog';
+import { isoDateToUtcMs } from './montagem-link';
 import {
   type GreeksAggregate,
   type PositionAnalysis,
@@ -21,6 +22,7 @@ import {
   buildUnwindPlan,
   continuousRate,
   evalLegs,
+  fmtDateBr,
   opToPos,
   pnlAt,
   r2,
@@ -155,6 +157,122 @@ export interface LiveQuotePatch {
   spot: number;
   iv: number;
   hv: number;
+  /** Data (UTC ms) do pregão a que `spot` se refere. */
+  date?: number;
+  /** Fechamentos recentes [data UTC ms, fechamento], em ordem crescente. */
+  closes?: Array<[number, number]>;
+}
+
+const VOL_MIN = 0.05;
+const VOL_MAX = 0.9;
+const VOL_FALLBACK = 0.25;
+
+const inVolRange = (v: number): boolean => Number.isFinite(v) && v >= VOL_MIN && v <= VOL_MAX;
+
+/** Interpreta o payload de `/api/market/indicators/[tk]` (IV/HV em decimal). */
+export function parseLiveQuote(data: unknown): LiveQuotePatch | null {
+  if (!data || typeof data !== 'object') return null;
+  const d = data as Record<string, unknown>;
+  const spot = Number(d.preco_atual);
+  if (!Number.isFinite(spot) || spot <= 0) return null;
+  const hvRaw = Number(d.hv_20);
+  const hv = inVolRange(hvRaw) ? hvRaw : VOL_FALLBACK;
+  const ivRaw = d.iv_atm != null ? Number(d.iv_atm) : NaN;
+  const patch: LiveQuotePatch = { spot: r2(spot), iv: inVolRange(ivRaw) ? ivRaw : hv, hv };
+
+  const date = typeof d.data_cotacao === 'string' ? isoDateToUtcMs(d.data_cotacao) : null;
+  if (date !== null) patch.date = date;
+  if (Array.isArray(d.fechamentos)) {
+    const closes: Array<[number, number]> = [];
+    for (const row of d.fechamentos) {
+      if (!Array.isArray(row) || typeof row[0] !== 'string') continue;
+      const t = isoDateToUtcMs(row[0]);
+      const c = Number(row[1]);
+      if (t !== null && Number.isFinite(c) && c > 0) closes.push([t, c]);
+    }
+    if (closes.length > 0) patch.closes = closes.sort((a, b) => a[0] - b[0]);
+  }
+  return patch;
+}
+
+const BRT_OFFSET_MS = 3 * 3600 * 1000;
+/** Hora (BRT) a partir da qual o candle do dia é tratado como fechamento oficial. */
+const B3_CLOSE_FINAL_HOUR = 18;
+
+/** O fechamento do pregão `day` (UTC ms) já é oficial no instante `now`? */
+function isFinalClose(day: number, now: number): boolean {
+  const brt = new Date(now - BRT_OFFSET_MS);
+  const todayBrt = Date.UTC(brt.getUTCFullYear(), brt.getUTCMonth(), brt.getUTCDate());
+  return day < todayBrt || (day === todayBrt && brt.getUTCHours() >= B3_CLOSE_FINAL_HOUR);
+}
+
+/** Fechamento oficial do dia do vencimento `exp` (ou do último pregão antes dele), se coberto. */
+function officialExpiryClose(p: LiveQuotePatch | undefined, exp: number, now: number): number | null {
+  const closes = p?.closes ?? [];
+  if (closes.length === 0 || closes[0][0] > exp || closes[closes.length - 1][0] < exp) return null;
+  let found: [number, number] | null = null;
+  for (const row of closes) {
+    if (row[0] > exp) break;
+    found = row;
+  }
+  return found && isFinalClose(found[0], now) ? found[1] : null;
+}
+
+/**
+ * Avança o relógio da carteira (mutando `s`, já clonado) até o pregão das cotações.
+ * Vencimentos no intervalo só são liquidados com o fechamento OFICIAL do próprio dia
+ * (ticker cotado agora, fechamentos cobrindo a data, pregão encerrado); os demais ficam
+ * pendentes para o "Liquidar vencimentos". Nunca volta a data.
+ */
+function advanceToMarketDate(
+  s: SimState,
+  patches: Record<string, LiveQuotePatch>,
+  now: number
+): SimToast[] {
+  const dates = Object.values(patches)
+    .map((p) => p.date)
+    .filter((d): d is number => typeof d === 'number');
+  if (dates.length === 0) return [];
+  const target = Math.max(...dates);
+  if (target <= s.simDate) return [];
+
+  const from = s.simDate;
+  const pending = new Map<string, number>(); // op.id -> vencimento sem fechamento oficial
+  const exps = new Set<number>();
+  for (const op of s.ops) {
+    if (op.status !== 'open') continue;
+    for (const l of op.legs) {
+      if (l.qty > 0 && l.exp > from && l.exp <= target) exps.add(l.exp);
+    }
+  }
+
+  const toasts: SimToast[] = [];
+  for (const exp of Array.from(exps).sort((a, b) => a - b)) {
+    s.simDate = exp;
+    const settleable = new Set<string>();
+    for (const tk of Object.keys(s.assets)) {
+      const close = officialExpiryClose(patches[tk], exp, now);
+      if (close === null) continue;
+      s.assets[tk] = { ...s.assets[tk], spot: r2(close) };
+      settleable.add(tk);
+    }
+    for (const op of s.ops) {
+      const expiring = op.status === 'open' && op.legs.some((l) => l.qty > 0 && l.exp === exp);
+      if (expiring && !settleable.has(op.tk) && !pending.has(op.id)) pending.set(op.id, exp);
+    }
+    toasts.push(...settleExpiries(s, (op, leg) => leg.exp === exp && settleable.has(op.tk)));
+  }
+  s.simDate = target;
+
+  for (const [opId, exp] of pending) {
+    const op = s.ops.find((o) => o.id === opId);
+    if (!op || op.status !== 'open') continue;
+    toasts.push({
+      msg: `${op.tk}: vencimento de ${fmtDateBr(exp)} sem fechamento oficial — use "Liquidar vencimentos".`,
+      kind: 'warn',
+    });
+  }
+  return toasts;
 }
 
 export function cleanZero(v: number): number {
@@ -669,16 +787,18 @@ export function settleWalletExpiries(state: SimState): { nextState: SimState; to
 
 export function applyLiveQuotesToWallet(
   state: SimState,
-  patches: Record<string, LiveQuotePatch>
+  patches: Record<string, LiveQuotePatch>,
+  now: number = Date.now()
 ): { nextState: SimState; updatedCount: number; toasts: SimToast[] } {
   const next = cloneState(state);
+  const expiryToasts = advanceToMarketDate(next, patches, now);
   let updatedCount = 0;
   for (const [tk, p] of Object.entries(patches)) {
     if (!Number.isFinite(p.spot) || p.spot <= 0) continue;
     const step = p.spot >= 50 ? 1.0 : p.spot >= 15 ? 0.5 : 0.25;
     const spot = r2(p.spot);
-    const iv = Math.min(0.9, Math.max(0.05, p.iv));
-    const hv = Math.min(0.9, Math.max(0.05, p.hv));
+    const iv = Math.min(VOL_MAX, Math.max(VOL_MIN, p.iv));
+    const hv = Math.min(VOL_MAX, Math.max(VOL_MIN, p.hv));
     next.assets[tk] = {
       spot,
       base: spot,
@@ -689,7 +809,7 @@ export function applyLiveQuotesToWallet(
     };
     updatedCount += 1;
   }
-  const toasts = updatedCount > 0 ? checkTriggers(next) : [];
+  const toasts = [...expiryToasts, ...(updatedCount > 0 ? checkTriggers(next) : [])];
   if (updatedCount > 0) {
     for (const op of next.ops) {
       if (op.status !== 'open') continue;

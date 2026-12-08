@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   buildMontagemUrl,
   buildMontagemOpUrl,
@@ -15,8 +15,11 @@ import {
   savePortfolioHedges,
   loadPortfolioHedges,
   clearPortfolioHedges,
+  MONTAGEM_STORAGE_KEY,
+  watchMontagemStorage,
 } from './montagem-link';
 import { createSimState } from './montagem-state';
+import type { SimState } from './montagem-state';
 
 describe('montagem-link', () => {
   beforeEach(() => {
@@ -88,5 +91,71 @@ describe('montagem-link', () => {
     expect(parseMontagemOpQuery('?tab=build')).toEqual({ opId: undefined, tab: 'build' });
     expect(parseMontagemOpQuery('?op=op5&tab=invalida')).toEqual({ opId: 'op5', tab: undefined });
     expect(parseMontagemOpQuery('')).toBeNull();
+  });
+});
+
+describe('watchMontagemStorage — sincronização entre abas', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  function writeFromOtherTab(state: SimState): string {
+    const before = window.localStorage.getItem(MONTAGEM_STORAGE_KEY);
+    saveMontagemState(state);
+    const raw = window.localStorage.getItem(MONTAGEM_STORAGE_KEY) as string;
+    window.dispatchEvent(
+      new StorageEvent('storage', { key: MONTAGEM_STORAGE_KEY, oldValue: before, newValue: raw })
+    );
+    return raw;
+  }
+
+  it('recarrega a carteira quando outra aba grava (ex.: encerramento no Portfólio)', () => {
+    const own = createSimState();
+    const ownRaw = saveMontagemState(own);
+    const received: Array<{ state: SimState; raw: string }> = [];
+    const stop = watchMontagemStorage(() => ownRaw, (state, raw) => received.push({ state, raw }));
+
+    const other = createSimState();
+    other.ops = other.ops.slice(1);
+    const otherRaw = writeFromOtherTab(other);
+
+    expect(received).toHaveLength(1);
+    expect(received[0].raw).toBe(otherRaw);
+    expect(received[0].state.ops.map((o) => o.id)).toEqual(other.ops.map((o) => o.id));
+    stop();
+  });
+
+  it('ignora a própria gravação, outras chaves e eventos após o cleanup', () => {
+    const own = createSimState();
+    const lastRaw = saveMontagemState(own);
+    const onChange = vi.fn();
+    const stop = watchMontagemStorage(() => lastRaw, onChange);
+
+    window.dispatchEvent(new StorageEvent('storage', { key: MONTAGEM_STORAGE_KEY, newValue: lastRaw }));
+    window.dispatchEvent(new StorageEvent('storage', { key: 'outra_chave', newValue: 'x' }));
+    window.dispatchEvent(new Event('focus'));
+    expect(onChange).not.toHaveBeenCalled();
+
+    stop();
+    const other = createSimState();
+    other.ops = [];
+    writeFromOtherTab(other);
+    window.dispatchEvent(new Event('focus'));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('ao voltar o foco, recarrega se a gravação mudou sem evento de storage', () => {
+    const ownRaw = saveMontagemState(createSimState());
+    const onChange = vi.fn();
+    const stop = watchMontagemStorage(() => ownRaw, onChange);
+
+    const other = createSimState();
+    other.ops = [];
+    saveMontagemState(other);
+    window.dispatchEvent(new Event('focus'));
+
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls[0][0].ops).toEqual([]);
+    stop();
   });
 });

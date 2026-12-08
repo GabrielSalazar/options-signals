@@ -59,7 +59,13 @@ import {
   parseMontagemOpQuery,
   parseMontagemQuery,
   saveMontagemState,
+  watchMontagemStorage,
 } from '@/lib/montagem-link';
+import {
+  type LiveQuotePatch,
+  applyLiveQuotesToWallet,
+  parseLiveQuote,
+} from '@/lib/portfolio-wallet';
 import { Sparkline } from '@/components/montagem/MontagemCharts';
 import { ExecModal, type ExecModalSpec, LegsTable } from '@/components/montagem/MontagemShared';
 import {
@@ -127,6 +133,9 @@ export default function MontagemPage() {
   const toastSeq = useRef(0);
   const userModifiedRef = useRef(false);
   const hydratedRef = useRef(false);
+  // JSON da última gravação desta aba e estado vindo de outra aba (não regravar).
+  const lastSavedRawRef = useRef<string | null>(null);
+  const externalStateRef = useRef<SimState | null>(null);
   const stateRef = useRef<SimState>(state);
   useEffect(() => {
     stateRef.current = state;
@@ -161,29 +170,20 @@ export default function MontagemPage() {
               cache: 'no-store',
             });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const data = (await res.json()) as {
-              preco_atual?: number;
-              iv_atm?: number | null;
-              hv_20?: number | null;
-              hora?: string;
-            };
+            const data = (await res.json()) as { hora?: string };
             return { tk, data };
           })
         );
 
-        const patches: Record<string, { spot: number; iv: number; hv: number }> = {};
+        const patches: Record<string, LiveQuotePatch> = {};
         let latestHora: string | null = null;
 
         for (const r of results) {
           if (r.status !== 'fulfilled') continue;
           const { tk, data } = r.value;
-          const spot = Number(data.preco_atual);
-          if (!Number.isFinite(spot) || spot <= 0) continue;
-          const hvRaw = Number(data.hv_20);
-          const hv = Number.isFinite(hvRaw) && hvRaw >= 0.05 && hvRaw <= 0.9 ? hvRaw : 0.25;
-          const ivRaw = data.iv_atm != null ? Number(data.iv_atm) : NaN;
-          const iv = Number.isFinite(ivRaw) && ivRaw >= 0.05 && ivRaw <= 0.9 ? ivRaw : hv;
-          patches[tk] = { spot: r2(spot), iv, hv };
+          const patch = parseLiveQuote(data);
+          if (!patch) continue;
+          patches[tk] = patch;
           if (data.hora) latestHora = data.hora;
         }
 
@@ -209,25 +209,20 @@ export default function MontagemPage() {
         setSyncStatus('live');
 
         if (!userModifiedRef.current && !manual) {
-          const fresh = createSimState(undefined, patches);
+          const dates = Object.values(patches)
+            .map((p) => p.date)
+            .filter((d): d is number => typeof d === 'number');
+          const fresh = createSimState(dates.length ? Math.max(...dates) : undefined, patches);
+          stateRef.current = fresh;
           setState(fresh);
           setDraft(createDraft(fresh.mktTk, fresh.assets[fresh.mktTk], fresh.simDate));
         } else {
-          setState((prev) => {
-            const next = cloneState(prev);
-            for (const [tk, p] of Object.entries(patches)) {
-              if (next.assets[tk]) {
-                next.assets[tk].spot = p.spot;
-                next.assets[tk].base = p.spot;
-                next.assets[tk].iv = p.iv;
-                next.assets[tk].iv0 = p.iv;
-                next.assets[tk].hv = p.hv;
-                next.assets[tk].step = p.spot >= 50 ? 1.0 : p.spot >= 15 ? 0.5 : 0.25;
-              }
-            }
-            checkTriggers(next);
-            return next;
-          });
+          // Mesmo caminho do Portfólio: alinha a data-base ao pregão da cotação, liquida
+          // vencimentos do intervalo e dispara alvos — com toasts e stateRef atualizados.
+          const { nextState, toasts: syncToasts } = applyLiveQuotesToWallet(stateRef.current, patches);
+          stateRef.current = nextState;
+          setState(nextState);
+          if (syncToasts.length) pushToasts(syncToasts);
           setDraft((prev) => {
             if (userModifiedRef.current || prev.tpl === 'custom') return prev;
             const p = patches[prev.tk];
@@ -372,8 +367,29 @@ export default function MontagemPage() {
   // Persiste automaticamente a carteira em localStorage após hidratação
   useEffect(() => {
     if (!hydratedRef.current) return;
-    saveMontagemState(state);
+    if (state === externalStateRef.current) return;
+    const raw = saveMontagemState(state);
+    // Gravação falhou (quota/storage bloqueado): não marca o storage velho como "nosso".
+    if (raw !== null) lastSavedRawRef.current = raw;
   }, [state]);
+
+  // Outra aba (ex.: /portfolio encerrando ou excluindo uma operação) gravou a carteira:
+  // recarrega antes do próximo autosave, senão esta aba sobrescreveria a mudança.
+  useEffect(
+    () =>
+      watchMontagemStorage(
+        () => lastSavedRawRef.current,
+        (fresh, raw) => {
+          if (!hydratedRef.current) return;
+          userModifiedRef.current = true;
+          lastSavedRawRef.current = raw;
+          externalStateRef.current = fresh;
+          stateRef.current = fresh;
+          setState(fresh);
+        }
+      ),
+    []
+  );
 
   // Helper para sincronizar sob demanda qualquer ativo B3 selecionado ainda não consultado
   const ensureTickerSynced = useCallback(

@@ -141,6 +141,19 @@ def test_fetch_brapi_historical_usa_cache_quando_disponivel(monkeypatch):
     assert out.iloc[0]["Close"] == 1.5
 
 
+def test_fetch_brapi_historical_cache_hit_preserva_indice_de_datas(monkeypatch):
+    """Cache hit devolvia RangeIndex → /market/indicators perdia data_cotacao/fechamentos."""
+    cached = [
+        {"date": "2026-12-07 13:00:00", "Open": 1, "High": 2, "Low": 0.5, "Close": 1.6, "Volume": 100},
+        {"date": "2026-12-04 13:00:00", "Open": 1, "High": 2, "Low": 0.5, "Close": 1.5, "Volume": 100},
+    ]
+    monkeypatch.setattr(dp, "cache_get", lambda k: cached)
+    out = dp.fetch_brapi_historical("PETR4.SA")
+    assert str(out.index.dtype).startswith("datetime64")
+    assert [d.date().isoformat() for d in out.index] == ["2026-12-04", "2026-12-07"]
+    assert list(out["Close"]) == [1.5, 1.6]
+
+
 def test_fetch_brapi_historical_cache_vazio_retorna_df_vazio(monkeypatch):
     """cached é uma lista vazia (`[]`) -> `if cached:` é falsy mas `is not None` é True."""
     monkeypatch.setattr(dp, "cache_get", lambda k: [])

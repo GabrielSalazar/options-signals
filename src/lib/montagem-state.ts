@@ -141,13 +141,16 @@ export function recordHistory(s: SimState): void {
   }
 }
 
-export function settleExpiries(s: SimState): SimToast[] {
+export function settleExpiries(
+  s: SimState,
+  shouldSettle: (op: SimOperation, leg: SimLeg) => boolean = () => true
+): SimToast[] {
   const toasts: SimToast[] = [];
   for (const op of s.ops) {
     if (op.status !== 'open') continue;
     const sp = s.assets[op.tk].spot;
     for (const l of op.legs) {
-      if (l.qty > 0 && l.exp <= s.simDate) {
+      if (l.qty > 0 && l.exp <= s.simDate && shouldSettle(op, l)) {
         const intr = l.type === 'C' ? Math.max(0, sp - l.K) : Math.max(0, l.K - sp);
         const cf = l.side * l.qty * intr;
         op.cash += cf;

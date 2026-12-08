@@ -516,6 +516,25 @@ def get_market_analysis(ticker: str):
     }
 
 
+def _iso_date(value) -> str | None:
+    if isinstance(value, (int, float)) or hasattr(value, "dtype"):
+        return None  # índice posicional (sem data) — não inventar 1970-01-01
+    try:
+        return pd.Timestamp(value).date().isoformat()
+    except (TypeError, ValueError):
+        return None
+
+
+def _fechamentos_recentes(close: pd.Series, n: int) -> list[list]:
+    """Últimos `n` fechamentos como [[YYYY-MM-DD, close], ...] (ignora índice sem data)."""
+    out: list[list] = []
+    for idx, v in close.dropna().tail(n).items():
+        d = _iso_date(idx)
+        if d is not None:
+            out.append([d, round(float(v), 2)])
+    return out
+
+
 @router.get("/indicators/{ticker}")
 def get_market_indicators(ticker: str):
     """Indicadores técnicos + setups de price action + leitura de vol para a
@@ -604,6 +623,10 @@ def get_market_indicators(ticker: str):
         "ticker": ticker.upper(),
         "preco_atual": round(preco_atual, 2),
         "hora": pd.Timestamp.now(tz="America/Sao_Paulo").strftime("%H:%M"),
+        # Data do pregão de `preco_atual` (≠ `hora`, que é o horário da consulta) e
+        # fechamentos recentes — usados para liquidar vencimentos pelo spot do dia.
+        "data_cotacao": _iso_date(close.index[-1]),
+        "fechamentos": _fechamentos_recentes(close, 30),
         "rsi14": _last("rsi", 50.0) if "rsi" in ind.columns else round(_self._rsi_manual(close, 14).iloc[-1], 2),
         "stoch_k": _last("stoch_k", 50.0),
         "stoch_d": _last("stoch_d", 50.0),

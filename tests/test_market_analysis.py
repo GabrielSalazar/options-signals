@@ -241,6 +241,22 @@ def test_indicators_endpoint_payload(monkeypatch):
     assert isinstance(data["vwap_available"], bool)
 
 
+def test_indicators_informa_data_da_cotacao_e_fechamentos_recentes(monkeypatch):
+    """O Portfólio alinha a data-base à data REAL da cotação e liquida vencimentos pelo
+    fechamento do dia — 'hora' é só o horário da consulta."""
+    import backend.api.routers.market as m
+    df = _fake_df()
+    monkeypatch.setattr(m, "_fetch_historical_with_fallback", lambda t: df)
+    monkeypatch.setattr(m, "_fetch_chain", lambda t, vencimento_data=None: [])
+    data = client.get("/market/indicators/PETR4").json()
+
+    assert data["data_cotacao"] == df.index[-1].date().isoformat()
+    fech = data["fechamentos"]
+    assert len(fech) == 30
+    assert fech[-1] == [df.index[-1].date().isoformat(), round(float(df["Close"].iloc[-1]), 2)]
+    assert fech[0][0] == df.index[-30].date().isoformat()
+
+
 def test_indicators_vwap_indisponivel_usa_preco_atual_como_fallback(monkeypatch):
     """Quando a coluna 'vwap' não está presente no DataFrame de indicadores
     (ex.: falha no cálculo upstream), vwap_available deve ser False e o vwap

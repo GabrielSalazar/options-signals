@@ -46,7 +46,6 @@ import {
   fmtN,
   fmtPct,
   optionSeriesCode,
-  r2,
   todayUtc,
 } from '@/lib/montagem-engine';
 import {
@@ -68,6 +67,7 @@ import {
   deleteOperationFromWallet,
   evaluateWallet,
   getWalletTickersToSync,
+  parseLiveQuote,
   renameOperationInWallet,
   resolveWalletAsset,
   settleWalletExpiries,
@@ -171,12 +171,7 @@ export default function PortfolioDashboard() {
               cache: 'no-store',
             });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const data = (await res.json()) as {
-              preco_atual?: number;
-              iv_atm?: number | null;
-              hv_20?: number | null;
-              hora?: string;
-            };
+            const data = (await res.json()) as { hora?: string };
             return { tk, data };
           })
         );
@@ -187,13 +182,9 @@ export default function PortfolioDashboard() {
         for (const r of results) {
           if (r.status !== 'fulfilled') continue;
           const { tk, data } = r.value;
-          const spot = Number(data.preco_atual);
-          if (!Number.isFinite(spot) || spot <= 0) continue;
-          const hvRaw = Number(data.hv_20);
-          const hv = Number.isFinite(hvRaw) && hvRaw >= 0.05 && hvRaw <= 0.9 ? hvRaw : 0.25;
-          const ivRaw = data.iv_atm != null ? Number(data.iv_atm) : NaN;
-          const iv = Number.isFinite(ivRaw) && ivRaw >= 0.05 && ivRaw <= 0.9 ? ivRaw : hv;
-          patches[tk] = { spot: r2(spot), iv, hv };
+          const patch = parseLiveQuote(data);
+          if (!patch) continue;
+          patches[tk] = patch;
           if (data.hora) latestHora = data.hora;
         }
 
