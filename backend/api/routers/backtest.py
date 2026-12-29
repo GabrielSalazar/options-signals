@@ -1,4 +1,4 @@
-"""Endpoints de backtest e cálculo de métricas (Sharpe, Sortino, Calmar, etc.)."""
+"""Endpoints de backtest histórico de sinais (prêmio teórico Black-Scholes)."""
 import re
 from datetime import datetime
 
@@ -32,9 +32,8 @@ def backtest_strategies():
 
 @router.post("/backtest/run")
 def backtest_run(params: BacktestParams):
-    import numpy as np
-
     from backend.services.backtest import rodar_backtest
+
     ticker_raw = params.ticker
     ticker = ticker_raw + ".SA"
     nome = ATIVOS_B3.get(ticker, ticker_raw)
@@ -55,19 +54,23 @@ def backtest_run(params: BacktestParams):
     wins = sum(1 for s in sinais if s.get("hit_alvo1"))
     win_rate = wins / total
 
-    # Equity curve — 10% position sizing per trade
+    # Curva de patrimônio — alocação de 10% por operação usando o retorno efetivo
+    # no encerramento (alvo, stop ou fim do horizonte). Sem fabricar ganho com pico intra-trade.
     equity = BACKTEST_INITIAL_EQUITY
     equity_curve = [round(equity, 2)]
-    trade_returns = []
+    trade_returns: list[float] = []
     for s in sinais:
-        if s.get("hit_alvo1"):
-            r = s.get("max_return", 0) * 0.10
+        if "retorno_final" in s and s["retorno_final"] is not None:
+            ret_op = max(-1.0, float(s["retorno_final"]))
+        elif s.get("hit_alvo1"):
+            ret_op = max(-1.0, float(s.get("max_return", 0.0)))
         elif s.get("hit_stop"):
-            r = -0.03
+            ret_op = -0.30
         else:
-            r = s.get("max_return", 0) * 0.05
+            ret_op = 0.0
+        r = ret_op * 0.10
         trade_returns.append(r)
-        equity *= (1 + r)
+        equity *= 1 + r
         equity_curve.append(round(equity, 2))
 
     total_return_pct = (equity_curve[-1] / equity_curve[0] - 1) * 100
@@ -77,33 +80,18 @@ def backtest_run(params: BacktestParams):
     for e in equity_curve:
         if e > peak:
             peak = e
-        dd = (peak - e) / peak
+        dd = (peak - e) / peak if peak > 0 else 0.0
         if dd > max_dd:
             max_dd = dd
 
+    # Expectância em R$ por operação sobre o capital inicial (10% alocado = R$ 1.000/operação).
+    # Sharpe/Sortino/Calmar foram removidos: anualizar retornos por operação com sqrt(252)
+    # mistura horizonte de trade com retornos diários e gera distorções matemáticas.
     if len(trade_returns) > 1:
-        mean_r = float(np.mean(trade_returns))
-        std_r = float(np.std(trade_returns))
-        sharpe = round(mean_r / std_r * (252 ** 0.5), 2) if std_r > 0 else 0.0
-
-        # Sortino
-        down_returns = [r for r in trade_returns if r < 0]
-        std_down = float(np.std(down_returns)) if len(down_returns) > 1 else 0.0
-        sortino = round(mean_r / std_down * (252 ** 0.5), 2) if std_down > 0 else 0.0
-
-        # Calmar
-        calmar = round(total_return_pct / 100 / max_dd, 2) if max_dd > 0 else 0.0
-
-        # Expectancy ($) per trade based on 10k initial equity position sizing
-        avg_win = float(np.mean([r for r in trade_returns if r > 0])) if any(r > 0 for r in trade_returns) else 0.0
-        avg_loss = float(np.mean([r for r in trade_returns if r < 0])) if any(r < 0 for r in trade_returns) else 0.0
-        expectancy_pct = (win_rate * avg_win) + ((1 - win_rate) * avg_loss)
-        expectancy_usd = round(expectancy_pct * 1000, 2)  # Assume $1000 per trade average size
+        mean_r = sum(trade_returns) / len(trade_returns)
+        expectancy_brl = round(mean_r * BACKTEST_INITIAL_EQUITY, 2)
     else:
-        sharpe = 0.0
-        sortino = 0.0
-        calmar = 0.0
-        expectancy_usd = 0.0
+        expectancy_brl = 0.0
 
     return {
         "sinais": total,
@@ -111,10 +99,7 @@ def backtest_run(params: BacktestParams):
             "win_rate": round(win_rate * 100, 1),
             "total_return": round(total_return_pct, 1),
             "max_drawdown": round(max_dd * 100, 1),
-            "sharpe_ratio": sharpe,
-            "sortino_ratio": sortino,
-            "calmar_ratio": calmar,
-            "expectancy": expectancy_usd,
+            "expectancy": expectancy_brl,
             "trades": total,
         },
         "equity_curve": equity_curve,

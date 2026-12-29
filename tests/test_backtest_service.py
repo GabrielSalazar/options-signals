@@ -138,8 +138,8 @@ def test_rodar_backtest_emite_sinal_e_simula_hit_alvo1(monkeypatch):
 
 
 def test_rodar_backtest_emite_sinal_e_simula_hit_stop(monkeypatch):
-    """estimar_premio_otm sempre abaixo do stop → hit_stop fica True; o loop
-    não dá break (continua monitorando para max_return) mas não deve crashar."""
+    """estimar_premio_otm abaixo do stop → hit_stop fica True e encerra
+    imediatamente (mesmo que barras seguintes voltem acima do alvo1)."""
     df = _make_raw_ohlcv(150)
     monkeypatch.setattr(bt.yf, "download", lambda *a, **k: df)
 
@@ -152,7 +152,8 @@ def test_rodar_backtest_emite_sinal_e_simula_hit_stop(monkeypatch):
         return None
 
     monkeypatch.setattr(bt, "analisar_ativo", _fake_analisar)
-    monkeypatch.setattr(bt, "estimar_premio_otm", lambda *a, **k: 0.1)
+    valores = iter([0.1, 0.9, 1.2])
+    monkeypatch.setattr(bt, "estimar_premio_otm", lambda *a, **k: next(valores, 1.2))
 
     out = bt.rodar_backtest("PETR4.SA", "Petrobras", "2025-01-01", "2025-06-01")
 
@@ -160,14 +161,13 @@ def test_rodar_backtest_emite_sinal_e_simula_hit_stop(monkeypatch):
     sinal = out[0]
     assert sinal["hit_stop"] is True
     assert sinal["hit_alvo1"] is False
-    # max_return parte de 0.0 e usa max(atual, retorno); como o retorno é
-    # sempre negativo aqui, max_return permanece 0.0 (nunca supera o piso).
     assert sinal["max_return"] == 0.0
+    assert sinal["retorno_final"] == pytest.approx((0.1 - 0.5) / 0.5)
 
 
 def test_rodar_backtest_sem_atingir_alvo_ou_stop_acumula_max_return(monkeypatch):
     """Premio futuro fica entre stop e alvo1 (não dispara nenhum dos dois);
-    max_return reflete o maior retorno do horizonte simulado."""
+    max_return reflete o maior retorno e retorno_final o retorno no fim do horizonte."""
     df = _make_raw_ohlcv(150)
     monkeypatch.setattr(bt.yf, "download", lambda *a, **k: df)
 
@@ -180,11 +180,11 @@ def test_rodar_backtest_sem_atingir_alvo_ou_stop_acumula_max_return(monkeypatch)
         return None
 
     monkeypatch.setattr(bt, "analisar_ativo", _fake_analisar)
-    # Premio sobe levemente, sem cruzar nem alvo1 (0.9) nem stop (0.1)
-    valores = iter([0.52, 0.55, 0.6, 0.58])
+    # Premio sobe levemente e volta para 0.50 no fim do horizonte
+    valores = iter([0.52, 0.55, 0.6, 0.50])
 
     def _fake_premio(*a, **k):
-        return next(valores, 0.58)
+        return next(valores, 0.50)
 
     monkeypatch.setattr(bt, "estimar_premio_otm", _fake_premio)
 
@@ -195,6 +195,7 @@ def test_rodar_backtest_sem_atingir_alvo_ou_stop_acumula_max_return(monkeypatch)
     assert sinal["hit_alvo1"] is False
     assert sinal["hit_stop"] is False
     assert sinal["max_return"] == pytest.approx((0.6 - 0.5) / 0.5)
+    assert sinal["retorno_final"] == pytest.approx(0.0)
 
 
 def test_rodar_backtest_multiplos_sinais_em_janelas_diferentes(monkeypatch):

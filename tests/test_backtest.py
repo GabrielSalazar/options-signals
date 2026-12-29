@@ -63,18 +63,45 @@ def test_backtest_run_sem_sinais_retorna_metrics_none():
 
 def _sinal_bt(**over):
     base = {
-        "ticker": "PETR4", "hit_alvo1": False, "hit_stop": False, "max_return": 0.0,
+        "ticker": "PETR4",
+        "hit_alvo1": False,
+        "hit_stop": False,
+        "max_return": 0.0,
+        "retorno_final": 0.0,
     }
     base.update(over)
     return base
 
 
+def test_backtest_run_sinais_neutros_nao_fabricam_lucro():
+    """Regressão Tarefa 0: 20 sinais que não bateram alvo nem stop com
+    retorno_final=0.0 (mesmo com pico intra-horizonte max_return=0.2)
+    devem produzir retorno 0.0% e win_rate 0.0%."""
+    sinais = [
+        _sinal_bt(hit_alvo1=False, hit_stop=False, max_return=0.2, retorno_final=0.0)
+        for _ in range(20)
+    ]
+    with patch(_SVC, return_value=sinais):
+        resp = client.post(
+            "/backtest/run",
+            json={"ticker": "PETR4", "start_date": "2024-01-01", "end_date": "2024-06-01"},
+        )
+    assert resp.status_code == 200
+    body = resp.json()
+    metrics = body["metrics"]
+    assert metrics["win_rate"] == 0.0
+    assert metrics["total_return"] == 0.0
+    assert metrics["max_drawdown"] == 0.0
+    assert metrics["expectancy"] == 0.0
+    assert body["equity_curve"][-1] == 10000.0
+
+
 def test_backtest_run_com_multiplos_sinais_calcula_metricas():
     sinais = [
-        _sinal_bt(hit_alvo1=True, max_return=0.5),
-        _sinal_bt(hit_alvo1=False, hit_stop=True),
-        _sinal_bt(hit_alvo1=False, hit_stop=False, max_return=0.1),
-        _sinal_bt(hit_alvo1=True, max_return=0.2),
+        _sinal_bt(hit_alvo1=True, max_return=0.5, retorno_final=0.5),
+        _sinal_bt(hit_alvo1=False, hit_stop=True, retorno_final=-0.3),
+        _sinal_bt(hit_alvo1=False, hit_stop=False, max_return=0.1, retorno_final=0.02),
+        _sinal_bt(hit_alvo1=True, max_return=0.2, retorno_final=0.2),
     ]
     with patch(_SVC, return_value=sinais):
         resp = client.post(
@@ -91,29 +118,30 @@ def test_backtest_run_com_multiplos_sinais_calcula_metricas():
     assert metrics["win_rate"] == 50.0
     assert len(body["equity_curve"]) == 5  # equity inicial + 4 trades
     assert body["equity_curve"][0] == 10000.0
-    assert isinstance(metrics["sharpe_ratio"], float)
+    # Sharpe/Sortino/Calmar por operação foram removidos (cálculo inválido)
+    assert "sharpe_ratio" not in metrics
+    assert "sortino_ratio" not in metrics
+    assert "calmar_ratio" not in metrics
     assert isinstance(metrics["max_drawdown"], float)
     assert isinstance(metrics["expectancy"], float)
     assert body["data"] == sinais
 
 
-def test_backtest_run_com_um_unico_sinal_zera_metricas_avancadas():
-    """len(trade_returns) <= 1 → sharpe/sortino/calmar/expectancy ficam 0.0."""
-    sinais = [_sinal_bt(hit_alvo1=True, max_return=0.3)]
+def test_backtest_run_com_um_unico_sinal_zera_expectancy():
+    """len(trade_returns) <= 1 → expectancy fica 0.0."""
+    sinais = [_sinal_bt(hit_alvo1=True, max_return=0.3, retorno_final=0.3)]
     with patch(_SVC, return_value=sinais):
         resp = client.post("/backtest/run", json={"ticker": "VALE3"})
     assert resp.status_code == 200
     metrics = resp.json()["metrics"]
-    assert metrics["sharpe_ratio"] == 0.0
-    assert metrics["sortino_ratio"] == 0.0
-    assert metrics["calmar_ratio"] == 0.0
     assert metrics["expectancy"] == 0.0
     assert metrics["win_rate"] == 100.0
+    assert "sharpe_ratio" not in metrics
 
 
 def test_backtest_run_serializa_data_sinal_timestamp():
     """data_sinal vindo como pandas.Timestamp deve ser convertido via isoformat()."""
-    sinais = [_sinal_bt(data_sinal=pd.Timestamp("2024-03-15"), hit_alvo1=True, max_return=0.1)]
+    sinais = [_sinal_bt(data_sinal=pd.Timestamp("2024-03-15"), hit_alvo1=True, max_return=0.1, retorno_final=0.1)]
     with patch(_SVC, return_value=sinais):
         resp = client.post("/backtest/run", json={"ticker": "ITUB4"})
     assert resp.status_code == 200
@@ -133,17 +161,16 @@ def test_backtest_run_sem_end_date_usa_hoje():
     assert args[3] == hoje
 
 
-def test_backtest_run_apenas_perdas_avg_win_zero():
-    """Todos os trades são stop/perda (sem ganhos) → avg_win fica 0.0
-    (branch `any(r > 0 ...)` falso) e expectancy reflete só perdas."""
+def test_backtest_run_apenas_perdas_expectancy_negativa():
+    """Todos os trades são stop/perda → expectancy negativa e win_rate zero."""
     sinais = [
-        _sinal_bt(hit_alvo1=False, hit_stop=True),
-        _sinal_bt(hit_alvo1=False, hit_stop=True),
-        _sinal_bt(hit_alvo1=False, hit_stop=False, max_return=0.0),
+        _sinal_bt(hit_alvo1=False, hit_stop=True, retorno_final=-0.3),
+        _sinal_bt(hit_alvo1=False, hit_stop=True, retorno_final=-0.4),
+        _sinal_bt(hit_alvo1=False, hit_stop=False, max_return=0.0, retorno_final=0.0),
     ]
     with patch(_SVC, return_value=sinais):
         resp = client.post("/backtest/run", json={"ticker": "BBAS3"})
     assert resp.status_code == 200
     metrics = resp.json()["metrics"]
     assert metrics["win_rate"] == 0.0
-    assert metrics["expectancy"] <= 0.0
+    assert metrics["expectancy"] < 0.0

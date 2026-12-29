@@ -3,11 +3,13 @@
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
-  Activity,
   AlertCircle,
+  AlertTriangle,
+  ArrowRight,
   Award,
   BarChart2,
   Calendar,
+  DollarSign,
   FlaskConical,
   Layers,
   Play,
@@ -29,7 +31,6 @@ import { mensagemDeErro } from '@/lib/api-error';
 interface SavedRun {
   id: number;
   ticker: string;
-  strategy: string;
   startDate: string;
   endDate: string;
   metrics: BacktestMetrics;
@@ -44,9 +45,16 @@ function isoOffsetDays(daysAgo: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+function fmtBrl(valor: number): string {
+  const sinal = valor > 0 ? '+' : valor < 0 ? '-' : '';
+  return `${sinal}R$ ${Math.abs(valor).toLocaleString('pt-BR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
 export default function BacktestPage() {
   const [ticker, setTicker] = useState('PETR4');
-  const [strategy, setStrategy] = useState('Motor de Sinais B3 (OTM)');
   const [startDate, setStartDate] = useState(() => isoOffsetDays(365));
   const [endDate, setEndDate] = useState(() => isoOffsetDays(0));
   const [loading, setLoading] = useState(false);
@@ -87,7 +95,6 @@ export default function BacktestPage() {
       const saved: SavedRun = {
         id,
         ticker: clean,
-        strategy,
         startDate,
         endDate,
         metrics: result.metrics,
@@ -112,8 +119,8 @@ export default function BacktestPage() {
 
   return (
     <div className="min-h-screen bg-[#F5F7FA] text-dw-ink pb-16">
-      {/* Sticky Top Bar */}
-      <div className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 shadow-sm">
+      {/* Header Bar */}
+      <div className="bg-white border-b border-slate-200 shadow-sm">
         <div className="max-w-[1380px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-lg bg-[#0F2440] text-white flex items-center justify-center shadow-sm">
@@ -121,15 +128,22 @@ export default function BacktestPage() {
             </div>
             <div>
               <h1 className="text-base font-extrabold text-dw-ink leading-tight">
-                Laboratório de Backtest · B3
+                Backtest de Sinais de Opções · B3
               </h1>
               <p className="text-[11px] font-medium text-dw-ink/75">
-                Validação histórica de sinais, expectância matemática, Sharpe, drawdown e comparativo entre ativos
+                Simulação histórica do motor de sinais OTM (retorno efetivo no encerramento, taxa de acerto e drawdown)
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/laboratorio"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F2440] text-white text-xs font-bold hover:bg-[#1a365d] transition shadow-sm"
+            >
+              Laboratório de Ações (COTAHIST)
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
             <Link
               href="/montagem"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-dw-ink hover:bg-slate-50 transition"
@@ -137,18 +151,31 @@ export default function BacktestPage() {
               <Layers className="w-3.5 h-3.5 text-blue-700" />
               Simular em /montagem
             </Link>
-            <Link
-              href="/scanner"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F2440] text-white text-xs font-bold hover:bg-[#1a365d] transition shadow-sm"
-            >
-              Abrir Scanner
-            </Link>
           </div>
         </div>
       </div>
 
       {/* Main Content */}
       <div className="max-w-[1380px] mx-auto px-4 sm:px-6 pt-5 space-y-5">
+        {/* Aviso visível de prêmio teórico */}
+        <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5 max-w-4xl">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <p className="font-extrabold">
+                Aviso: simulação de opções com prêmio teórico (Black-Scholes)
+              </p>
+              <p className="text-amber-900/90 leading-relaxed">
+                Os prêmios históricos desta tela são estimados por Black-Scholes usando volatilidade histórica do papel — não refletem spread real de book, superfície de IV nem custos de rolagem. Alocação fixa de 10% do patrimônio por sinal. Para backtest rigoroso em ações da B3 com cotações reais do COTAHIST, custos e validação fora da amostra, acesse o{' '}
+                <Link href="/laboratorio" className="underline font-bold hover:text-amber-950">
+                  Laboratório de Ações
+                </Link>
+                .
+              </p>
+            </div>
+          </div>
+        </div>
+
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
           {/* Form Card */}
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
@@ -184,19 +211,8 @@ export default function BacktestPage() {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-dw-ink mb-1">Estratégia / Referência</label>
-                <select
-                  value={strategy}
-                  onChange={(e) => setStrategy(e.target.value)}
-                  className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-dw-ink"
-                >
-                  <option>Motor de Sinais B3 (OTM)</option>
-                  <option>Covered Call</option>
-                  <option>Cash Secured Put</option>
-                  <option>Iron Condor</option>
-                  <option>Straddle Long</option>
-                </select>
+              <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-dw-ink/80">
+                <span className="font-bold text-dw-ink">Motor avaliado:</span> Sinais direcionais OTM (CALL/PUT) com saída em Alvo 1, Stop ou vencimento do horizonte de 15 pregões.
               </div>
 
               <div className="space-y-2">
@@ -277,7 +293,7 @@ export default function BacktestPage() {
                   Configure um ativo e período para rodar o backtest
                 </div>
                 <p className="text-xs text-dw-ink/75 max-w-md mx-auto">
-                  Cada execução fica salva no comparativo da sessão abaixo para você comparar Sharpe, drawdown e taxa de acerto entre múltiplos papéis.
+                  Cada execução fica salva no comparativo da sessão abaixo para você comparar retorno efetivo, taxa de acerto e drawdown entre papéis.
                 </p>
               </div>
             ) : (
@@ -298,48 +314,45 @@ export default function BacktestPage() {
                       ) : (
                         <TrendingDown className="w-5 h-5" />
                       )}
-                      {(activeRun.metrics.total_return * 100).toFixed(1)}%
+                      {activeRun.metrics.total_return >= 0 ? '+' : ''}
+                      {activeRun.metrics.total_return.toFixed(1)}%
                     </div>
                   </div>
 
                   <div className="rounded-xl bg-white border border-slate-200 p-4 shadow-sm">
                     <div className="text-[11px] font-bold uppercase tracking-wider text-dw-ink/70">
-                      Win Rate
+                      Taxa de Acerto
                     </div>
                     <div className="text-2xl font-extrabold text-emerald-700 tabular-nums mt-1 flex items-center gap-1.5">
                       <Award className="w-5 h-5" />
-                      {(activeRun.metrics.win_rate * 100).toFixed(1)}%
+                      {activeRun.metrics.win_rate.toFixed(1)}%
                     </div>
-                    <div className="text-[11px] text-dw-ink/75 mt-0.5">{activeRun.metrics.trades} trades</div>
+                    <div className="text-[11px] text-dw-ink/75 mt-0.5">{activeRun.metrics.trades} operações</div>
                   </div>
 
                   <div className="rounded-xl bg-white border border-slate-200 p-4 shadow-sm">
                     <div className="text-[11px] font-bold uppercase tracking-wider text-dw-ink/70">
-                      Sharpe Ratio
-                    </div>
-                    <div className="text-2xl font-extrabold text-blue-700 tabular-nums mt-1 flex items-center gap-1.5">
-                      <Activity className="w-5 h-5" />
-                      {activeRun.metrics.sharpe_ratio.toFixed(2)}
-                    </div>
-                    {activeRun.metrics.sortino_ratio != null && (
-                      <div className="text-[11px] text-dw-ink/75 mt-0.5">
-                        Sortino {activeRun.metrics.sortino_ratio.toFixed(2)}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="rounded-xl bg-white border border-slate-200 p-4 shadow-sm">
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-dw-ink/70">
-                      Max Drawdown
+                      Drawdown Máximo
                     </div>
                     <div className="text-2xl font-extrabold text-rose-700 tabular-nums mt-1">
-                      {(activeRun.metrics.max_drawdown * 100).toFixed(1)}%
+                      -{Math.abs(activeRun.metrics.max_drawdown).toFixed(1)}%
                     </div>
-                    {activeRun.metrics.expectancy != null && (
-                      <div className="text-[11px] text-dw-ink/75 mt-0.5">
-                        Expectância {(activeRun.metrics.expectancy * 100).toFixed(2)}%
-                      </div>
-                    )}
+                    <div className="text-[11px] text-dw-ink/75 mt-0.5">pico ao fundo</div>
+                  </div>
+
+                  <div className="rounded-xl bg-white border border-slate-200 p-4 shadow-sm">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-dw-ink/70">
+                      Expectância / Op.
+                    </div>
+                    <div
+                      className={`text-xl font-extrabold tabular-nums mt-1 flex items-center gap-1 ${
+                        (activeRun.metrics.expectancy ?? 0) >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                      }`}
+                    >
+                      <DollarSign className="w-4 h-4 shrink-0" />
+                      {fmtBrl(activeRun.metrics.expectancy ?? 0)}
+                    </div>
+                    <div className="text-[11px] text-dw-ink/75 mt-0.5">base R$ 10 mil</div>
                   </div>
                 </div>
 
@@ -348,7 +361,7 @@ export default function BacktestPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h2 className="text-sm font-extrabold text-dw-ink">
-                        Curva de Equity · {activeRun.ticker} ({activeRun.strategy})
+                        Curva de Patrimônio · {activeRun.ticker}
                       </h2>
                       <p className="text-xs text-dw-ink/70">
                         Período: {activeRun.startDate} até {activeRun.endDate} · {activeRun.metrics.trades} operações simuladas
@@ -402,10 +415,10 @@ export default function BacktestPage() {
                       <tr className="bg-slate-50 border-b border-slate-200 font-extrabold text-dw-ink">
                         <th className="py-2.5 px-3">Ativo</th>
                         <th className="py-2.5 px-3">Período</th>
-                        <th className="py-2.5 px-3 text-right">Trades</th>
-                        <th className="py-2.5 px-3 text-right">Win Rate</th>
+                        <th className="py-2.5 px-3 text-right">Operações</th>
+                        <th className="py-2.5 px-3 text-right">Acerto</th>
                         <th className="py-2.5 px-3 text-right">Retorno</th>
-                        <th className="py-2.5 px-3 text-right">Sharpe</th>
+                        <th className="py-2.5 px-3 text-right">Expectância</th>
                         <th className="py-2.5 px-3 text-right">Drawdown</th>
                       </tr>
                     </thead>
@@ -426,20 +439,21 @@ export default function BacktestPage() {
                             </td>
                             <td className="py-2.5 px-3 text-right font-mono">{r.metrics.trades}</td>
                             <td className="py-2.5 px-3 text-right font-mono text-emerald-700 font-bold">
-                              {(r.metrics.win_rate * 100).toFixed(1)}%
+                              {r.metrics.win_rate.toFixed(1)}%
                             </td>
                             <td
                               className={`py-2.5 px-3 text-right font-mono font-bold ${
                                 r.metrics.total_return >= 0 ? 'text-emerald-700' : 'text-rose-700'
                               }`}
                             >
-                              {(r.metrics.total_return * 100).toFixed(1)}%
+                              {r.metrics.total_return >= 0 ? '+' : ''}
+                              {r.metrics.total_return.toFixed(1)}%
                             </td>
                             <td className="py-2.5 px-3 text-right font-mono">
-                              {r.metrics.sharpe_ratio.toFixed(2)}
+                              {fmtBrl(r.metrics.expectancy ?? 0)}
                             </td>
                             <td className="py-2.5 px-3 text-right font-mono text-rose-700">
-                              {(r.metrics.max_drawdown * 100).toFixed(1)}%
+                              -{Math.abs(r.metrics.max_drawdown).toFixed(1)}%
                             </td>
                           </tr>
                         );

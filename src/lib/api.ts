@@ -42,7 +42,7 @@ export interface BacktestMetrics {
     win_rate: number;
     total_return: number;
     max_drawdown: number;
-    sharpe_ratio: number;
+    sharpe_ratio?: number;
     sortino_ratio?: number;
     calmar_ratio?: number;
     expectancy?: number;

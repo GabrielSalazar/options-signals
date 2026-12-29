@@ -52,11 +52,14 @@ def rodar_backtest(ticker: str, nome: str, data_inicio: str, data_fim: str, inte
             sinal["hit_alvo1"] = False
             sinal["hit_stop"] = False
             sinal["max_return"] = 0.0
+            sinal["retorno_final"] = 0.0
 
             premio_entrada = sinal["premio_est"]
             iv = sinal["hv_20d"] / 100.0
 
             for j in range(horizonte):
+                if premio_entrada <= 0:
+                    break
                 future_row = df_full.iloc[i + j]
                 future_price = future_row["Close"]
                 future_dte = max(1, sinal["dte"] - j)
@@ -66,13 +69,14 @@ def rodar_backtest(ticker: str, nome: str, data_inicio: str, data_fim: str, inte
                 retorno = (future_premio - premio_entrada) / premio_entrada
 
                 sinal["max_return"] = max(sinal["max_return"], retorno)
+                sinal["retorno_final"] = retorno
 
-                if future_premio >= sinal["alvo1"] and not sinal["hit_stop"]:
+                if future_premio >= sinal["alvo1"]:
                     sinal["hit_alvo1"] = True
                     break
-                elif future_premio <= sinal["stop"]:
+                if future_premio <= sinal["stop"]:
                     sinal["hit_stop"] = True
-                    # continue monitoring for max return just for stats
+                    break
 
             sinais_encontrados.append(sinal)
 
