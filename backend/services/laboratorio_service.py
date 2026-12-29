@@ -50,6 +50,8 @@ logger = logging.getLogger("b3_api")
 
 MAX_FILA_PENDENTES = 20
 TIMEOUT_EXECUCAO_SEGUNDOS = 600  # 10 minutos
+MAX_DIAS_CALENDARIO_BACKTEST = 366  # janela máxima de 1 ano corrido (~252 pregões)
+MAX_PREGOES_BACKTEST = 252
 AVISO_RESULTADO_PASSADO = "Resultado passado não garante resultado futuro."
 
 SIMPLIFICACOES_MOTOR = [
@@ -117,7 +119,7 @@ def validar_parametros_triagem(params: dict[str, Any] | None) -> dict[str, Any]:
     if invalidas:
         raise ValueError(f"Fase(s) inválida(s) na triagem: {', '.join(invalidas)}.")
 
-    dias_reserva = int(p.get("dias_reserva", 504))
+    dias_reserva = int(p.get("dias_reserva", 63))
     if dias_reserva < 60 or dias_reserva > 1008:
         raise ValueError("Parâmetro 'dias_reserva' deve estar entre 60 e 1008 pregões.")
 
@@ -150,6 +152,32 @@ def validar_parametros_triagem(params: dict[str, Any] | None) -> dict[str, Any]:
         "testar_vizinhos": bool(p.get("testar_vizinhos", True)),
         "estrategias_ids": estrategias_ids,
     }
+
+
+def validar_periodo_backtest(
+    inicio: str,
+    fim: str,
+    ultimo_pregao: str | None = None,
+) -> tuple[date, date]:
+    """Valida a janela `[inicio, fim]` garantindo limite máximo de 1 ano para trás."""
+    d_ini = date.fromisoformat(inicio)
+    d_fim = date.fromisoformat(fim)
+    if d_fim <= d_ini:
+        raise ValueError("A data final deve ser posterior à data inicial.")
+    if (d_fim - d_ini).days > MAX_DIAS_CALENDARIO_BACKTEST:
+        raise ValueError(
+            "O período máximo permitido para o backtest é de 1 ano (366 dias corridos / até ~252 pregões) "
+            "para aliviar memória e tráfego de dados."
+        )
+    if ultimo_pregao:
+        d_ult = date.fromisoformat(ultimo_pregao[:10])
+        limite_ini = d_ult - timedelta(days=MAX_DIAS_CALENDARIO_BACKTEST)
+        if d_ini < limite_ini:
+            raise ValueError(
+                f"A data inicial ({d_ini.isoformat()}) ultrapassa o limite máximo de 1 ano para trás "
+                f"a partir do último pregão disponível ({d_ult.isoformat()}; mínimo: {limite_ini.isoformat()})."
+            )
+    return d_ini, d_fim
 
 
 def validar_parametros_backtest_lote(params: dict[str, Any] | None) -> dict[str, Any]:
@@ -849,6 +877,8 @@ def obter_status(data_dir: Path | str | None = None) -> dict[str, Any]:
         "primeiro_pregao": st["primeiro_pregao"],
         "acoes": int(st["acoes"]),
         "eventos_suspeitos": eventos_suspeitos,
+        "limite_dias_backtest": MAX_DIAS_CALENDARIO_BACKTEST,
+        "max_pregoes_backtest": MAX_PREGOES_BACKTEST,
     }
 
 
@@ -1062,10 +1092,7 @@ def criar_execucao(
         params_ok = validar_parametros_estrategia(estrategia, parametros)
         estrategia_nome = estrategia
 
-    d_ini = date.fromisoformat(inicio)
-    d_fim = date.fromisoformat(fim)
-    if d_fim <= d_ini:
-        raise ValueError("A data final deve ser posterior à data inicial.")
+    validar_periodo_backtest(inicio, fim)
     if capital < 1_000 or capital > 1_000_000_000:
         raise ValueError("O capital inicial deve estar entre R$ 1.000 e R$ 1.000.000.000.")
 
@@ -1301,6 +1328,12 @@ def processar_execucao(job: dict[str, Any], data_dir: Path | str | None = None) 
         _atualizar_execucao(exec_id, {"status": "rodando", "iniciada_em": agora_iso, "progresso": 0.1})
 
     try:
+        st_atual = cotacoes_store.status_base(data_dir=data_dir)
+        validar_periodo_backtest(
+            job["inicio"],
+            job["fim"],
+            ultimo_pregao=st_atual.get("ultimo_pregao"),
+        )
         eventos = eventos_store.carregar_eventos(data_dir=data_dir)
         params_job = job.get("parametros") or {}
         preservar: set[str] = set()

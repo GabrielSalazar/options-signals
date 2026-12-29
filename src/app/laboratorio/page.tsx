@@ -14,6 +14,7 @@ import {
   fetchLaboratorioEstrategias,
   fetchLaboratorioMercado,
   fetchLaboratorioStatus,
+  limitarJanelaUmAno,
 } from '@/lib/laboratorio-api';
 import type {
   ConfiguracaoSimulacao,
@@ -79,7 +80,7 @@ export default function LaboratorioPage() {
   const [config, setConfig] = useState<ConfiguracaoSimulacao>(() => ({
     estrategia: 'tendencia',
     parametros: {},
-    inicio: anosAtrasIso(3),
+    inicio: anosAtrasIso(1),
     fim: hojeIso(),
     capital: 100_000,
     custos: CUSTOS_PADRAO,
@@ -104,13 +105,22 @@ export default function LaboratorioPage() {
           ests.find((e) => e.id === 'tendencia' && e.disponivel) ??
           ests.find((e) => e.disponivel) ??
           ests[0];
-        setConfig((atual) => ({
-          ...atual,
-          estrategia: padrao ? padrao.id : atual.estrategia,
-          parametros: padrao ? parametrosPadrao(padrao) : atual.parametros,
-          inicio: st.primeiro_pregao ?? atual.inicio,
-          fim: st.ultimo_pregao ?? atual.fim,
-        }));
+        setConfig((atual) => {
+          const fimAlvo = st.ultimo_pregao ?? atual.fim;
+          const janela = limitarJanelaUmAno(
+            st.primeiro_pregao ?? atual.inicio,
+            fimAlvo,
+            st.primeiro_pregao,
+            st.ultimo_pregao
+          );
+          return {
+            ...atual,
+            estrategia: padrao ? padrao.id : atual.estrategia,
+            parametros: padrao ? parametrosPadrao(padrao) : atual.parametros,
+            inicio: janela.inicio,
+            fim: janela.fim,
+          };
+        });
       } catch (err: unknown) {
         if (cancelado) return;
         setErroStatus(
@@ -148,14 +158,22 @@ export default function LaboratorioPage() {
     const spec = estrategias.find((e) => e.id === item.estrategia_id);
     const params =
       Object.keys(item.parametros).length > 0 ? item.parametros : parametrosPadrao(spec);
-    setConfig((atual) => ({
-      ...atual,
-      estrategia: item.estrategia_id,
-      parametros: params,
-      inicio: item.inicio || atual.inicio,
-      fim: item.fim || atual.fim,
-      capital: item.capital || atual.capital,
-    }));
+    setConfig((atual) => {
+      const janela = limitarJanelaUmAno(
+        item.inicio || atual.inicio,
+        item.fim || atual.fim,
+        status?.primeiro_pregao,
+        status?.ultimo_pregao
+      );
+      return {
+        ...atual,
+        estrategia: item.estrategia_id,
+        parametros: params,
+        inicio: janela.inicio,
+        fim: janela.fim,
+        capital: item.capital || atual.capital,
+      };
+    });
     setAba(destino);
   };
 
@@ -189,7 +207,7 @@ export default function LaboratorioPage() {
 
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-xs font-bold text-[#0F2440]">
-              Somente Ações B3 · Sem BDRs/ETFs/Opções
+              Somente Ações B3 · Máx. 1 ano (~252 pregões)
             </span>
           </div>
         </div>

@@ -52,7 +52,7 @@ const STATUS_OK: LaboratorioStatus = {
 const CONFIG_BASE: ConfiguracaoSimulacao = {
   estrategia: 'tendencia',
   parametros: { canal: 20, stop_atr: 3.0, ticker: 'BOVA11' },
-  inicio: '2023-01-02',
+  inicio: '2025-12-28',
   fim: '2026-12-28',
   capital: 100_000,
   custos: { taxas_b3: 0.0003, corretagem: 0, slippage: 0.0005, participacao_max: 0.05 },
@@ -348,14 +348,22 @@ describe('Componentes do Laboratório de Ações', () => {
     fireEvent.change(screen.getByLabelText('Ativo'), { target: { value: 'petr4' } });
     expect(onChangeConfig).toHaveBeenCalled();
 
-    // Atalhos de período, datas e capital
+    // Atalhos de período (1M, 3M, 6M, 1A), número de pregões, datas limitadas a 1 ano e capital
+    fireEvent.click(screen.getByRole('button', { name: '1M' }));
+    fireEvent.click(screen.getByRole('button', { name: '3M' }));
+    fireEvent.click(screen.getByRole('button', { name: '6M' }));
     fireEvent.click(screen.getByRole('button', { name: '1A' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Tudo' }));
+    fireEvent.change(screen.getByLabelText('Nº de pregões'), { target: { value: '60' } });
+    fireEvent.change(screen.getByLabelText('Nº de pregões'), { target: { value: '' } });
     fireEvent.change(screen.getByLabelText('Início'), { target: { value: '2024-01-02' } });
     fireEvent.change(screen.getByLabelText('Fim'), { target: { value: '2026-06-30' } });
     fireEvent.change(screen.getByLabelText('Capital Inicial (R$)'), {
       target: { value: '250000' },
     });
+    // Garantir que 2024-01-02 foi clamped para no máximo 1 ano atrás (2025-12-28)
+    expect(onChangeConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ inicio: '2025-12-28', fim: '2026-12-28' })
+    );
 
     // Expande custos e edita todos os campos com valores dentro das faixas HTML5
     fireEvent.click(screen.getByRole('button', { name: /Custos operacionais e liquidez/i }));

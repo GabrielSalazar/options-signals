@@ -184,6 +184,31 @@ def test_hidratar_parquets_do_storage_baixa_e_carrega(tmp_path, monkeypatch):
     assert st["acoes"] == 1
     assert (destino / "cotacoes_2025.parquet").exists()
 
+    # Quando o Storage tem 5 anos (2022-2026), hidrata por padrão apenas os 2 anos mais recentes
+    destino2 = tmp_path / "destino_2anos"
+    bucket_5 = MagicMock()
+    bucket_5.list.return_value = [
+        {"name": f"cotacoes_{ano}.parquet"} for ano in (2022, 2023, 2024, 2025, 2026)
+    ] + [{"name": "cotacoes_invalido.parquet"}]
+    bucket_5.download.return_value = bytes_parquet
+    sb_5 = MagicMock()
+    sb_5.storage.from_.return_value = bucket_5
+    monkeypatch.setattr(store, "get_supabase", lambda: sb_5)
+    monkeypatch.delenv("LABORATORIO_PARQUETS_ANOS", raising=False)
+
+    baixados = store.hidratar_parquets_do_storage(data_dir=destino2, forcar=True)
+    assert baixados == 2
+    assert sorted(p.name for p in destino2.glob("cotacoes_*.parquet")) == [
+        "cotacoes_2025.parquet",
+        "cotacoes_2026.parquet",
+    ]
+    # Env LABORATORIO_PARQUETS_ANOS permite ajustar ou liberar (0 = todos)
+    monkeypatch.setenv("LABORATORIO_PARQUETS_ANOS", "3")
+    assert store._max_anos_hidratacao() == 3
+    monkeypatch.setenv("LABORATORIO_PARQUETS_ANOS", "invalido")
+    assert store._max_anos_hidratacao() == store.MAX_ANOS_STORAGE_HIDRATACAO
+    assert store._max_anos_hidratacao(0) is None
+
 
 def test_get_cdi_diario_converte_percentual_para_decimal(monkeypatch):
     rf._invalidate_cache()

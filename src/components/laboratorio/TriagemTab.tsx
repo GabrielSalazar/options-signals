@@ -87,7 +87,7 @@ export default function TriagemTab({
   onExecucaoConcluida,
 }: TriagemTabProps) {
   const [fasesSel, setFasesSel] = useState<string[]>(['Pronta', 'B', 'C', 'D']);
-  const [diasReserva, setDiasReserva] = useState<number>(504);
+  const [diasReserva, setDiasReserva] = useState<number>(63);
   const [minTrades, setMinTrades] = useState<number>(30);
   const [dsrMin, setDsrMin] = useState<number>(0.95);
   const [filtroStatus, setFiltroStatus] = useState<'todas' | StatusPlacarTriagem>('todas');

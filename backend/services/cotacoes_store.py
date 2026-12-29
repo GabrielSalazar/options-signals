@@ -32,6 +32,7 @@ logger = logging.getLogger("b3_api")
 COTAHIST_ANUAL_URL = "https://bvmf.bmfbovespa.com.br/InstDados/SerHist/COTAHIST_A{ano}.ZIP"
 COTAHIST_DIARIO_URL = "https://bvmf.bmfbovespa.com.br/InstDados/SerHist/COTAHIST_D{ddmmyyyy}.ZIP"
 STORAGE_BUCKET_PADRAO = "laboratorio-cotacoes"
+MAX_ANOS_STORAGE_HIDRATACAO = 2  # ano atual + anterior: cobre janela móvel de 1 ano (-62% tráfego)
 _STORAGE_LOCK = threading.Lock()
 _STORAGE_HIDRATADO_DIRS: set[str] = set()
 COLUNAS_PARQUET = [
@@ -189,13 +190,39 @@ def enviar_parquet_para_storage(arquivo: Path, bucket: str | None = None) -> boo
         return False
 
 
+def _max_anos_hidratacao(max_anos: int | None = None) -> int | None:
+    if max_anos is not None:
+        return max_anos if max_anos > 0 else None
+    raw = os.getenv("LABORATORIO_PARQUETS_ANOS", "").strip()
+    if raw:
+        try:
+            v = int(raw)
+            return v if v > 0 else None
+        except ValueError:
+            pass
+    return MAX_ANOS_STORAGE_HIDRATACAO
+
+
+def _ano_de_nome_parquet(nome: str) -> int:
+    try:
+        return int(nome.removeprefix("cotacoes_").removesuffix(".parquet"))
+    except ValueError:
+        return 0
+
+
 def hidratar_parquets_do_storage(
     data_dir: Path | str | None = None,
     *,
     forcar: bool = False,
     bucket: str | None = None,
+    max_anos: int | None = None,
 ) -> int:
-    """Baixa Parquets `cotacoes_*.parquet` do Supabase Storage se não estiverem em disco."""
+    """Baixa os Parquets mais recentes `cotacoes_*.parquet` do Supabase Storage.
+
+    Por padrão limita aos 2 anos mais recentes (ano atual + anterior), suficientes
+    para qualquer janela móvel de 1 ano e para o snapshot de mercado (MM200),
+    reduzindo tráfego de rede e consumo de memória no boot.
+    """
     base_dir = diretorio_dados(data_dir)
     chave = str(base_dir.resolve())
     if not forcar and chave in _STORAGE_HIDRATADO_DIRS:
@@ -205,6 +232,8 @@ def hidratar_parquets_do_storage(
     if sb is None:
         return 0
 
+    limite_anos = _max_anos_hidratacao(max_anos)
+
     with _STORAGE_LOCK:
         if not forcar and chave in _STORAGE_HIDRATADO_DIRS:
             return 0
@@ -212,11 +241,18 @@ def hidratar_parquets_do_storage(
         baixados = 0
         try:
             itens = sb.storage.from_(nome_bucket).list() or []
+            nomes = [
+                nome
+                for item in itens
+                for nome in [item.get("name") if isinstance(item, dict) else getattr(item, "name", None)]
+                if nome and nome.startswith("cotacoes_") and nome.endswith(".parquet")
+            ]
+            nomes.sort(key=_ano_de_nome_parquet, reverse=True)
+            if limite_anos is not None:
+                nomes = nomes[:limite_anos]
+
             base_dir.mkdir(parents=True, exist_ok=True)
-            for item in itens:
-                nome = item.get("name") if isinstance(item, dict) else getattr(item, "name", None)
-                if not nome or not (nome.startswith("cotacoes_") and nome.endswith(".parquet")):
-                    continue
+            for nome in nomes:
                 destino = base_dir / nome
                 if destino.exists() and not forcar:
                     continue
@@ -233,7 +269,11 @@ def hidratar_parquets_do_storage(
             if baixados > 0 or any(base_dir.glob("cotacoes_*.parquet")):
                 _STORAGE_HIDRATADO_DIRS.add(chave)
             if baixados > 0:
-                logger.info("Hidratados %d arquivo(s) COTAHIST do Supabase Storage (%s).", baixados, nome_bucket)
+                logger.info(
+                    "Hidratados %d arquivo(s) COTAHIST mais recentes do Supabase Storage (%s).",
+                    baixados,
+                    nome_bucket,
+                )
         except Exception as e:
             logger.warning("Falha ao hidratar Parquets do Supabase Storage (%s): %s", nome_bucket, e)
         return baixados

@@ -21,6 +21,7 @@ interface AvisoDadosProps {
 
 const SIMPLIFICACOES_FIXAS = [
   'Escopo exclusivo de ações brasileiras da B3 (ON/PN e Units de ações; sem BDRs, ETFs, FIIs ou opções).',
+  'Janela de backtest limitada a no máximo 1 ano para trás (até ~252 pregões) para otimização de memória e tráfego de dados.',
   'Apenas posições compradas (sem venda a descoberto e sem alavancagem).',
   'Decisão no fechamento do pregão t e execução na abertura de t+1 (proibido operar no mesmo fechamento).',
   'Proventos creditados em caixa na data ex; desdobramentos ajustam quantidade e preço médio.',
@@ -60,11 +61,9 @@ export default function AvisoDados({ status, carregando, erroStatus }: AvisoDado
               <Calendar className="w-3.5 h-3.5 text-blue-700" />
               <span>Último pregão:</span>
               <strong className="font-mono text-dw-ink">{fmtDataBr(status.ultimo_pregao)}</strong>
-              {status.primeiro_pregao && (
-                <span className="text-dw-ink/65">
-                  (histórico desde {fmtDataBr(status.primeiro_pregao)})
-                </span>
-              )}
+              <span className="text-dw-ink/65">
+                (janela máx. 1 ano · até {status.max_pregoes_backtest ?? 252} pregões)
+              </span>
             </div>
           )}
 

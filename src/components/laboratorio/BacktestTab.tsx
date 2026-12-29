@@ -22,7 +22,20 @@ import CurvaPatrimonio from '@/components/laboratorio/CurvaPatrimonio';
 import ResultadoLotePanel from '@/components/laboratorio/ResultadoLotePanel';
 import TabelaTrades from '@/components/laboratorio/TabelaTrades';
 import { useExecucao } from '@/hooks/useExecucao';
-import { fmtBrlBr, fmtFracaoPct, fmtNumeroBr } from '@/lib/laboratorio-api';
+import {
+  diasCalendarioPeriodo,
+  estimarPregoesPeriodo,
+  fmtBrlBr,
+  fmtFracaoPct,
+  fmtNumeroBr,
+  limitarJanelaUmAno,
+  MAX_DIAS_BACKTEST,
+  MAX_PREGOES_BACKTEST,
+  MIN_PREGOES_BACKTEST,
+  subtrairAnosIso,
+  subtrairMesesIso,
+  subtrairPregoesIso,
+} from '@/lib/laboratorio-api';
 import type {
   ConfiguracaoSimulacao,
   EstrategiaDefinicao,
@@ -43,15 +56,6 @@ interface BacktestTabProps {
   onAbrirRobustezEstrategia?: (id: string) => void;
   onIrParaAprovadas?: () => void;
   onExecucaoConcluida?: () => void;
-}
-
-function subtrairAnos(isoFim: string, anos: number, isoMin: string | null): string {
-  const d = new Date(`${isoFim.slice(0, 10)}T12:00:00Z`);
-  if (Number.isNaN(d.getTime())) return isoFim;
-  d.setUTCFullYear(d.getUTCFullYear() - anos);
-  const candidato = d.toISOString().slice(0, 10);
-  if (isoMin && candidato < isoMin) return isoMin;
-  return candidato;
 }
 
 export default function BacktestTab({
@@ -164,18 +168,79 @@ export default function BacktestTab({
     onChangeConfig({ ...config, parametros: proximo });
   };
 
-  const aplicarAtalhoPeriodo = (anos: number | 'tudo') => {
+  const limiteJanela = useMemo(
+    () =>
+      limitarJanelaUmAno(
+        config.inicio,
+        config.fim,
+        status?.primeiro_pregao,
+        status?.ultimo_pregao
+      ),
+    [config.inicio, config.fim, status?.primeiro_pregao, status?.ultimo_pregao]
+  );
+
+  const pregoesEstimados = useMemo(
+    () => estimarPregoesPeriodo(config.inicio, config.fim),
+    [config.inicio, config.fim]
+  );
+
+  const diasSelecionados = useMemo(
+    () => diasCalendarioPeriodo(config.inicio, config.fim),
+    [config.inicio, config.fim]
+  );
+
+  const periodoInvalido =
+    diasSelecionados <= 0 || diasSelecionados > MAX_DIAS_BACKTEST;
+
+  const aplicarAtalhoPeriodo = (atalho: '1M' | '3M' | '6M' | '1A') => {
     const fim = status?.ultimo_pregao ?? config.fim;
+    const inicioMinimo = subtrairAnosIso(fim, 1, status?.primeiro_pregao);
     const inicio =
-      anos === 'tudo'
-        ? (status?.primeiro_pregao ?? config.inicio)
-        : subtrairAnos(fim, anos, status?.primeiro_pregao ?? null);
+      atalho === '1A'
+        ? inicioMinimo
+        : subtrairMesesIso(
+            fim,
+            atalho === '1M' ? 1 : atalho === '3M' ? 3 : 6,
+            inicioMinimo
+          );
     onChangeConfig({ ...config, inicio, fim });
+  };
+
+  const aplicarPregoes = (raw: string) => {
+    const parsed = parseInt(raw, 10);
+    if (!Number.isFinite(parsed)) return;
+    const clamped = Math.max(MIN_PREGOES_BACKTEST, Math.min(MAX_PREGOES_BACKTEST, parsed));
+    const fim = status?.ultimo_pregao && config.fim > status.ultimo_pregao ? status.ultimo_pregao : config.fim;
+    const inicioMinimo = subtrairAnosIso(status?.ultimo_pregao ?? fim, 1, status?.primeiro_pregao);
+    const inicio = subtrairPregoesIso(fim, clamped, inicioMinimo);
+    onChangeConfig({ ...config, inicio, fim });
+  };
+
+  const alterarInicio = (novoInicio: string) => {
+    if (!novoInicio) return;
+    const janela = limitarJanelaUmAno(
+      novoInicio,
+      config.fim,
+      status?.primeiro_pregao,
+      status?.ultimo_pregao
+    );
+    onChangeConfig({ ...config, inicio: janela.inicio, fim: janela.fim });
+  };
+
+  const alterarFim = (novoFim: string) => {
+    if (!novoFim) return;
+    const janela = limitarJanelaUmAno(
+      config.inicio,
+      novoFim,
+      status?.primeiro_pregao,
+      status?.ultimo_pregao
+    );
+    onChangeConfig({ ...config, inicio: janela.inicio, fim: janela.fim });
   };
 
   const handleExecutar = (e: React.FormEvent) => {
     e.preventDefault();
-    if (semDados || emAndamento) return;
+    if (semDados || emAndamento || periodoInvalido) return;
     if (modo === 'todas') {
       void iniciar({
         tipo: 'backtest_lote',
@@ -230,6 +295,7 @@ export default function BacktestTab({
   const desabilitarExecucao =
     semDados ||
     emAndamento ||
+    periodoInvalido ||
     (modo === 'individual' && estrategiaIndisponivel) ||
     (modo === 'categorias' && categoriasSel.length === 0);
 
@@ -489,25 +555,46 @@ export default function BacktestTab({
             </div>
           )}
 
-          {/* Período */}
+          {/* Período (máximo 1 ano para trás) */}
           <div className="space-y-2 pt-1 border-t border-slate-100">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-dw-ink flex items-center gap-1">
                 <Calendar className="w-3.5 h-3.5 text-blue-700" />
                 Período
               </span>
               <div className="flex items-center gap-1">
-                {([1, 2, 5, 'tudo'] as const).map((p) => (
+                {(['1M', '3M', '6M', '1A'] as const).map((p) => (
                   <button
-                    key={String(p)}
+                    key={p}
                     type="button"
                     onClick={() => aplicarAtalhoPeriodo(p)}
                     className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-[10px] font-extrabold text-dw-ink"
                   >
-                    {p === 'tudo' ? 'Tudo' : `${p}A`}
+                    {p}
                   </button>
                 ))}
               </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label htmlFor="lab-pregoes" className="text-[11px] font-semibold text-dw-ink/75">
+                  Nº de pregões
+                </label>
+                <span className="text-[10px] font-mono text-dw-ink/60">
+                  {MIN_PREGOES_BACKTEST}–{MAX_PREGOES_BACKTEST} (máx. 1 ano)
+                </span>
+              </div>
+              <input
+                id="lab-pregoes"
+                type="number"
+                min={MIN_PREGOES_BACKTEST}
+                max={MAX_PREGOES_BACKTEST}
+                step={1}
+                value={pregoesEstimados}
+                onChange={(e) => aplicarPregoes(e.target.value)}
+                className="w-full h-9 rounded-lg border border-slate-300 bg-slate-50 px-3 font-mono text-xs font-bold text-dw-ink focus:bg-white focus:border-blue-500 outline-none"
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -518,8 +605,10 @@ export default function BacktestTab({
                 <input
                   id="lab-inicio"
                   type="date"
+                  min={limiteJanela.inicioMinimo}
+                  max={config.fim}
                   value={config.inicio}
-                  onChange={(e) => onChangeConfig({ ...config, inicio: e.target.value })}
+                  onChange={(e) => alterarInicio(e.target.value)}
                   className="w-full h-9 rounded-lg border border-slate-300 bg-slate-50 px-2.5 text-xs font-bold text-dw-ink"
                 />
               </div>
@@ -530,12 +619,25 @@ export default function BacktestTab({
                 <input
                   id="lab-fim"
                   type="date"
+                  min={limiteJanela.inicioMinimo}
+                  max={status?.ultimo_pregao ?? undefined}
                   value={config.fim}
-                  onChange={(e) => onChangeConfig({ ...config, fim: e.target.value })}
+                  onChange={(e) => alterarFim(e.target.value)}
                   className="w-full h-9 rounded-lg border border-slate-300 bg-slate-50 px-2.5 text-xs font-bold text-dw-ink"
                 />
               </div>
             </div>
+
+            <p className="text-[10px] text-dw-ink/65 leading-snug">
+              Janela limitada a <strong>no máximo 1 ano para trás</strong> (até {MAX_PREGOES_BACKTEST}{' '}
+              pregões) para otimizar memória e tráfego de dados.
+            </p>
+
+            {periodoInvalido && (
+              <p className="text-[11px] font-semibold text-amber-800">
+                Selecione um período válido de no máximo 1 ano (366 dias corridos).
+              </p>
+            )}
           </div>
 
           {/* Capital inicial */}

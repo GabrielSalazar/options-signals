@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import api from '@/lib/api';
 import {
   criarExecucaoLaboratorio,
+  diasCalendarioPeriodo,
   estaDesatualizado,
+  estimarPregoesPeriodo,
   fetchExecucaoLaboratorio,
   fetchLaboratorioAprovadas,
   fetchLaboratorioEstrategias,
@@ -14,6 +16,11 @@ import {
   fmtDataBr,
   fmtFracaoPct,
   fmtNumeroBr,
+  limitarJanelaUmAno,
+  MAX_PREGOES_BACKTEST,
+  subtrairAnosIso,
+  subtrairMesesIso,
+  subtrairPregoesIso,
 } from '@/lib/laboratorio-api';
 
 vi.mock('@/lib/api', () => ({
@@ -104,5 +111,41 @@ describe('laboratorio-api', () => {
     expect(estaDesatualizado('nao-e-data', agora)).toBe(false);
     expect(estaDesatualizado('2026-12-25', agora)).toBe(false);
     expect(estaDesatualizado('2026-12-20', agora)).toBe(true);
+  });
+
+  it('limita janela de backtest em no máximo 1 ano e converte pregões corretamente', () => {
+    expect(diasCalendarioPeriodo('2025-12-28', '2026-12-28')).toBe(365);
+    expect(diasCalendarioPeriodo('invalida', '2026-12-28')).toBe(0);
+
+    expect(subtrairAnosIso('2026-12-28', 1)).toBe('2025-12-28');
+    expect(subtrairAnosIso('2026-12-28', 1, '2026-03-01')).toBe('2026-03-01');
+    expect(subtrairAnosIso('invalida', 1)).toBe('invalida');
+
+    expect(subtrairMesesIso('2026-12-28', 3)).toBe('2026-09-28');
+    expect(subtrairMesesIso('2026-12-28', 6, '2026-10-01')).toBe('2026-10-01');
+    expect(subtrairMesesIso('invalida', 3)).toBe('invalida');
+
+    expect(subtrairPregoesIso('2026-12-28', MAX_PREGOES_BACKTEST)).toBe('2025-12-28');
+    expect(subtrairPregoesIso('2026-12-28', 500)).toBe('2025-12-28');
+    expect(subtrairPregoesIso('invalida', 60)).toBe('invalida');
+    const ini60 = subtrairPregoesIso('2026-12-28', 60, '2025-12-28');
+    expect(estimarPregoesPeriodo(ini60, '2026-12-28')).toBe(60);
+    expect(estimarPregoesPeriodo('2025-12-28', '2026-12-28')).toBe(252);
+    expect(estimarPregoesPeriodo('2026-12-28', '2025-12-28')).toBe(0);
+
+    const j1 = limitarJanelaUmAno('2022-01-03', '2026-12-28', '2022-01-03', '2026-12-28');
+    expect(j1).toEqual({
+      inicio: '2025-12-28',
+      fim: '2026-12-28',
+      inicioMinimo: '2025-12-28',
+    });
+
+    const j2 = limitarJanelaUmAno('2026-12-30', '2027-02-01', '2022-01-03', '2026-12-28');
+    expect(j2.fim).toBe('2026-12-28');
+    expect(j2.inicio).toBe('2025-12-28');
+
+    const j3 = limitarJanelaUmAno('2023-01-01', '2024-01-01', '2022-01-03', '2026-12-28');
+    expect(j3.fim).toBe('2026-12-28');
+    expect(j3.inicio).toBe('2025-12-28');
   });
 });

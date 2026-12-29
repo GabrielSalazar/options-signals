@@ -58,6 +58,8 @@ def test_status_sem_dados_retorna_nulos():
         "primeiro_pregao": None,
         "acoes": 0,
         "eventos_suspeitos": 0,
+        "limite_dias_backtest": 366,
+        "max_pregoes_backtest": 252,
     }
 
 
@@ -92,7 +94,7 @@ def test_estrategias_lista_catalogo_100_estrategias_e_100_indicadores():
 
 
 def test_execucao_triagem_via_api_devolve_placar_e_metricas_em_fracao(tmp_path, monkeypatch):
-    cot = _popular_base_sintetica(tmp_path, n_dias=360, n_ativos=10)
+    cot = _popular_base_sintetica(tmp_path, n_dias=255, n_ativos=10)
     monkeypatch.setattr(
         "backend.services.cotacoes_store.get_cdi_diario",
         lambda ini, fim: pd.Series(0.0004, index=pd.bdate_range(ini, fim)),
@@ -107,7 +109,7 @@ def test_execucao_triagem_via_api_devolve_placar_e_metricas_em_fracao(tmp_path, 
             "estrategia": "catalogo_triagem",
             "parametros": {
                 "estrategias_ids": ["tendencia", "reversao_media", "media_200", "virada_mes"],
-                "dias_reserva": 100,
+                "dias_reserva": 63,
                 "min_trades": 10,
                 "dsr_min": 0.95,
             },
@@ -160,7 +162,7 @@ def test_criar_execucao_parametro_fora_da_faixa_retorna_422_em_portugues():
             "tipo": "backtest",
             "estrategia": "tendencia",
             "parametros": {"canal": 999},
-            "inicio": "2023-01-01",
+            "inicio": "2024-01-01",
             "fim": "2024-12-31",
             "capital": 100000,
         },
@@ -184,10 +186,37 @@ def test_criar_execucao_data_invertida_retorna_422():
     assert resp.status_code == 422
 
 
+def test_criar_execucao_periodo_maior_que_um_ano_retorna_422(tmp_path):
+    for tipo, estrategia, params in [
+        ("backtest", "tendencia", {}),
+        ("backtest_lote", "lote:todas", {"modo": "todas", "familias": []}),
+        ("robustez", "tendencia", {}),
+        ("triagem", "catalogo_triagem", {}),
+    ]:
+        resp = client.post(
+            "/laboratorio/execucoes",
+            json={
+                "tipo": tipo,
+                "estrategia": estrategia,
+                "parametros": params,
+                "inicio": "2023-01-01",
+                "fim": "2024-12-31",
+            },
+        )
+        assert resp.status_code == 422
+        assert "1 ano" in str(resp.json())
+
+    # Validação de limite de 1 ano para trás em relação ao último pregão disponível na base
+    cot = _popular_base_sintetica(tmp_path, n_dias=60, n_ativos=4)
+    ult = cot["data"].max().date().isoformat()
+    with pytest.raises(ValueError, match="1 ano para trás"):
+        laboratorio_service.validar_periodo_backtest("2020-01-02", "2020-06-01", ultimo_pregao=ult)
+
+
 def test_ciclo_assincrono_backtest_e_contrato_de_unidades_em_fracao(tmp_path, monkeypatch):
     """Contrato completo: POST devolve 202 {id}, worker processa e todas as
     métricas percentuais voltam em fração decimal (nunca multiplicadas por 100)."""
-    cot = _popular_base_sintetica(tmp_path, n_dias=360, n_ativos=12)
+    cot = _popular_base_sintetica(tmp_path, n_dias=255, n_ativos=12)
     monkeypatch.setattr(
         "backend.services.cotacoes_store.get_cdi_diario",
         lambda ini, fim: pd.Series(0.0004, index=pd.bdate_range(ini, fim)),
@@ -239,7 +268,7 @@ def test_ciclo_assincrono_backtest_e_contrato_de_unidades_em_fracao(tmp_path, mo
 
 
 def test_execucao_robustez_devolve_estresse_veredicto_e_walk_forward(tmp_path, monkeypatch):
-    cot = _popular_base_sintetica(tmp_path, n_dias=360, n_ativos=12)
+    cot = _popular_base_sintetica(tmp_path, n_dias=255, n_ativos=12)
     monkeypatch.setattr(
         "backend.services.cotacoes_store.get_cdi_diario",
         lambda ini, fim: pd.Series(0.0004, index=pd.bdate_range(ini, fim)),
@@ -733,7 +762,7 @@ def test_execucao_backtest_lote_inteiro_e_por_categorias_integra_aprovadas(tmp_p
 
     r_bad = client.post(
         "/laboratorio/execucoes",
-        json={"tipo": "backtest_lote", "estrategia": "lote:categorias", "parametros": {"modo": "categorias", "familias": []}, "inicio": "2023-01-01", "fim": "2024-12-31"},
+        json={"tipo": "backtest_lote", "estrategia": "lote:categorias", "parametros": {"modo": "categorias", "familias": []}, "inicio": "2024-01-01", "fim": "2024-12-31"},
     )
     assert r_bad.status_code == 422
 

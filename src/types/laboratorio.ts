@@ -11,6 +11,8 @@ export interface LaboratorioStatus {
   primeiro_pregao: string | null;
   acoes: number;
   eventos_suspeitos: number;
+  limite_dias_backtest?: number;
+  max_pregoes_backtest?: number;
 }
 
 export interface MercadoDestaque {
