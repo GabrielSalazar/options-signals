@@ -82,6 +82,9 @@ def main() -> None:
     parser.add_argument("--data-dir", type=str, default=None, help="Diretório dos Parquets COTAHIST.")
     args = parser.parse_args()
 
+    from dotenv import load_dotenv
+
+    load_dotenv(".env")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     signal.signal(signal.SIGINT, _handle_signal)
     signal.signal(signal.SIGTERM, _handle_signal)

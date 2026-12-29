@@ -9,6 +9,7 @@ import type {
   LaboratorioStatus,
   OrigemAprovacao,
   ResultadoBacktest,
+  ResultadoBacktestLote,
   ResultadoRobustez,
   ResultadoTriagem,
 } from '@/types/laboratorio';
@@ -60,7 +61,7 @@ export async function criarExecucaoLaboratorio(
 }
 
 export async function fetchExecucaoLaboratorio<
-  T = ResultadoBacktest | ResultadoRobustez | ResultadoTriagem,
+  T = ResultadoBacktest | ResultadoBacktestLote | ResultadoRobustez | ResultadoTriagem,
 >(id: string): Promise<ExecucaoResposta<T>> {
   const { data } = await api.get<ExecucaoResposta<T>>(
     `/laboratorio/execucoes/${encodeURIComponent(id)}`

@@ -31,7 +31,7 @@ class CustosInput(BaseModel):
 
 
 class CriarExecucaoRequest(BaseModel):
-    tipo: Literal["backtest", "robustez", "triagem"] = "backtest"
+    tipo: Literal["backtest", "backtest_lote", "robustez", "triagem"] = "backtest"
     estrategia: str = "catalogo_triagem"
     parametros: dict[str, Any] = Field(default_factory=dict)
     inicio: date
@@ -45,6 +45,8 @@ class CriarExecucaoRequest(BaseModel):
             raise ValueError("A data final deve ser posterior à data inicial.")
         if self.tipo == "triagem":
             self.parametros = lab.validar_parametros_triagem(self.parametros)
+        elif self.tipo == "backtest_lote":
+            self.parametros = lab.validar_parametros_backtest_lote(self.parametros)
         else:
             self.parametros = lab.validar_parametros_estrategia(self.estrategia, self.parametros)
         return self

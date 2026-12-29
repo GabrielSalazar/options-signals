@@ -10,6 +10,7 @@ import type {
   CriarExecucaoPayload,
   ExecucaoResposta,
   ResultadoBacktest,
+  ResultadoBacktestLote,
   ResultadoRobustez,
   ResultadoTriagem,
 } from '@/types/laboratorio';
@@ -18,7 +19,9 @@ interface UseExecucaoOptions {
   pollIntervalMs?: number;
 }
 
-export function useExecucao<T = ResultadoBacktest | ResultadoRobustez | ResultadoTriagem>(
+export function useExecucao<
+  T = ResultadoBacktest | ResultadoBacktestLote | ResultadoRobustez | ResultadoTriagem,
+>(
   options: UseExecucaoOptions = {}
 ) {
   const pollIntervalMs = options.pollIntervalMs ?? 2000;

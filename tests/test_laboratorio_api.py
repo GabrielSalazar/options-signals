@@ -40,9 +40,9 @@ def _isolamento(tmp_path, monkeypatch):
 
 def _popular_base_sintetica(tmp_path, n_dias: int = 320, n_ativos: int = 12):
     cot = sintetico.acoes(n_dias=n_dias, n=n_ativos, semente=7)
-    # Renomeia o primeiro ticker para BOVA11 para testar benchmark na curva
+    # Renomeia o primeiro ticker para PETR4 (ação pura B3)
     primeiro_ticker = sorted(cot["ticker"].unique())[0]
-    cot.loc[cot["ticker"] == primeiro_ticker, "ticker"] = "BOVA11"
+    cot.loc[cot["ticker"] == primeiro_ticker, "ticker"] = "PETR4"
     cot["negocios"] = 500
     cot["isin"] = "BRTESTE00001"
     for ano, grupo in cot.groupby(cot["data"].dt.year):
@@ -224,7 +224,7 @@ def test_ciclo_assincrono_backtest_e_contrato_de_unidades_em_fracao(tmp_path, mo
     assert body["status"] == "concluida"
     assert body["progresso"] == 1.0
     res = body["resultado"]
-    assert res["benchmark_nome"] == "BOVA11"
+    assert res["benchmark_nome"] == "Índice Ações B3"
     assert res["aviso"] == "Resultado passado não garante resultado futuro."
 
     # Contrato explícito de unidades: frações decimais (ex.: 0.123, nunca 12.3)
@@ -717,3 +717,81 @@ def test_caminhos_supabase_fallback_worker_travado_e_erros_execucao(tmp_path, mo
     assert laboratorio_service._f("invalido") is None
     with pytest.raises(ValueError):
         laboratorio_service.listar_aprovadas(origem="errada")
+
+
+def test_execucao_backtest_lote_inteiro_e_por_categorias_integra_aprovadas(tmp_path, monkeypatch):
+    # Validações de parâmetros do backtest_lote
+    for bad in [
+        {"modo": "invalido"},
+        {"modo": "categorias", "familias": []},
+        {"modo": "categorias", "familias": ["Categoria Inexistente"]},
+        {"modo": "todas", "estrategias_ids": []},
+        {"modo": "todas", "estrategias_ids": ["nao_existe"]},
+    ]:
+        with pytest.raises(ValueError):
+            laboratorio_service.validar_parametros_backtest_lote(bad)
+
+    r_bad = client.post(
+        "/laboratorio/execucoes",
+        json={"tipo": "backtest_lote", "estrategia": "lote:categorias", "parametros": {"modo": "categorias", "familias": []}, "inicio": "2023-01-01", "fim": "2024-12-31"},
+    )
+    assert r_bad.status_code == 422
+
+    # Gera base em alta para garantir pelo menos 1 estratégia aprovada no lote -> entra em /aprovadas
+    cot = _popular_base_sintetica(tmp_path, n_dias=260, n_ativos=10)
+    monkeypatch.setattr(
+        "backend.services.cotacoes_store.get_cdi_diario",
+        lambda ini, fim: pd.Series(0.0, index=pd.bdate_range(ini, fim)),
+    )
+    inicio = cot["data"].min().date().isoformat()
+    fim = cot["data"].max().date().isoformat()
+
+    # 1. Execução por categoria ("Referência" tem 4 estratégias rápidas)
+    r_cat = client.post(
+        "/laboratorio/execucoes",
+        json={
+            "tipo": "backtest_lote",
+            "estrategia": "lote:categorias",
+            "parametros": {"modo": "categorias", "familias": ["Referência"]},
+            "inicio": inicio,
+            "fim": fim,
+            "capital": 100000,
+        },
+    )
+    assert r_cat.status_code == 202
+    eid = r_cat.json()["id"]
+    assert laboratorio_worker.processar_um_job(data_dir=tmp_path) is True
+
+    body = client.get(f"/laboratorio/execucoes/{eid}").json()
+    assert body["status"] == "concluida"
+    res = body["resultado"]
+    assert res["tipo"] == "backtest_lote"
+    assert res["modo"] == "categorias"
+    assert res["resumo"]["executadas"] == 4
+    assert res["resumo"]["total_acoes_universo"] == 10
+    assert len(res["resumo_por_categoria"]) == 1
+    assert res["resumo_por_categoria"][0]["familia"] == "Referência"
+
+    # Aprovadas do lote aparecem automaticamente em GET /laboratorio/aprovadas
+    aprov = client.get("/laboratorio/aprovadas").json()
+    assert aprov["resumo"]["total_aprovadas"] == res["resumo"]["aprovadas"]
+    if res["resumo"]["aprovadas"] > 0:
+        assert aprov["itens"][0]["nivel_rigor"] == "Backtest em Lote (> CDI)"
+
+    # 2. Modo "todas" com subset explícito via estrategias_ids
+    r_sub = client.post(
+        "/laboratorio/execucoes",
+        json={
+            "tipo": "backtest_lote",
+            "estrategia": "lote:todas",
+            "parametros": {"modo": "todas", "estrategias_ids": ["tendencia", "comprar_e_manter"]},
+            "inicio": inicio,
+            "fim": fim,
+            "capital": 100000,
+        },
+    )
+    assert r_sub.status_code == 202
+    assert laboratorio_worker.processar_um_job(data_dir=tmp_path) is True
+    b2 = client.get(f"/laboratorio/execucoes/{r_sub.json()['id']}").json()
+    assert b2["status"] == "concluida"
+    assert b2["resultado"]["resumo"]["executadas"] == 2

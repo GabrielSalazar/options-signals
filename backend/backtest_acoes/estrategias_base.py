@@ -142,14 +142,14 @@ SETORES_B3: dict[str, str] = {
     "ALOS3": "Imobiliario", "JHSF3": "Imobiliario",
     # Telecom e Tecnologia
     "VIVT3": "TechTelecom", "TIMS3": "TechTelecom", "TOTS3": "TechTelecom", "LWSA3": "TechTelecom",
-    "POSI3": "TechTelecom", "CASH3": "TechTelecom", "MELI34": "TechTelecom",
+    "POSI3": "TechTelecom", "CASH3": "TechTelecom",
 }
 
 
-def _ticker_indice(base: Base, preferido: str = "BOVA11") -> str:
+def _ticker_indice(base: Base, preferido: str = "PETR4") -> str:
     if preferido in base.tickers and base.bruto["fechamento"][preferido].notna().sum() >= 20:
         return preferido
-    # Fallback determinístico (para bases sintéticas sem BOVA11): primeiro ticker por ordem alfabética
+    # Fallback determinístico (para bases sintéticas): primeiro ticker por ordem alfabética
     return str(base.tickers[0])
 
 
@@ -312,15 +312,16 @@ class EstrategiaMensal:
 
 @dataclass
 class EstrategiaIndice:
-    """Arquétipo para estratégias sobre o índice de referência (BOVA11) vs. CDI."""
+    """Arquétipo para estratégias de regime/alocação sobre carteira líquida de ações B3 vs. CDI."""
 
     nome_chave: str
     calcula_peso: Callable[[Base, int, str, dict[str, Any]], float | None]
     params: dict[str, Any] = field(default_factory=dict)
+    n_acoes_cesta: int = 10
     _ultimo_peso: float | None = field(default=None, init=False, repr=False)
 
     def decidir(self, v: Visao, posicoes: dict[str, int]) -> Decisao | None:
-        ticker = _ticker_indice(v._b, str(self.params.get("ticker", "BOVA11")))
+        ticker = _ticker_indice(v._b, str(self.params.get("ticker", "PETR4")))
         alvo = self.calcula_peso(v._b, v._i, ticker, self.params)
         if alvo is None:
             return None
@@ -328,7 +329,21 @@ class EstrategiaIndice:
         if self._ultimo_peso is not None and abs(alvo - self._ultimo_peso) < 0.03:
             return None
         self._ultimo_peso = alvo
-        return Decisao({ticker: alvo} if alvo > 0.01 else {})
+        if alvo <= 0.01:
+            return Decisao({})
+        # Se houver ticker explícito em params e presente na base, aloca nele; senão usa cesta das ações mais líquidas
+        if "ticker" in self.params and str(self.params["ticker"]) in v._b.tickers:
+            return Decisao({str(self.params["ticker"]): alvo})
+        por_dia, _ = universo_matriz(v._b)
+        cesta = por_dia[v._i][: self.n_acoes_cesta]
+        if not cesta:
+            # Fallback causal no aquecimento inicial (< 60 pregões): ações com preço hoje
+            fech_hoje = v._b.ajustado["fechamento"].iloc[v._i].dropna()
+            cesta = list(fech_hoje.index[: self.n_acoes_cesta])
+        if not cesta:
+            return Decisao({})
+        peso_ind = alvo / len(cesta)
+        return Decisao({t: peso_ind for t in cesta})
 
 
 @dataclass

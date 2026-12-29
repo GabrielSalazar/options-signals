@@ -278,15 +278,11 @@ def _baixar_zip(url: str, timeout: int = TIMEOUT_DOWNLOAD) -> requests.Response:
 
 
 def _ler_zip_acoes_e_etfs(conteudo_zip: bytes) -> pd.DataFrame:
-    """Lê um ZIP COTAHIST filtrando ações/ETFs em bytes antes de parsear os campos.
+    """Lê um ZIP COTAHIST filtrando EXCLUSIVAMENTE ações brasileiras da B3 em bytes.
 
-    Um arquivo anual da B3 passa de 3,5 milhões de linhas (~900 MB descompactado),
-    das quais ~95% são opções e fracionário. Filtrar `TIPREG=01`, `TPMERC=010` e
-    `CODBDI in (02, 14)` ainda em bytes reduz o uso de RAM de >3 GB para ~50 MB e
-    o tempo de parse de minutos para poucos segundos, mantendo a validação oficial
-    de `cotahist.ler_linhas`.
+    Mantém apenas `TIPREG=01`, `TPMERC=010` (vista) e `CODBDI=02` (lote padrão),
+    aplicando `cotahist.acoes(...)` para descartar BDRs, ETFs, FIIs, opções e recibos.
     """
-    codbdis_validos = (b"02", b"14")
     partes: list[pd.DataFrame] = []
     with zipfile.ZipFile(io.BytesIO(conteudo_zip)) as zf:
         for nome in zf.namelist():
@@ -297,10 +293,10 @@ def _ler_zip_acoes_e_etfs(conteudo_zip: bytes) -> pd.DataFrame:
                     if not raw.startswith(b"01"):
                         continue
                     total_tipo01 += 1
-                    if len(raw) >= 242 and raw[24:27] == b"010" and raw[10:12] in codbdis_validos:
+                    if len(raw) >= 242 and raw[24:27] == b"010" and raw[10:12] == b"02":
                         linhas_filtradas.append(raw.decode("latin-1"))
                 if linhas_filtradas:
-                    partes.append(cotahist.acoes_e_etfs(cotahist.ler_linhas(linhas_filtradas)))
+                    partes.append(cotahist.acoes(cotahist.ler_linhas(linhas_filtradas)))
                 elif total_tipo01 == 0:
                     raise cotahist.LayoutInvalido(
                         f"Arquivo '{nome}' sem registros tipo 01 de cotação COTAHIST."
@@ -376,8 +372,13 @@ def carregar_cotacoes(
     data_dir: Path | str | None = None,
     colunas: list[str] | None = None,
     tickers_permitidos: set[str] | None = None,
+    apenas_acoes: bool = True,
 ) -> pd.DataFrame:
-    """Lê todos os Parquets de cotações dentro da janela `[inicio, fim]`."""
+    """Lê os Parquets de cotações dentro da janela `[inicio, fim]`.
+
+    Por padrão (`apenas_acoes=True`), exclui BDRs, ETFs, FIIs, opções e recibos,
+    mantendo estritamente ações brasileiras da B3 (ON/PN e Units de ações).
+    """
     cols_alvo = colunas or COLUNAS_PARQUET
     arquivos = listar_arquivos_parquet(data_dir)
     if not arquivos:
@@ -402,11 +403,21 @@ def carregar_cotacoes(
     if not selecionados:
         return pd.DataFrame(columns=cols_alvo)
 
+    cols_leitura = None
+    if colunas is not None:
+        cols_leitura = list(colunas)
+        if apenas_acoes and "isin" not in cols_leitura:
+            cols_leitura.append("isin")
+
     partes: list[pd.DataFrame] = []
     for p in selecionados:
-        chunk = pd.read_parquet(p, columns=colunas) if colunas else pd.read_parquet(p)
+        chunk = pd.read_parquet(p, columns=cols_leitura) if cols_leitura else pd.read_parquet(p)
         if chunk.empty:
             continue
+        if apenas_acoes:
+            chunk = cotahist.filtrar_apenas_acoes(chunk)
+            if chunk.empty:
+                continue
         if tickers_permitidos is not None and "ticker" in chunk.columns:
             chunk = chunk[chunk["ticker"].isin(tickers_permitidos)]
             if chunk.empty:
@@ -419,6 +430,8 @@ def carregar_cotacoes(
                 chunk = chunk[chunk["data"] <= ts_fim]
             if chunk.empty:
                 continue
+        if colunas is not None:
+            chunk = chunk[[c for c in colunas if c in chunk.columns]]
         partes.append(chunk)
 
     if not partes:
@@ -431,8 +444,8 @@ def carregar_cotacoes(
     return df.reset_index(drop=True)
 
 
-def status_base(data_dir: Path | str | None = None) -> dict:
-    """Resumo rápido dos dados carregados (sem ler todas as colunas numéricas)."""
+def status_base(data_dir: Path | str | None = None, apenas_acoes: bool = True) -> dict:
+    """Resumo rápido dos dados carregados (contabilizando apenas ações da B3)."""
     arquivos = listar_arquivos_parquet(data_dir)
     if not arquivos:
         return {
@@ -453,9 +466,13 @@ def status_base(data_dir: Path | str | None = None) -> dict:
             anos.append(ano)
         except ValueError:
             pass
-        parcial = pd.read_parquet(arq, columns=["data", "ticker"])
+        parcial = pd.read_parquet(arq, columns=["data", "ticker", "isin"])
         if parcial.empty:
             continue
+        if apenas_acoes:
+            parcial = cotahist.filtrar_apenas_acoes(parcial)
+            if parcial.empty:
+                continue
         dt = pd.to_datetime(parcial["data"])
         datas_min.append(dt.min())
         datas_max.append(dt.max())
@@ -496,7 +513,7 @@ def carregar_base(
     """
     tickers_permitidos: set[str] | None = None
     if financeiro_pico_min is not None and financeiro_pico_min > 0:
-        # Varredura leve (apenas 2 colunas) para descartar papéis ilíquidos ANTES de carregar OHLCV
+        # Varredura leve (apenas data, ticker, financeiro) para descartar ações sem liquidez ANTES de carregar OHLCV
         resumo_liq = carregar_cotacoes(
             inicio=inicio,
             fim=fim,
@@ -504,7 +521,7 @@ def carregar_base(
             colunas=["data", "ticker", "financeiro"],
         )
         if not resumo_liq.empty and resumo_liq["ticker"].nunique() > 250:
-            preservar = {"BOVA11"} | {t.upper() for t in (tickers_preservar or set()) if t}
+            preservar = {t.upper() for t in (tickers_preservar or set()) if t}
             dias_liq = resumo_liq.loc[
                 resumo_liq["financeiro"] >= financeiro_pico_min, "ticker"
             ].value_counts()

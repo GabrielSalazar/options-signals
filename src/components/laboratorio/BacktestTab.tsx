@@ -19,6 +19,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import CurvaPatrimonio from '@/components/laboratorio/CurvaPatrimonio';
+import ResultadoLotePanel from '@/components/laboratorio/ResultadoLotePanel';
 import TabelaTrades from '@/components/laboratorio/TabelaTrades';
 import { useExecucao } from '@/hooks/useExecucao';
 import { fmtBrlBr, fmtFracaoPct, fmtNumeroBr } from '@/lib/laboratorio-api';
@@ -27,7 +28,10 @@ import type {
   EstrategiaDefinicao,
   LaboratorioStatus,
   ResultadoBacktest,
+  ResultadoBacktestLote,
 } from '@/types/laboratorio';
+
+type ModoBacktest = 'individual' | 'categorias' | 'todas';
 
 interface BacktestTabProps {
   estrategias: EstrategiaDefinicao[];
@@ -36,6 +40,7 @@ interface BacktestTabProps {
   onChangeConfig: (nova: ConfiguracaoSimulacao) => void;
   onSelecionarEstrategia: (id: string) => void;
   onIrParaRobustez: () => void;
+  onAbrirRobustezEstrategia?: (id: string) => void;
   onIrParaAprovadas?: () => void;
   onExecucaoConcluida?: () => void;
 }
@@ -56,13 +61,18 @@ export default function BacktestTab({
   onChangeConfig,
   onSelecionarEstrategia,
   onIrParaRobustez,
+  onAbrirRobustezEstrategia,
   onIrParaAprovadas,
   onExecucaoConcluida,
 }: BacktestTabProps) {
+  const [modo, setModo] = useState<ModoBacktest>('individual');
+  const [categoriasSel, setCategoriasSel] = useState<string[]>([]);
   const [mostrarCustos, setMostrarCustos] = useState(false);
   const [familiaFiltro, setFamiliaFiltro] = useState<string>('Todas');
   const [busca, setBusca] = useState<string>('');
-  const { execucao, emAndamento, erro, iniciar, cancelar } = useExecucao<ResultadoBacktest>();
+  const { execucao, emAndamento, erro, iniciar, cancelar } = useExecucao<
+    ResultadoBacktest | ResultadoBacktestLote
+  >();
   const ultimoNotificadoRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -120,6 +130,27 @@ export default function BacktestTab({
     [estrategias]
   );
 
+  const categoriasDisponiveis = useMemo(() => {
+    const mapa = new Map<string, number>();
+    for (const e of estrategias) {
+      if (!e.disponivel) continue;
+      mapa.set(e.familia, (mapa.get(e.familia) ?? 0) + 1);
+    }
+    return Array.from(mapa.entries()).map(([familia, qtd]) => ({ familia, qtd }));
+  }, [estrategias]);
+
+  const qtdCategoriasSelecionadas = useMemo(
+    () =>
+      estrategias.filter((e) => e.disponivel && categoriasSel.includes(e.familia)).length,
+    [estrategias, categoriasSel]
+  );
+
+  const toggleCategoria = (fam: string) => {
+    setCategoriasSel((atual) =>
+      atual.includes(fam) ? atual.filter((f) => f !== fam) : [...atual, fam]
+    );
+  };
+
   const atualizarParametro = (nome: string, tipo: 'int' | 'float' | 'str', raw: string) => {
     const proximo: Record<string, number | string> = { ...config.parametros };
     if (tipo === 'str') {
@@ -144,7 +175,33 @@ export default function BacktestTab({
 
   const handleExecutar = (e: React.FormEvent) => {
     e.preventDefault();
-    if (semDados || emAndamento || estrategiaIndisponivel) return;
+    if (semDados || emAndamento) return;
+    if (modo === 'todas') {
+      void iniciar({
+        tipo: 'backtest_lote',
+        estrategia: 'lote:todas',
+        parametros: { modo: 'todas', familias: [] },
+        inicio: config.inicio,
+        fim: config.fim,
+        capital: config.capital,
+        custos: config.custos,
+      });
+      return;
+    }
+    if (modo === 'categorias') {
+      if (categoriasSel.length === 0) return;
+      void iniciar({
+        tipo: 'backtest_lote',
+        estrategia: 'lote:categorias',
+        parametros: { modo: 'categorias', familias: categoriasSel },
+        inicio: config.inicio,
+        fim: config.fim,
+        capital: config.capital,
+        custos: config.custos,
+      });
+      return;
+    }
+    if (estrategiaIndisponivel) return;
     void iniciar({
       tipo: 'backtest',
       estrategia: config.estrategia,
@@ -156,7 +213,9 @@ export default function BacktestTab({
     });
   };
 
-  const resultado = execucao?.status === 'concluida' ? execucao.resultado : null;
+  const resultadoBruto = execucao?.status === 'concluida' ? execucao.resultado : null;
+  const resultado = resultadoBruto?.tipo === 'backtest' ? resultadoBruto : null;
+  const resultadoLote = resultadoBruto?.tipo === 'backtest_lote' ? resultadoBruto : null;
   const zeroTrades = Boolean(resultado && resultado.metricas.trades === 0);
   const aprovadaNoBacktest = Boolean(
     resultado &&
@@ -167,6 +226,22 @@ export default function BacktestTab({
       resultado.metricas.sharpe != null &&
       resultado.metricas.sharpe > 0
   );
+
+  const desabilitarExecucao =
+    semDados ||
+    emAndamento ||
+    (modo === 'individual' && estrategiaIndisponivel) ||
+    (modo === 'categorias' && categoriasSel.length === 0);
+
+  const textoBotaoExecutar = emAndamento
+    ? modo === 'individual'
+      ? 'Simulação em andamento…'
+      : 'Executando lote…'
+    : modo === 'todas'
+      ? `Executar Backtest Inteiro (${totalDisponiveis})`
+      : modo === 'categorias'
+        ? `Executar Categorias (${qtdCategoriasSelecionadas})`
+        : 'Executar Backtest';
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -185,8 +260,110 @@ export default function BacktestTab({
         </div>
 
         <form onSubmit={handleExecutar} className="space-y-4">
-          {/* Filtro por família + busca (para navegar facilmente pelas 100 estratégias) */}
-          {estrategias.length > 6 && (
+          {/* Seletor de modo: 1 Estratégia | Por Categoria | Backtest Inteiro */}
+          <div className="space-y-1.5">
+            <span className="block text-[11px] font-extrabold uppercase tracking-wider text-dw-ink/70">
+              Modo de execução
+            </span>
+            <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1">
+              {(
+                [
+                  { id: 'individual', label: '1 Estratégia' },
+                  { id: 'categorias', label: 'Por Categoria' },
+                  { id: 'todas', label: 'Inteiro (Todas)' },
+                ] as const
+              ).map(({ id, label }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setModo(id)}
+                  className={`py-1.5 px-2 rounded-lg text-[11px] font-extrabold transition ${
+                    modo === id
+                      ? 'bg-[#0F2440] text-white shadow-sm'
+                      : 'text-dw-ink/75 hover:text-dw-ink'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {modo === 'todas' && (
+            <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3 text-xs text-dw-ink space-y-1">
+              <p className="font-extrabold text-[#0F2440]">
+                Backtest completo em 1 clique ({totalDisponiveis} estratégias ativas)
+              </p>
+              <p className="text-[11px] text-dw-ink/80 leading-relaxed">
+                Executa todas as estratégias executáveis sobre todas as{' '}
+                <strong>ações brasileiras da B3</strong> (sem BDRs, ETFs ou opções). Todas as
+                aprovadas são gravadas automaticamente na aba <strong>Aprovadas</strong>.
+              </p>
+            </div>
+          )}
+
+          {modo === 'categorias' && (
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-dw-ink">
+                  Categorias ({categoriasSel.length}/{categoriasDisponiveis.length})
+                </span>
+                <div className="flex items-center gap-2 text-[11px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCategoriasSel(categoriasDisponiveis.map((c) => c.familia))
+                    }
+                    className="text-blue-700 hover:underline"
+                  >
+                    Marcar todas
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCategoriasSel([])}
+                    className="text-dw-ink/60 hover:underline"
+                  >
+                    Limpar
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 gap-1.5">
+                {categoriasDisponiveis.map(({ familia, qtd }) => {
+                  const ativa = categoriasSel.includes(familia);
+                  return (
+                    <button
+                      key={familia}
+                      type="button"
+                      onClick={() => toggleCategoria(familia)}
+                      aria-pressed={ativa}
+                      className={`w-full flex items-center justify-between px-3 py-2 rounded-lg border text-xs font-bold transition ${
+                        ativa
+                          ? 'bg-[#0F2440] text-white border-[#0F2440]'
+                          : 'bg-slate-50 text-dw-ink border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      <span>{familia}</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-extrabold ${
+                          ativa ? 'bg-emerald-400 text-[#0F2440]' : 'bg-white text-dw-ink/75'
+                        }`}
+                      >
+                        {qtd}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              {categoriasSel.length === 0 && (
+                <p className="text-[11px] font-semibold text-amber-800">
+                  Selecione ao menos uma categoria para executar o backtest em lote.
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Filtro por família + busca + seletor individual */}
+          {modo === 'individual' && estrategias.length > 6 && (
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label htmlFor="lab-familia" className="block text-[11px] font-bold text-dw-ink/75 mb-1">
@@ -225,6 +402,7 @@ export default function BacktestTab({
           )}
 
           {/* Estratégia (agrupada por família, vinda 100% do registro) */}
+          {modo === 'individual' && (
           <div>
             <label htmlFor="lab-estrategia" className="block text-xs font-bold text-dw-ink mb-1">
               Estratégia
@@ -271,9 +449,10 @@ export default function BacktestTab({
               </div>
             )}
           </div>
+          )}
 
           {/* Parâmetros dinâmicos da estratégia */}
-          {specAtual && specAtual.parametros.length > 0 && (
+          {modo === 'individual' && specAtual && specAtual.parametros.length > 0 && (
             <div className="space-y-2.5 pt-1 border-t border-slate-100">
               <div className="text-[11px] font-extrabold uppercase tracking-wider text-dw-ink/70">
                 Parâmetros da estratégia
@@ -467,11 +646,11 @@ export default function BacktestTab({
 
           <button
             type="submit"
-            disabled={semDados || emAndamento || estrategiaIndisponivel}
+            disabled={desabilitarExecucao}
             className="w-full h-10 rounded-xl bg-[#0F2440] hover:bg-[#1a365d] disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 transition shadow-sm"
           >
             {emAndamento ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
-            {emAndamento ? 'Simulação em andamento…' : 'Executar Backtest'}
+            {textoBotaoExecutar}
           </button>
         </form>
       </div>
@@ -540,19 +719,39 @@ export default function BacktestTab({
           </div>
         )}
 
-        {!resultado && !emAndamento && !erro && (
+        {!resultado && !resultadoLote && !emAndamento && !erro && (
           <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center shadow-sm space-y-2">
             <BarChart2 className="w-10 h-10 text-slate-300 mx-auto" />
             <div className="text-sm font-extrabold text-dw-ink">
               {semDados
                 ? 'Carregue os dados COTAHIST para executar simulações'
-                : 'Escolha uma das estratégias do catálogo e clique em Executar Backtest'}
+                : 'Escolha 1 estratégia, categorias específicas ou o Backtest Inteiro'}
             </div>
             <p className="text-xs text-dw-ink/75 max-w-md mx-auto">
-              O motor executa exclusivamente na abertura seguinte ao sinal, aplica taxas, slippage,
-              proventos, desdobramentos e CDI diário no caixa livre.
+              O motor opera exclusivamente sobre <strong>ações brasileiras da B3</strong> (sem BDRs,
+              ETFs ou opções), executa na abertura seguinte ao sinal e aplica custos B3, proventos,
+              desdobramentos e CDI diário no caixa livre.
             </p>
           </div>
+        )}
+
+        {resultadoLote && (
+          <ResultadoLotePanel
+            resultado={resultadoLote}
+            onAbrirEstrategia={(id) => {
+              onSelecionarEstrategia(id);
+              setModo('individual');
+            }}
+            onValidarRobustez={(id) => {
+              if (onAbrirRobustezEstrategia) {
+                onAbrirRobustezEstrategia(id);
+              } else {
+                onSelecionarEstrategia(id);
+                onIrParaRobustez();
+              }
+            }}
+            onIrParaAprovadas={onIrParaAprovadas}
+          />
         )}
 
         {resultado && (

@@ -111,11 +111,13 @@ def test_baixar_dia_404_em_feriado_e_ignorado_e_em_dia_util_gera_erro(tmp_path, 
         store.baixar_e_salvar_dia(date(2025, 3, 12), data_dir=tmp_path)
 
 
-def test_baixar_dia_valido_filtra_acoes_e_etfs_e_grava_parquet(tmp_path, monkeypatch):
+def test_baixar_dia_valido_filtra_apenas_acoes_e_grava_parquet(tmp_path, monkeypatch):
     zip_bytes = _zip_com_linhas(
         [
             _linha_cotahist("20250312", "PETR4", 10, "02", 36.5),
-            _linha_cotahist("20250312", "BOVA11", 10, "14", 125.0),
+            _linha_cotahist("20250312", "BPAC11", 10, "02", 34.0),  # unit de ação → entra
+            _linha_cotahist("20250312", "AAPL34", 10, "02", 55.0),  # BDR → fora
+            _linha_cotahist("20250312", "BOVA11", 10, "14", 125.0),  # ETF → fora
             _linha_cotahist("20250312", "PETRC370", 70, "78", 1.2),  # opção → fora
         ]
     )
@@ -126,7 +128,7 @@ def test_baixar_dia_valido_filtra_acoes_e_etfs_e_grava_parquet(tmp_path, monkeyp
     assert res["status"] == "ok"
     assert res["linhas"] == 2
     df = store.carregar_cotacoes(data_dir=tmp_path)
-    assert set(df["ticker"]) == {"PETR4", "BOVA11"}
+    assert set(df["ticker"]) == {"PETR4", "BPAC11"}
 
 
 def test_carregar_base_exclui_tickers_em_quarentena(tmp_path):
@@ -329,9 +331,26 @@ def test_remover_tickers_in_place_e_filtro_liquidez_carregar_base(tmp_path):
         financeiro_pico_min=1_000_000.0,
         tickers_preservar={"BOVA11"},
     )
-    assert set(base.tickers) == {"BOVA11", "PETR4", "QUAR3"}
+    assert set(base.tickers) == {"PETR4", "QUAR3"}
     base.remover_tickers({"QUAR3"})
-    assert set(base.tickers) == {"BOVA11", "PETR4"}
+    assert set(base.tickers) == {"PETR4"}
     assert "QUAR3" not in base.ajustado["fechamento"].columns
     with pytest.raises(ValueError, match="quarentena"):
-        base.remover_tickers({"BOVA11", "PETR4"})
+        base.remover_tickers({"PETR4"})
+
+
+def test_eh_acao_b3_exclui_bdrs_etfs_fiis_e_opcoes():
+    from backend.backtest_acoes.dados import cotahist
+
+    assert cotahist.eh_acao_b3("PETR4", "BRPETRACNPR6") is True
+    assert cotahist.eh_acao_b3("B3SA3", "BRB3SAACNOR6") is True
+    assert cotahist.eh_acao_b3("BPAC11", "BRBPACUNT006") is True
+    assert cotahist.eh_acao_b3("KLBN11", "BRKLBNCDAM18") is True
+    assert cotahist.eh_acao_b3("AAPL34", "BRAAPLBDR004") is False
+    assert cotahist.eh_acao_b3("BOVA11", "BRBOVACTF003") is False
+    assert cotahist.eh_acao_b3("IVVB11", "BRIVVBCTF004") is False
+    assert cotahist.eh_acao_b3("IBOV11", "BRIBOVINDM18") is False
+    assert cotahist.eh_acao_b3("GOLL54", "BRGOLLA01PR5") is False
+    assert cotahist.eh_acao_b3("PETRC370", "") is False
+    assert cotahist.eh_acao_b3("SMAL11", "") is False
+    assert cotahist.eh_acao_b3("VALE3", "") is True

@@ -30,6 +30,20 @@ configure_logging(level=logging.INFO)
 logger = logging.getLogger("b3_api")
 
 
+def _boot_laboratorio() -> None:
+    """Encerra jobs órfãos do processo anterior e baixa os Parquets COTAHIST.
+
+    A limpeza vem ANTES do download: ele leva segundos, e um job enviado nesse
+    intervalo seria marcado como interrompido enquanto ainda roda.
+    """
+    from backend.services.cotacoes_store import hidratar_parquets_do_storage
+    from backend.services.laboratorio_service import recuperar_execucoes_travadas
+
+    if os.getenv("LABORATORIO_EXTERNAL_WORKER", "").strip().lower() not in ("1", "true", "yes"):
+        recuperar_execucoes_travadas(timeout_segundos=0)
+    hidratar_parquets_do_storage()
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     """Lifespan context manager: startup and graceful shutdown.
@@ -74,14 +88,6 @@ async def lifespan(_app: FastAPI):
 
     # Hidratação não-bloqueante dos Parquets COTAHIST e limpeza de jobs órfãos no boot
     import threading
-
-    from backend.services.cotacoes_store import hidratar_parquets_do_storage
-    from backend.services.laboratorio_service import recuperar_execucoes_travadas
-
-    def _boot_laboratorio():
-        hidratar_parquets_do_storage()
-        if os.getenv("LABORATORIO_EXTERNAL_WORKER", "").strip().lower() not in ("1", "true", "yes"):
-            recuperar_execucoes_travadas(timeout_segundos=0)
 
     threading.Thread(
         target=_boot_laboratorio,

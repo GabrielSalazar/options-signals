@@ -30,10 +30,13 @@ import pandas as pd
 
 from backend.backtest_acoes.catalogo_estrategias import (
     CATALOGO_ESTRATEGIAS,
+    CATALOGO_POR_NUMERO,
     instanciar_estrategia,
     listar_catalogo_estrategias,
+    parametros_padrao_estrategia,
 )
 from backend.backtest_acoes.dados.base import Base
+from backend.backtest_acoes.leitura import indicadores_extras as ie
 from backend.backtest_acoes.leitura import preco_volume as pv
 from backend.backtest_acoes.leitura.registro import listar_indicadores as listar_catalogo_indicadores
 from backend.backtest_acoes.metricas import resumo
@@ -145,6 +148,41 @@ def validar_parametros_triagem(params: dict[str, Any] | None) -> dict[str, Any]:
         "dsr_min": dsr_min,
         "correlacao_max": correlacao_max,
         "testar_vizinhos": bool(p.get("testar_vizinhos", True)),
+        "estrategias_ids": estrategias_ids,
+    }
+
+
+def validar_parametros_backtest_lote(params: dict[str, Any] | None) -> dict[str, Any]:
+    """Valida parâmetros do Backtest em Lote (inteiro ou por categorias/famílias)."""
+    p = params or {}
+    modo = str(p.get("modo", "todas")).strip().lower()
+    if modo not in ("todas", "categorias"):
+        raise ValueError("Parâmetro 'modo' deve ser 'todas' ou 'categorias'.")
+
+    familias_validas = {s.familia for s in CATALOGO_ESTRATEGIAS.values()}
+    familias_raw = p.get("familias")
+    familias: list[str] = []
+    if modo == "categorias":
+        if not isinstance(familias_raw, list) or not familias_raw:
+            raise ValueError("Selecione pelo menos uma categoria para executar o backtest por categorias.")
+        familias = [str(f).strip() for f in familias_raw if str(f).strip()]
+        invalidas = sorted(set(familias) - familias_validas)
+        if invalidas:
+            raise ValueError(f"Categoria(s) inválida(s): {', '.join(invalidas)}.")
+    elif isinstance(familias_raw, list) and familias_raw:
+        familias = [str(f).strip() for f in familias_raw if str(f).strip()]
+
+    estrategias_ids = p.get("estrategias_ids")
+    if estrategias_ids is not None:
+        if not isinstance(estrategias_ids, list) or not estrategias_ids:
+            raise ValueError("Parâmetro 'estrategias_ids' deve ser uma lista não vazia.")
+        desconhecidas = [sid for sid in estrategias_ids if sid not in CATALOGO_ESTRATEGIAS]
+        if desconhecidas:
+            raise ValueError(f"Estratégia(s) desconhecida(s): {', '.join(desconhecidas[:5])}.")
+
+    return {
+        "modo": modo,
+        "familias": familias,
         "estrategias_ids": estrategias_ids,
     }
 
@@ -332,6 +370,13 @@ def executar_backtest_em_base(
             if primeiro_valido > 0:
                 bench_curva = capital * (bova / primeiro_valido)
                 benchmark_nome = "BOVA11"
+    else:
+        ind_acoes = ie._serie_indice(base.ajustado["fechamento"]).reindex(pat.index).ffill()
+        if ind_acoes.notna().any():
+            primeiro_valido = ind_acoes.dropna().iloc[0]
+            if primeiro_valido > 0:
+                bench_curva = capital * (ind_acoes / primeiro_valido)
+                benchmark_nome = "Índice Ações B3"
 
     curva = []
     for idx_dt, val in pat.items():
@@ -533,6 +578,228 @@ def executar_triagem_em_base(
         testar_vizinhos=p["testar_vizinhos"],
         on_progresso=on_progresso,
     )
+
+
+def executar_backtest_lote_em_base(
+    base: Base,
+    parametros: dict[str, Any],
+    capital: float = 100_000.0,
+    custos: dict[str, Any] | None = None,
+    on_progresso: Callable[[float], None] | None = None,
+) -> dict[str, Any]:
+    """Executa o backtest completo (todas as estratégias ativas ou apenas categorias selecionadas)
+    sobre TODAS as ações da B3 na base de uma única vez."""
+    if len(base.datas) < 5:
+        raise ValueError("Período muito curto para backtest em lote (mínimo de 5 pregões na base).")
+
+    p = validar_parametros_backtest_lote(parametros)
+    custos_obj = _construir_custos(custos)
+
+    if p["estrategias_ids"] is not None:
+        specs = [
+            CATALOGO_ESTRATEGIAS[sid]
+            for sid in p["estrategias_ids"]
+            if sid in CATALOGO_ESTRATEGIAS and CATALOGO_ESTRATEGIAS[sid].disponivel
+        ]
+    elif p["modo"] == "categorias":
+        fam_set = set(p["familias"])
+        specs = [
+            CATALOGO_POR_NUMERO[n]
+            for n in range(1, 101)
+            if CATALOGO_POR_NUMERO[n].disponivel and CATALOGO_POR_NUMERO[n].familia in fam_set
+        ]
+    else:
+        specs = [CATALOGO_POR_NUMERO[n] for n in range(1, 101) if CATALOGO_POR_NUMERO[n].disponivel]
+
+    if not specs:
+        raise ValueError("Nenhuma estratégia executável encontrada para as categorias selecionadas.")
+
+    anos = max(len(base.datas) / 252.0, 1e-6)
+    cdi_anual_periodo = _f(float((1.0 + base.cdi_diario).prod() ** (1.0 / anos) - 1.0))
+
+    resultados: list[dict[str, Any]] = []
+    por_cat: dict[str, dict[str, Any]] = {}
+    total_specs = len(specs)
+
+    for idx, spec in enumerate(specs):
+        params_padrao = parametros_padrao_estrategia(spec.id)
+        try:
+            res = rodar(base, instanciar_estrategia(spec.id, params_padrao), capital=capital, custos=custos_obj)
+            met = resumo(res, base.cdi_diario, sementes=100)
+            ret_total = float(res.patrimonio.iloc[-1] / res.patrimonio.iloc[0] - 1.0)
+            met_json = _serializar_metricas(met, retorno_total=ret_total)
+            aprovada, motivos_aprov = avaliar_aprovacao_backtest(met_json, min_trades=1)
+
+            ret_anual = met_json["retorno_anual"]
+            cdi_anual = met_json["cdi_anual"]
+            excesso = _f(ret_anual - cdi_anual) if (ret_anual is not None and cdi_anual is not None) else None
+            trades_n = int(met_json["trades"])
+
+            motivos_reprov: list[str] = []
+            if not aprovada:
+                if trades_n == 0:
+                    motivos_reprov.append("Nenhuma operação encerrada no período.")
+                if ret_anual is None or cdi_anual is None or ret_anual <= cdi_anual:
+                    motivos_reprov.append("Retorno anual líquido ficou abaixo do CDI do período.")
+                if met_json["sharpe"] is None or met_json["sharpe"] <= 0:
+                    motivos_reprov.append("Sharpe não positivo no período.")
+
+            pos_n, neg_n = 0, 0
+            top_ativos: list[dict[str, Any]] = []
+            ultimas_ops: list[dict[str, Any]] = []
+            if aprovada and not res.trades.empty:
+                trades_list = [
+                    {
+                        "ticker": str(tr.ticker),
+                        "entrada": pd.Timestamp(tr.entrada).date().isoformat(),
+                        "saida": pd.Timestamp(tr.saida).date().isoformat(),
+                        "quantidade": int(tr.quantidade),
+                        "preco_medio": round(float(tr.preco_medio), 4),
+                        "preco_saida": round(float(tr.preco_saida), 4),
+                        "resultado": round(float(tr.resultado), 2),
+                        "retorno": _f((tr.preco_saida / tr.preco_medio - 1.0) if tr.preco_medio else None),
+                        "motivo": str(tr.motivo),
+                    }
+                    for tr in res.trades.itertuples(index=False)
+                ]
+                pos_n, neg_n, top_ativos, ultimas_all = _resumo_operacoes_trades(trades_list)
+                ultimas_ops = ultimas_all[:15]
+
+            item = {
+                "numero": spec.numero,
+                "id": spec.id,
+                "nome": spec.nome,
+                "familia": spec.familia,
+                "fase": spec.fase,
+                "parametros": params_padrao,
+                "status": "aprovada" if aprovada else "reprovada",
+                "amostra_reduzida": trades_n < 30,
+                "motivos": motivos_aprov if aprovada else motivos_reprov,
+                "retorno_anual": ret_anual,
+                "retorno_total": met_json.get("retorno_total"),
+                "cdi_anual": cdi_anual,
+                "excesso_cdi": excesso,
+                "sharpe": met_json["sharpe"],
+                "sharpe_ic90": met_json["sharpe_ic90"],
+                "drawdown_max": met_json["drawdown_max"],
+                "calmar": met_json["calmar"],
+                "trades": trades_n,
+                "acerto": met_json["acerto"],
+                "fator_lucro": met_json["fator_lucro"],
+                "exposicao_media": met_json["exposicao_media"],
+                "custos_totais": met_json["custos_totais"],
+                "total_operacoes_positivas": pos_n,
+                "total_operacoes_negativas": neg_n,
+                "top_ativos": top_ativos,
+                "ultimas_operacoes": ultimas_ops,
+            }
+        except Exception as e:
+            item = {
+                "numero": spec.numero,
+                "id": spec.id,
+                "nome": spec.nome,
+                "familia": spec.familia,
+                "fase": spec.fase,
+                "parametros": params_padrao,
+                "status": "erro",
+                "amostra_reduzida": True,
+                "motivos": [f"Erro ao simular estratégia: {e}"],
+                "retorno_anual": None,
+                "retorno_total": None,
+                "cdi_anual": cdi_anual_periodo,
+                "excesso_cdi": None,
+                "sharpe": None,
+                "sharpe_ic90": [None, None],
+                "drawdown_max": None,
+                "calmar": None,
+                "trades": 0,
+                "acerto": None,
+                "fator_lucro": None,
+                "exposicao_media": None,
+                "custos_totais": None,
+                "total_operacoes_positivas": 0,
+                "total_operacoes_negativas": 0,
+                "top_ativos": [],
+                "ultimas_operacoes": [],
+            }
+
+        resultados.append(item)
+
+        cat = por_cat.setdefault(
+            spec.familia,
+            {
+                "familia": spec.familia,
+                "executadas": 0,
+                "aprovadas": 0,
+                "melhor_estrategia": None,
+                "melhor_retorno_anual": None,
+                "melhor_sharpe": None,
+            },
+        )
+        cat["executadas"] += 1
+        if item["status"] == "aprovada":
+            cat["aprovadas"] += 1
+        ret_i = item["retorno_anual"]
+        sh_i = item["sharpe"]
+        if ret_i is not None and (cat["melhor_retorno_anual"] is None or ret_i > cat["melhor_retorno_anual"]):
+            cat["melhor_retorno_anual"] = ret_i
+            cat["melhor_estrategia"] = item["nome"]
+        if sh_i is not None and (cat["melhor_sharpe"] is None or sh_i > cat["melhor_sharpe"]):
+            cat["melhor_sharpe"] = sh_i
+
+        if on_progresso:
+            on_progresso(0.20 + 0.78 * ((idx + 1) / total_specs))
+
+    # Ordena: aprovadas primeiro, depois maior Sharpe, depois maior Retorno anual
+    ordem_status = {"aprovada": 0, "reprovada": 1, "erro": 2}
+    resultados.sort(
+        key=lambda x: (
+            ordem_status.get(x["status"], 9),
+            -(x["sharpe"] if x["sharpe"] is not None else -999.0),
+            -(x["retorno_anual"] if x["retorno_anual"] is not None else -999.0),
+        )
+    )
+
+    aprovadas_list = [r for r in resultados if r["status"] == "aprovada"]
+    sharpes = [r["sharpe"] for r in resultados if r["sharpe"] is not None]
+    retornos = [r["retorno_anual"] for r in resultados if r["retorno_anual"] is not None]
+    melhor_item = max(
+        (r for r in resultados if r["retorno_anual"] is not None),
+        key=lambda r: float(r["retorno_anual"]),
+        default=None,
+    )
+
+    resumo_categorias = sorted(
+        por_cat.values(),
+        key=lambda c: (-c["aprovadas"], -(c["melhor_retorno_anual"] or -999.0)),
+    )
+
+    return {
+        "tipo": "backtest_lote",
+        "modo": p["modo"],
+        "familias": p["familias"] if p["modo"] == "categorias" else [c["familia"] for c in resumo_categorias],
+        "periodo": {
+            "inicio": pd.Timestamp(base.datas[0]).date().isoformat(),
+            "fim": pd.Timestamp(base.datas[-1]).date().isoformat(),
+            "pregoes": len(base.datas),
+        },
+        "capital_inicial": float(capital),
+        "resumo": {
+            "total_acoes_universo": len(base.tickers),
+            "executadas": len(resultados),
+            "aprovadas": len(aprovadas_list),
+            "reprovadas": sum(1 for r in resultados if r["status"] == "reprovada"),
+            "erros": sum(1 for r in resultados if r["status"] == "erro"),
+            "cdi_anual": cdi_anual_periodo,
+            "melhor_retorno_anual": _f(max(retornos)) if retornos else None,
+            "melhor_sharpe": _f(max(sharpes)) if sharpes else None,
+            "melhor_estrategia": melhor_item["nome"] if melhor_item else None,
+        },
+        "resumo_por_categoria": resumo_categorias,
+        "resultados": resultados,
+        "simplificacoes": SIMPLIFICACOES_MOTOR,
+        "aviso": AVISO_RESULTADO_PASSADO,
+    }
 
 
 # ── Status & Leitura Diária do Mercado ─────────────────────────────────────
@@ -759,12 +1026,21 @@ def criar_execucao(
     data_dir: Path | str | None = None,
 ) -> dict[str, Any]:
     """Valida, verifica limite da fila e grava nova execução com status `na_fila`."""
-    if tipo not in ("backtest", "robustez", "triagem"):
-        raise ValueError("Tipo de execução inválido. Use 'backtest', 'robustez' ou 'triagem'.")
+    if tipo not in ("backtest", "robustez", "triagem", "backtest_lote"):
+        raise ValueError(
+            "Tipo de execução inválido. Use 'backtest', 'backtest_lote', 'robustez' ou 'triagem'."
+        )
 
     if tipo == "triagem":
         params_ok = validar_parametros_triagem(parametros)
         estrategia_nome = "catalogo_triagem"
+    elif tipo == "backtest_lote":
+        params_ok = validar_parametros_backtest_lote(parametros)
+        estrategia_nome = (
+            f"lote:{','.join(params_ok['familias'])[:80]}"
+            if params_ok["modo"] == "categorias"
+            else "lote:todas"
+        )
     else:
         params_ok = validar_parametros_estrategia(estrategia, parametros)
         estrategia_nome = estrategia
@@ -949,7 +1225,11 @@ def reclamar_proxima_execucao() -> dict[str, Any] | None:
 
 
 def recuperar_execucoes_travadas(timeout_segundos: int = TIMEOUT_EXECUCAO_SEGUNDOS) -> int:
-    """Marca como `falhou` execuções presas em `rodando` acima do limite de timeout."""
+    """Marca como `falhou` execuções presas em `rodando` acima do limite de timeout.
+
+    Com `timeout_segundos <= 0` (boot do modo inline) encerra também as `na_fila`: a fila
+    vivia na memória do processo anterior e elas ocupariam o limite para sempre.
+    """
     limite = datetime.now(timezone.utc) - timedelta(seconds=timeout_segundos)
     limite_iso = limite.isoformat()
     agora_iso = datetime.now(timezone.utc).isoformat()
@@ -969,14 +1249,26 @@ def recuperar_execucoes_travadas(timeout_segundos: int = TIMEOUT_EXECUCAO_SEGUND
                 .lt("iniciada_em", limite_iso)
                 .execute()
             )
-            return len(resp.data or [])
+            total = len(resp.data or [])
+            if timeout_segundos <= 0:
+                resp_fila = (
+                    sb.table("laboratorio_execucoes")
+                    .update({"status": "falhou", "erro": msg_erro, "concluida_em": agora_iso})
+                    .eq("status", "na_fila")
+                    .lt("criada_em", limite_iso)
+                    .execute()
+                )
+                total += len(resp_fila.data or [])
+            return total
         except Exception as e:
             logger.warning("Falha ao recuperar execuções travadas no Supabase: %s", e)
 
     recuperadas = 0
     with _MEM_LOCK:
         for j in _MEM_JOBS.values():
-            if j["status"] == "rodando" and j.get("iniciada_em") and j["iniciada_em"] < limite_iso:
+            presa = j["status"] == "rodando" and j.get("iniciada_em") and j["iniciada_em"] < limite_iso
+            orfa_na_fila = timeout_segundos <= 0 and j["status"] == "na_fila" and j["criada_em"] < limite_iso
+            if presa or orfa_na_fila:
                 j["status"] = "falhou"
                 j["erro"] = msg_erro
                 j["concluida_em"] = agora_iso
@@ -994,7 +1286,7 @@ def processar_execucao(job: dict[str, Any], data_dir: Path | str | None = None) 
     try:
         eventos = eventos_store.carregar_eventos(data_dir=data_dir)
         params_job = job.get("parametros") or {}
-        preservar = {"BOVA11"}
+        preservar: set[str] = set()
         if isinstance(params_job, dict) and params_job.get("ticker"):
             preservar.add(str(params_job["ticker"]).upper())
 
@@ -1027,6 +1319,21 @@ def processar_execucao(job: dict[str, Any], data_dir: Path | str | None = None) 
                 capital=float(job.get("capital") or 100_000.0),
                 custos=job.get("custos"),
                 on_progresso=_on_prog,
+            )
+        elif job["tipo"] == "backtest_lote":
+            ultimo_prog = {"v": 0.2}
+
+            def _on_prog_lote(p_val: float) -> None:
+                if p_val - ultimo_prog["v"] >= 0.08:
+                    ultimo_prog["v"] = p_val
+                    _atualizar_execucao(exec_id, {"progresso": round(float(p_val), 2)})
+
+            resultado = executar_backtest_lote_em_base(
+                base,
+                parametros=job.get("parametros") or {},
+                capital=float(job.get("capital") or 100_000.0),
+                custos=job.get("custos"),
+                on_progresso=_on_prog_lote,
             )
         elif job["tipo"] == "robustez":
             resultado = executar_robustez_em_base(
@@ -1375,6 +1682,65 @@ def listar_aprovadas(
                     "ultimas_operacoes": [],
                 }
             )
+
+        elif tipo == "backtest_lote":
+            itens_lote = resultado.get("resultados") or []
+            for r_item in itens_lote:
+                if not isinstance(r_item, dict) or r_item.get("status") != "aprovada":
+                    continue
+                trades_n = int(r_item.get("trades") or 0)
+                if trades_n < min_trades:
+                    continue
+                est_id = str(r_item.get("id") or "")
+                params_it = r_item.get("parametros") if isinstance(r_item.get("parametros"), dict) else {}
+                chave = ("backtest", est_id, json.dumps(params_it, sort_keys=True, default=str), inicio, fim)
+                if chave in vistos:
+                    continue
+                vistos.add(chave)
+
+                meta = _meta_estrategia(est_id, r_item.get("nome"))
+                ic = r_item.get("sharpe_ic90") or [None, None]
+                itens_brutos.append(
+                    {
+                        "id": f"{exec_id}:{est_id}",
+                        "execucao_id": exec_id,
+                        "origem": "backtest",
+                        "nivel_rigor": "Backtest em Lote (> CDI)",
+                        "estrategia_id": est_id,
+                        "numero": meta["numero"],
+                        "nome": meta["nome"],
+                        "familia": meta["familia"],
+                        "fase": meta["fase"],
+                        "parametros": params_it,
+                        "inicio": inicio,
+                        "fim": fim,
+                        "capital": capital,
+                        "concluida_em": concluida_em,
+                        "amostra_reduzida": trades_n < 30,
+                        "motivos_aprovacao": list(r_item.get("motivos") or ["Aprovada no backtest em lote."]),
+                        "metricas": {
+                            "retorno_anual": _f(r_item.get("retorno_anual")),
+                            "retorno_total": _f(r_item.get("retorno_total")),
+                            "cdi_anual": _f(r_item.get("cdi_anual")),
+                            "excesso_cdi": _f(r_item.get("excesso_cdi")),
+                            "sharpe": _f(r_item.get("sharpe")),
+                            "sharpe_ic90": [_f(ic[0]) if len(ic) > 0 else None, _f(ic[1]) if len(ic) > 1 else None],
+                            "drawdown_max": _f(r_item.get("drawdown_max")),
+                            "calmar": _f(r_item.get("calmar")),
+                            "trades": trades_n,
+                            "acerto": _f(r_item.get("acerto")),
+                            "fator_lucro": _f(r_item.get("fator_lucro")),
+                            "dsr": None,
+                            "retorno_custos_dobro": None,
+                            "reserva_retorno_anual": None,
+                            "reserva_sharpe": None,
+                        },
+                        "total_operacoes_positivas": int(r_item.get("total_operacoes_positivas") or 0),
+                        "total_operacoes_negativas": int(r_item.get("total_operacoes_negativas") or 0),
+                        "top_ativos": list(r_item.get("top_ativos") or []),
+                        "ultimas_operacoes": list(r_item.get("ultimas_operacoes") or []),
+                    }
+                )
 
         elif tipo == "backtest":
             met = resultado.get("metricas") or {}

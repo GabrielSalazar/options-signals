@@ -14,7 +14,6 @@ from typing import Any, Callable
 import numpy as np
 import pandas as pd
 
-from backend.backtest_acoes import estrategias as est_orig
 from backend.backtest_acoes.dados.base import Base
 from backend.backtest_acoes.estrategias_base import (
     SETORES_B3,
@@ -29,6 +28,7 @@ from backend.backtest_acoes.estrategias_base import (
 )
 from backend.backtest_acoes.leitura import indicadores_extras as ie
 from backend.backtest_acoes.leitura import preco_volume as pv
+from backend.backtest_acoes.motor import Decisao
 
 
 @dataclass(frozen=True)
@@ -408,8 +408,9 @@ def _sel_corr_baixa(b: Base, i: int, univ: list[str], p: dict[str, Any]):
 
 def _ind_bova_mm200(b: Base, i: int, ticker: str, p: dict[str, Any]) -> float | None:
     n = int(p.get("media", 200))
-    m = _c_sma(b, n)[ticker].iloc[i]
-    f = b.ajustado["fechamento"][ticker].iloc[i]
+    ind = obter_cache_base(b, ("serie_indice",), lambda: ie._serie_indice(b.ajustado["fechamento"]))
+    m = obter_cache_base(b, ("serie_indice_sma", n), lambda: ind.rolling(n, min_periods=n).mean()).iloc[i]
+    f = ind.iloc[i]
     if pd.isna(m) or pd.isna(f):
         return None
     return 0.99 if f > m else 0.0
@@ -461,7 +462,13 @@ def _ind_alvo_vol(b: Base, i: int, ticker: str, p: dict[str, Any]) -> float | No
     # Ajuste semanal (toda sexta ou mudança de semana)
     if i > 0 and b.datas[i].isocalendar().week == b.datas[i - 1].isocalendar().week:
         return None
-    vol = _c_vol(b, int(p.get("janela_vol", 20)))[ticker].iloc[i]
+    n_v = int(p.get("janela_vol", 20))
+    ind = obter_cache_base(b, ("serie_indice",), lambda: ie._serie_indice(b.ajustado["fechamento"]))
+    vol = obter_cache_base(
+        b,
+        ("serie_indice_vol", n_v),
+        lambda: ind.pct_change(fill_method=None).rolling(n_v, min_periods=n_v).std() * np.sqrt(252.0),
+    ).iloc[i]
     if pd.isna(vol) or float(vol) <= 1e-4:
         return None
     return float(min(0.99, float(p.get("vol_alvo", 0.12)) / float(vol)))
@@ -996,16 +1003,32 @@ def _fabrica_carteira_estrategias(p: dict[str, Any]) -> EstrategiaCarteiraRisco:
 
 # ── Registro oficial das 100 estratégias (Seção 12) ────────────────────────
 
+def _fabrica_comprar_e_manter(p: dict[str, Any]):
+    alvo_pref = str(p.get("ticker", "PETR4")).upper()
+    peso = float(p.get("peso", 0.99))
+
+    class _ComprarEManterAcao:
+        def decidir(self, v, posicoes):
+            if posicoes:
+                return None
+            tk = alvo_pref if alvo_pref in v._b.tickers else str(v._b.tickers[0])
+            if pd.isna(v._b.ajustado["fechamento"][tk].iloc[v._i]):
+                return None
+            return Decisao({tk: peso})
+
+    return _ComprarEManterAcao()
+
+
 _LISTA_ESTRATEGIAS: tuple[CatalogoEstrategiaSpec, ...] = (
     # ── Referência (1–4) ────────────────────────────────────────────────────
     CatalogoEstrategiaSpec(
-        1, "comprar_e_manter", "Comprar e manter BOVA11", "Referência", "Pronta", (),
-        "Mantém posição comprada contínua em um único ativo ou ETF (ex.: BOVA11) como referência.",
+        1, "comprar_e_manter", "Comprar e manter (ação única)", "Referência", "Pronta", (),
+        "Mantém posição comprada contínua em uma única ação da B3 (ex.: PETR4, VALE3, ITUB4) como referência.",
         (
-            ParamSpec("ticker", "Ticker B3 (ex.: BOVA11, PETR4)", "str", 4, 8, "BOVA11", None),
+            ParamSpec("ticker", "Ação B3 (ex.: PETR4, VALE3)", "str", 4, 8, "PETR4", None),
             ParamSpec("peso", "Alocação do capital (fração)", "float", 0.1, 1.0, 0.99, 0.05),
         ),
-        lambda p: est_orig.ComprarEManter(ticker=str(p.get("ticker", "BOVA11")), peso=float(p.get("peso", 0.99))),
+        _fabrica_comprar_e_manter,
         {"peso": [0.99]},
     ),
     CatalogoEstrategiaSpec(
@@ -1612,36 +1635,36 @@ _LISTA_ESTRATEGIAS: tuple[CatalogoEstrategiaSpec, ...] = (
     ),
     # ── Regime e volatilidade (84–92) ───────────────────────────────────────
     CatalogoEstrategiaSpec(
-        84, "bova11_media_200", "BOVA11 com média de 200", "Regime e volatilidade", "C", (99,),
-        "Aloca em BOVA11 quando acima da média de 200; abaixo, permanece 100% em CDI.",
+        84, "bova11_media_200", "Índice de ações com média de 200", "Regime e volatilidade", "C", (99,),
+        "Aloca nas 10 ações mais líquidas da B3 quando o índice de ações está acima da MM200; abaixo, fica 100% em CDI.",
         (ParamSpec("media", "Média móvel (pregões)", "int", 50, 300, 200, 10),),
         lambda p: EstrategiaIndice("bova_mm200", _ind_bova_mm200, p),
         {"media": [150, 200, 250]},
     ),
     CatalogoEstrategiaSpec(
         85, "amplitude_mercado_regime", "Amplitude de mercado", "Regime e volatilidade", "B", (91,),
-        "Compra BOVA11 quando > 50% das ações estão acima da MM200; zera abaixo de 40%.",
+        "Aloca nas 10 ações mais líquidas quando > 50% das ações estão acima da MM200; zera abaixo de 40%.",
         (ParamSpec("entrada", "Entrada (fração)", "float", 0.35, 0.75, 0.50, 0.05), ParamSpec("saida", "Saída (fração)", "float", 0.20, 0.60, 0.40, 0.05)),
         lambda p: EstrategiaIndice("amp_regime", _ind_amplitude_regime, p),
         {"entrada": [0.45, 0.50, 0.55]},
     ),
     CatalogoEstrategiaSpec(
         86, "impulso_amplitude", "Impulso de amplitude", "Regime e volatilidade", "C", (94,),
-        "Compra BOVA11 quando o oscilador de McClellan sai de sobrevendido; sai ao cruzar zero para baixo.",
+        "Aloca nas 10 ações mais líquidas quando o oscilador de McClellan sai de sobrevendido; sai ao cruzar zero para baixo.",
         (),
         lambda p: EstrategiaIndice("mcclellan", _ind_mcclellan, p),
         {},
     ),
     CatalogoEstrategiaSpec(
         87, "novas_maximas_minimas", "Novas máximas e mínimas", "Regime e volatilidade", "C", (93,),
-        "Compra BOVA11 com saldo positivo de novas máximas menos mínimas por 10 pregões; sai após 10 negativos.",
+        "Aloca nas 10 ações mais líquidas com saldo positivo de novas máximas menos mínimas por 10 pregões; sai após 10 negativos.",
         (ParamSpec("dias", "Pregões consecutivos", "int", 3, 20, 10, 1),),
         lambda p: EstrategiaIndice("nh_nl", _ind_nh_nl, p),
         {"dias": [5, 10, 15]},
     ),
     CatalogoEstrategiaSpec(
         88, "alvo_volatilidade", "Alvo de volatilidade", "Regime e volatilidade", "B", (47,),
-        "Ajusta semanalmente o peso em BOVA11 para mirar volatilidade anual de 12% (excedente em CDI).",
+        "Ajusta semanalmente o peso nas 10 ações mais líquidas para mirar volatilidade anual de 12% (excedente em CDI).",
         (ParamSpec("vol_alvo", "Volatilidade alvo (fração)", "float", 0.05, 0.30, 0.12, 0.02), ParamSpec("janela_vol", "Janela vol (pregões)", "int", 10, 60, 20, 5)),
         lambda p: EstrategiaIndice("alvo_vol", _ind_alvo_vol, p),
         {"vol_alvo": [0.10, 0.12, 0.15]},
@@ -1677,7 +1700,7 @@ _LISTA_ESTRATEGIAS: tuple[CatalogoEstrategiaSpec, ...] = (
     # ── Calendário, eventos e combinações (93–100) ──────────────────────────
     CatalogoEstrategiaSpec(
         93, "virada_mes", "Virada do mês", "Calendário, eventos e combinações", "B", (),
-        "Compra BOVA11 no último dia útil do mês e encerra no 4º pregão do mês seguinte.",
+        "Aloca nas 10 ações mais líquidas no último dia útil do mês e encerra no 4º pregão do mês seguinte.",
         (ParamSpec("dia_saida", "Pregão de saída no mês", "int", 2, 10, 4, 1),),
         lambda p: EstrategiaIndice("virada_mes", _ind_virada_mes, p),
         {"dia_saida": [3, 4, 5]},

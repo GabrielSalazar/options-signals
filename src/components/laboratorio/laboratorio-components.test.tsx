@@ -5,6 +5,7 @@ import AprovadasTab, { gerarCsvAprovadas } from '@/components/laboratorio/Aprova
 import AvisoDados from '@/components/laboratorio/AvisoDados';
 import BacktestTab from '@/components/laboratorio/BacktestTab';
 import MercadoTab from '@/components/laboratorio/MercadoTab';
+import ResultadoLotePanel, { gerarCsvLote } from '@/components/laboratorio/ResultadoLotePanel';
 import RobustezTab from '@/components/laboratorio/RobustezTab';
 import TabelaTrades from '@/components/laboratorio/TabelaTrades';
 import TriagemTab from '@/components/laboratorio/TriagemTab';
@@ -17,6 +18,7 @@ import type {
   LaboratorioStatus,
   OperacaoAprovadaItem,
   ResultadoBacktest,
+  ResultadoBacktestLote,
   ResultadoRobustez,
   ResultadoTriagem,
   TradeRegistro,
@@ -910,5 +912,242 @@ describe('Componentes do Laboratório de Ações', () => {
     fireEvent.click(botoesDetalhes[1]);
     fireEvent.click(screen.getByRole('button', { name: /CSV operações/i }));
     expect(URL.createObjectURL).toHaveBeenCalled();
+  });
+
+  it('BacktestTab e ResultadoLotePanel cobrem modo Por Categoria, Backtest Inteiro (Todas), ranking, filtros, CSV e ações', async () => {
+    const onChangeConfig = vi.fn();
+    const onSelecionar = vi.fn();
+    const onIrRob = vi.fn();
+    const onAbrirRobEst = vi.fn();
+    const onIrAprov = vi.fn();
+
+    const resLote: ResultadoBacktestLote = {
+      tipo: 'backtest_lote',
+      modo: 'categorias',
+      familias: ['Seguir tendência', 'Reversão à média'],
+      periodo: { inicio: '2022-01-03', fim: '2026-12-28', pregoes: 1244 },
+      capital_inicial: 100_000,
+      resumo: {
+        total_acoes_universo: 544,
+        executadas: 3,
+        aprovadas: 1,
+        reprovadas: 1,
+        erros: 1,
+        cdi_anual: 0.125,
+        melhor_retorno_anual: 0.214,
+        melhor_sharpe: 0.88,
+        melhor_estrategia: 'Rompimento de Donchian 20/10',
+      },
+      resumo_por_categoria: [
+        {
+          familia: 'Seguir tendência',
+          executadas: 2,
+          aprovadas: 1,
+          melhor_estrategia: 'Rompimento de Donchian 20/10',
+          melhor_retorno_anual: 0.214,
+          melhor_sharpe: 0.88,
+        },
+        {
+          familia: 'Reversão à média',
+          executadas: 1,
+          aprovadas: 0,
+          melhor_estrategia: 'RSI 2',
+          melhor_retorno_anual: 0.08,
+          melhor_sharpe: -0.2,
+        },
+      ],
+      resultados: [
+        {
+          numero: 5,
+          id: 'tendencia',
+          nome: 'Rompimento de Donchian 20/10',
+          familia: 'Seguir tendência',
+          fase: 'Pronta',
+          parametros: { canal: 20 },
+          status: 'aprovada',
+          amostra_reduzida: false,
+          motivos: ['Superou CDI'],
+          retorno_anual: 0.214,
+          retorno_total: 1.5,
+          cdi_anual: 0.125,
+          excesso_cdi: 0.089,
+          sharpe: 0.88,
+          sharpe_ic90: [0.2, 1.5],
+          drawdown_max: -0.14,
+          calmar: 1.52,
+          trades: 42,
+          acerto: 0.55,
+          fator_lucro: 1.8,
+          exposicao_media: 0.7,
+          custos_totais: 850,
+          total_operacoes_positivas: 23,
+          total_operacoes_negativas: 19,
+          top_ativos: [],
+          ultimas_operacoes: [],
+        },
+        {
+          numero: 40,
+          id: 'reversao_media',
+          nome: 'RSI 2',
+          familia: 'Reversão à média',
+          fase: 'Pronta',
+          parametros: {},
+          status: 'reprovada',
+          amostra_reduzida: false,
+          motivos: ['Retorno abaixo do CDI'],
+          retorno_anual: 0.08,
+          retorno_total: 0.4,
+          cdi_anual: 0.125,
+          excesso_cdi: -0.045,
+          sharpe: -0.2,
+          sharpe_ic90: [-0.8, 0.4],
+          drawdown_max: -0.22,
+          calmar: 0.36,
+          trades: 50,
+          acerto: 0.45,
+          fator_lucro: 0.9,
+          exposicao_media: 0.4,
+          custos_totais: 1100,
+          total_operacoes_positivas: 0,
+          total_operacoes_negativas: 0,
+          top_ativos: [],
+          ultimas_operacoes: [],
+        },
+        {
+          numero: 7,
+          id: 'media_200',
+          nome: 'Média de 200',
+          familia: 'Seguir tendência',
+          fase: 'B',
+          parametros: {},
+          status: 'erro',
+          amostra_reduzida: true,
+          motivos: ['Erro simulado'],
+          retorno_anual: null,
+          retorno_total: null,
+          cdi_anual: 0.125,
+          excesso_cdi: null,
+          sharpe: null,
+          sharpe_ic90: [null, null],
+          drawdown_max: null,
+          calmar: null,
+          trades: 0,
+          acerto: null,
+          fator_lucro: null,
+          exposicao_media: null,
+          custos_totais: null,
+          total_operacoes_positivas: 0,
+          total_operacoes_negativas: 0,
+          top_ativos: [],
+          ultimas_operacoes: [],
+        },
+      ],
+      simplificacoes: [],
+      aviso: 'Resultado passado não garante resultado futuro.',
+    };
+
+    vi.mocked(labApi.criarExecucaoLaboratorio).mockResolvedValue({ id: 'lote-1' });
+    vi.mocked(labApi.fetchExecucaoLaboratorio).mockResolvedValue({
+      id: 'lote-1',
+      tipo: 'backtest_lote',
+      estrategia: 'lote:categorias',
+      status: 'concluida',
+      progresso: 1,
+      erro: null,
+      resultado: resLote,
+      criada_em: null,
+      iniciada_em: null,
+      concluida_em: null,
+    });
+
+    const { unmount } = render(
+      <BacktestTab
+        estrategias={SETE_ESTRATEGIAS}
+        status={STATUS_OK}
+        config={CONFIG_BASE}
+        onChangeConfig={onChangeConfig}
+        onSelecionarEstrategia={onSelecionar}
+        onIrParaRobustez={onIrRob}
+        onAbrirRobustezEstrategia={onAbrirRobEst}
+        onIrParaAprovadas={onIrAprov}
+      />
+    );
+
+    // 1. Modo Por Categoria: sem categoria selecionada botão fica desabilitado
+    fireEvent.click(screen.getByRole('button', { name: 'Por Categoria' }));
+    expect(screen.getByRole('button', { name: /Executar Categorias \(0\)/i })).toBeDisabled();
+
+    // Marcar todas -> Limpar -> selecionar 1 categoria -> executar
+    fireEvent.click(screen.getByRole('button', { name: 'Marcar todas' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar' }));
+    fireEvent.click(screen.getByRole('button', { name: /Seguir tendência/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Executar Categorias/i }));
+
+    expect(
+      await screen.findByText(/1 estratégia\(s\) aprovada\(s\) no backtest em lote/i)
+    ).toBeInTheDocument();
+    expect(screen.getByText(/544 ações brasileiras da B3/i)).toBeInTheDocument();
+
+    // Testa banner -> Ver na aba Aprovadas
+    fireEvent.click(screen.getByRole('button', { name: /Ver na aba Aprovadas/i }));
+    expect(onIrAprov).toHaveBeenCalledTimes(1);
+
+    // Testa filtros, busca, ordenações, card de categoria e CSV
+    fireEvent.click(screen.getByRole('button', { name: /Aprovadas \(1\)/i }));
+    expect(screen.getByText(/Ranking do Backtest em Lote \(1 de 3\)/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Reprovadas \(1\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Todas \(3\)/i }));
+
+    fireEvent.change(screen.getByLabelText('Filtrar lote por categoria'), {
+      target: { value: 'Seguir tendência' },
+    });
+    fireEvent.change(screen.getByLabelText('Filtrar lote por categoria'), {
+      target: { value: 'Todas' },
+    });
+    fireEvent.change(screen.getByLabelText('Buscar estratégia no lote'), {
+      target: { value: 'Donchian' },
+    });
+    fireEvent.change(screen.getByLabelText('Buscar estratégia no lote'), {
+      target: { value: '' },
+    });
+
+    const ordSel = screen.getByLabelText('Ordenar ranking do lote');
+    fireEvent.change(ordSel, { target: { value: 'retorno' } });
+    fireEvent.change(ordSel, { target: { value: 'sharpe' } });
+    fireEvent.change(ordSel, { target: { value: 'drawdown' } });
+    fireEvent.change(ordSel, { target: { value: 'acerto' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'CSV' }));
+    expect(gerarCsvLote(resLote.resultados)).toContain('tendencia;Rompimento de Donchian 20/10');
+
+    // Ações por linha: Robustez e Abrir
+    fireEvent.click(screen.getAllByRole('button', { name: /Robustez/i })[0]);
+    expect(onAbrirRobEst).toHaveBeenCalledWith('tendencia');
+    fireEvent.click(screen.getAllByRole('button', { name: /Abrir/i })[0]);
+    expect(onSelecionar).toHaveBeenCalledWith('tendencia');
+
+    // 2. Modo Inteiro (Todas)
+    fireEvent.click(screen.getByRole('button', { name: 'Inteiro (Todas)' }));
+    fireEvent.click(screen.getByRole('button', { name: /Executar Backtest Inteiro/i }));
+    expect(labApi.criarExecucaoLaboratorio).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tipo: 'backtest_lote',
+        parametros: { modo: 'todas', familias: [] },
+      })
+    );
+    unmount();
+
+    // Render direto de ResultadoLotePanel clicando no card de categoria
+    const onAb = vi.fn();
+    render(
+      <ResultadoLotePanel
+        resultado={resLote}
+        onAbrirEstrategia={onAb}
+        onValidarRobustez={vi.fn()}
+      />
+    );
+    const catBtn = screen.getByRole('button', { name: /Reversão à média/i });
+    fireEvent.click(catBtn);
+    fireEvent.click(catBtn);
   });
 });

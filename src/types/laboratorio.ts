@@ -73,7 +73,7 @@ export interface CustosConfig {
   participacao_max: number;
 }
 
-export type TipoExecucao = 'backtest' | 'robustez' | 'triagem';
+export type TipoExecucao = 'backtest' | 'backtest_lote' | 'robustez' | 'triagem';
 export type StatusExecucao = 'na_fila' | 'rodando' | 'concluida' | 'falhou';
 
 export interface CriarExecucaoPayload {
@@ -133,6 +133,68 @@ export interface ResultadoBacktest {
   metricas: BacktestMetricas;
   curva: CurvaPonto[];
   trades: TradeRegistro[];
+  ativos_quarentena?: string[];
+  simplificacoes: string[];
+  aviso: string;
+}
+
+export interface ResultadoBacktestLoteItem {
+  numero: number;
+  id: string;
+  nome: string;
+  familia: string;
+  fase: string;
+  parametros: Record<string, number | string>;
+  status: 'aprovada' | 'reprovada' | 'erro';
+  amostra_reduzida: boolean;
+  motivos: string[];
+  retorno_anual: number | null;
+  retorno_total: number | null;
+  cdi_anual: number | null;
+  excesso_cdi: number | null;
+  sharpe: number | null;
+  sharpe_ic90: [number | null, number | null];
+  drawdown_max: number | null;
+  calmar: number | null;
+  trades: number;
+  acerto: number | null;
+  fator_lucro: number | null;
+  exposicao_media: number | null;
+  custos_totais: number | null;
+  total_operacoes_positivas: number;
+  total_operacoes_negativas: number;
+  top_ativos: AtivoDestaqueAprovada[];
+  ultimas_operacoes: TradeRegistro[];
+}
+
+export interface ResumoCategoriaLote {
+  familia: string;
+  executadas: number;
+  aprovadas: number;
+  melhor_estrategia: string | null;
+  melhor_retorno_anual: number | null;
+  melhor_sharpe: number | null;
+}
+
+export interface ResultadoBacktestLote {
+  tipo: 'backtest_lote';
+  modo: 'todas' | 'categorias';
+  familias: string[];
+  periodo: { inicio: string; fim: string; pregoes: number };
+  capital_inicial: number;
+  resumo: {
+    total_acoes_universo: number;
+    executadas: number;
+    aprovadas: number;
+    reprovadas: number;
+    erros: number;
+    cdi_anual: number | null;
+    melhor_retorno_anual: number | null;
+    melhor_sharpe: number | null;
+    melhor_estrategia: string | null;
+  };
+  resumo_por_categoria: ResumoCategoriaLote[];
+  resultados: ResultadoBacktestLoteItem[];
   ativos_quarentena?: string[];
   simplificacoes: string[];
   aviso: string;
@@ -246,7 +308,7 @@ export interface ResultadoTriagem {
 }
 
 export interface ExecucaoResposta<
-  T = ResultadoBacktest | ResultadoRobustez | ResultadoTriagem,
+  T = ResultadoBacktest | ResultadoBacktestLote | ResultadoRobustez | ResultadoTriagem,
 > {
   id: string;
   tipo: TipoExecucao;

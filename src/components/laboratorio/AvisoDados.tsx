@@ -20,6 +20,7 @@ interface AvisoDadosProps {
 }
 
 const SIMPLIFICACOES_FIXAS = [
+  'Escopo exclusivo de ações brasileiras da B3 (ON/PN e Units de ações; sem BDRs, ETFs, FIIs ou opções).',
   'Apenas posições compradas (sem venda a descoberto e sem alavancagem).',
   'Decisão no fechamento do pregão t e execução na abertura de t+1 (proibido operar no mesmo fechamento).',
   'Proventos creditados em caixa na data ex; desdobramentos ajustam quantidade e preço médio.',
