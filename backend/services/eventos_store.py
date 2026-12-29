@@ -13,8 +13,10 @@ manuais (`origem='manual'`) sem sobrescrevê-las em coletas automáticas.
 """
 from __future__ import annotations
 
+import argparse
 import logging
 import os
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 import numpy as np
@@ -93,20 +95,37 @@ def desajustar_proventos_yfinance(actions: pd.DataFrame, ticker: str) -> pd.Data
     return out.sort_values(["ticker", "data_ex", "tipo"]).reset_index(drop=True)
 
 
-def coletar_eventos_yfinance(tickers: list[str]) -> pd.DataFrame:
-    """Consulta `yfinance.Ticker(f'{t}.SA').actions` para a lista de tickers B3."""
+def coletar_eventos_yfinance(tickers: list[str], max_workers: int = 8) -> pd.DataFrame:
+    """Consulta `yfinance.Ticker(f'{t}.SA').actions` em paralelo para os tickers B3."""
     import yfinance as yf
 
-    partes: list[pd.DataFrame] = []
-    for t in tickers:
-        limpo = t.upper().replace(".SA", "").strip()
+    unicos = sorted({t.upper().replace(".SA", "").strip() for t in tickers if t and str(t).strip()})
+    if not unicos:
+        return pd.DataFrame(columns=COLUNAS_EVENTOS)
+
+    def _buscar_um(limpo: str) -> pd.DataFrame | None:
         try:
             actions = yf.Ticker(f"{limpo}.SA").actions
             conv = desajustar_proventos_yfinance(actions, limpo)
-            if not conv.empty:
-                partes.append(conv)
+            return conv if not conv.empty else None
         except Exception as e:
             logger.warning("Falha ao coletar eventos corporativos de %s: %s", limpo, e)
+            return None
+
+    partes: list[pd.DataFrame] = []
+    if max_workers <= 1 or len(unicos) <= 1:
+        for t in unicos:
+            res = _buscar_um(t)
+            if res is not None:
+                partes.append(res)
+    else:
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            futs = [pool.submit(_buscar_um, t) for t in unicos]
+            for fut in as_completed(futs):
+                res = fut.result()
+                if res is not None:
+                    partes.append(res)
+
     if not partes:
         return pd.DataFrame(columns=COLUNAS_EVENTOS)
     return pd.concat(partes, ignore_index=True)
@@ -261,3 +280,95 @@ def tickers_em_quarentena(base: Base, limite: float = 0.35) -> set[str]:
     if susp.empty:
         return set()
     return set(susp["ticker"].astype(str).unique().tolist())
+
+
+def sincronizar_eventos_da_base(
+    *,
+    data_dir: Path | str | None = None,
+    top_liquidos: int = 150,
+    incluir_suspeitos: bool = True,
+    max_workers: int = 8,
+    usar_supabase: bool = True,
+) -> dict:
+    """Sincroniza desdobramentos e proventos (desajustados) para ações líquidas e suspeitas.
+
+    Grava no Parquet local e no Supabase (`eventos_corporativos`), preservando
+    qualquer correção `origem='manual'`, e devolve o antes/depois da quarentena.
+    """
+    from backend.services import cotacoes_store
+
+    eventos_antes = carregar_eventos(data_dir=data_dir, usar_supabase=usar_supabase)
+    cot = cotacoes_store.carregar_cotacoes(data_dir=data_dir)
+    if cot.empty:
+        raise FileNotFoundError("Nenhuma cotação COTAHIST encontrada para sincronizar eventos.")
+
+    base_antes = cotacoes_store.carregar_base(
+        eventos=eventos_antes,
+        cdi_diario=pd.Series(0.0, index=pd.to_datetime(sorted(cot["data"].unique()))),
+        data_dir=data_dir,
+    )
+    susp_antes = verificar_suspeitas(base_antes)
+    quar_antes = set(susp_antes["ticker"].unique().tolist()) if not susp_antes.empty else set()
+
+    fin_med = base_antes.bruto["financeiro"].fillna(0).median().sort_values(ascending=False)
+    alvos: set[str] = set(fin_med.head(top_liquidos).index.astype(str).tolist())
+    if incluir_suspeitos:
+        alvos.update(quar_antes)
+
+    logger.info(
+        "Sincronizando eventos corporativos para %d ativos (%d top líquidos + %d suspeitos)...",
+        len(alvos),
+        min(top_liquidos, len(fin_med)),
+        len(quar_antes) if incluir_suspeitos else 0,
+    )
+    coletados = coletar_eventos_yfinance(sorted(alvos), max_workers=max_workers)
+    salvos = salvar_eventos(coletados, data_dir=data_dir, usar_supabase=usar_supabase)
+
+    base_depois = cotacoes_store.carregar_base(
+        eventos=salvos,
+        cdi_diario=base_antes.cdi_diario,
+        data_dir=data_dir,
+    )
+    susp_depois = verificar_suspeitas(base_depois)
+    quar_depois = set(susp_depois["ticker"].unique().tolist()) if not susp_depois.empty else set()
+
+    # Quantos dos top líquidos (universo operável) ainda ficaram em quarentena
+    top_set = set(fin_med.head(top_liquidos).index.astype(str).tolist())
+    quar_liquidos_antes = len(quar_antes & top_set)
+    quar_liquidos_depois = len(quar_depois & top_set)
+
+    return {
+        "tickers_consultados": len(alvos),
+        "eventos_coletados": len(coletados),
+        "total_eventos_salvos": len(salvos),
+        "suspeitas_antes": len(susp_antes),
+        "suspeitas_depois": len(susp_depois),
+        "quarentena_antes": len(quar_antes),
+        "quarentena_depois": len(quar_depois),
+        "quarentena_liquidos_antes": quar_liquidos_antes,
+        "quarentena_liquidos_depois": quar_liquidos_depois,
+        "liquidos_ainda_suspeitos": sorted(quar_depois & top_set),
+    }
+
+
+def _cli() -> None:
+    parser = argparse.ArgumentParser(description="Sincronização de eventos corporativos (B3 / yfinance).")
+    parser.add_argument("--top-liquidos", type=int, default=150, help="Top N ações líquidas a sincronizar.")
+    parser.add_argument("--workers", type=int, default=8, help="Threads paralelas para coleta.")
+    parser.add_argument("--data-dir", type=str, default=None, help="Diretório dos Parquets.")
+    args = parser.parse_args()
+
+    from dotenv import load_dotenv
+
+    load_dotenv(".env")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    res = sincronizar_eventos_da_base(
+        data_dir=args.data_dir,
+        top_liquidos=args.top_liquidos,
+        max_workers=args.workers,
+    )
+    print(res)
+
+
+if __name__ == "__main__":
+    _cli()
