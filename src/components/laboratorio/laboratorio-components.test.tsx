@@ -822,7 +822,16 @@ describe('Componentes do Laboratório de Ações', () => {
       familia: 'Seguir tendência',
       parametros: { canal: 20 },
       concluida_em: '2026-12-28T10:00:00Z',
-      metricas: { ...itemTri.metricas, retorno_anual: 0.18, sharpe: 0.7, dsr: null },
+      metricas: {
+        ...itemTri.metricas,
+        retorno_anual: 0.18,
+        sharpe: 0.7,
+        fator_lucro: 2.15,
+        expectativa: 0.0248,
+        expectativa_brl: 106.7,
+        payoff: 2.44,
+        dsr: null,
+      },
       total_operacoes_positivas: 1,
       total_operacoes_negativas: 1,
       top_ativos: [{ ticker: 'PRIO3', trades: 2, acerto: 0.5, resultado_total: -120 }],
@@ -851,6 +860,7 @@ describe('Componentes do Laboratório de Ações', () => {
         estrategias_unicas: 2,
         melhor_sharpe: 1.4,
         melhor_retorno_anual: 0.25,
+        melhor_expectativa: 0.0248,
       },
       criterios: { triagem: 't', robustez: 'r', backtest: 'b' },
       itens: [itemTri, itemBt],
@@ -874,12 +884,18 @@ describe('Componentes do Laboratório de Ações', () => {
     fireEvent.click(screen.getByRole('button', { name: /Atualizar/i }));
     expect(onAtualizar).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole('button', { name: /Exportar CSV/i }));
-    expect(gerarCsvAprovadas([itemTri])).toContain('momentum;Momentum 12-1');
+    const csvAprov = gerarCsvAprovadas([itemTri, itemBt]);
+    expect(csvAprov).toContain('expectativa_pct;expectativa_brl;payoff');
+    expect(csvAprov).toContain('momentum;Momentum 12-1');
+    expect(csvAprov).toContain('2.48;106.70;2.44');
+    expect(screen.getAllByText('+2,48%').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText(/Payoff: 2,44×/i)).toBeInTheDocument();
 
     // Ordenações
     const ordSel = screen.getByLabelText('Ordenar aprovadas');
     fireEvent.change(ordSel, { target: { value: 'retorno' } });
     fireEvent.change(ordSel, { target: { value: 'sharpe' } });
+    fireEvent.change(ordSel, { target: { value: 'expectativa' } });
     fireEvent.change(ordSel, { target: { value: 'recentes' } });
     fireEvent.change(ordSel, { target: { value: 'rigor' } });
 

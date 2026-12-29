@@ -405,6 +405,7 @@ export interface LaboratorioAprovadasResumo {
   estrategias_unicas: number;
   melhor_sharpe: number | null;
   melhor_retorno_anual: number | null;
+  melhor_expectativa?: number | null;
 }
 
 export interface LaboratorioAprovadasResposta {

@@ -229,27 +229,41 @@ def test_resumo_calcula_expectativa_matematica_e_payoff():
         [(datas[0], "PETR4", 100, 10.0, 0.0, "sinal")],
         columns=["data", "ticker", "quantidade", "preco", "custo", "motivo"],
     )
-    # 2 ganhos (+10% e +20% -> média +15%) e 2 perdas (-5% e -5% -> média -5%)
-    # Expectativa = 0.5 * 0.15 - 0.5 * 0.05 = +0.05 (+5,0%); Payoff = 0.15 / 0.05 = 3.0
-    trades = pd.DataFrame(
+    # 1) Mesma alocação (R$ 1.000/trade): idêntico à fórmula clássica (acerto*ganho - erro*|perda|)
+    trades_iguais = pd.DataFrame(
         [
             ("PETR4", datas[0], datas[1], 100, 10.0, 11.0, 100.0, "sinal"),
-            ("VALE3", datas[1], datas[2], 100, 20.0, 24.0, 400.0, "sinal"),
-            ("ITUB4", datas[2], datas[3], 100, 20.0, 19.0, -100.0, "stop"),
+            ("VALE3", datas[1], datas[2], 50, 20.0, 24.0, 200.0, "sinal"),
+            ("ITUB4", datas[2], datas[3], 50, 20.0, 19.0, -50.0, "stop"),
             ("BBAS3", datas[3], datas[4], 100, 10.0, 9.5, -50.0, "stop"),
         ],
         columns=["ticker", "entrada", "saida", "quantidade", "preco_medio", "preco_saida", "resultado", "motivo"],
     )
-    res = Resultado(pat, trades, ordens, pd.Series(0.5, index=datas), {})
-    m = resumo(res, cdi, sementes=0)
+    res_eq = Resultado(pat, trades_iguais, ordens, pd.Series(0.5, index=datas), {})
+    m = resumo(res_eq, cdi, sementes=0)
     assert m["acerto"] == pytest.approx(0.5)
     assert m["ganho_medio"] == pytest.approx(0.15)
     assert m["perda_media"] == pytest.approx(-0.05)
     assert m["payoff"] == pytest.approx(3.0)
     assert m["expectativa"] == pytest.approx(0.5 * 0.15 - 0.5 * 0.05)
-    assert m["expectativa_brl"] == pytest.approx((100 + 400 - 100 - 50) / 4)
+    assert m["expectativa_brl"] == pytest.approx((100 + 200 - 50 - 50) / 4)
+
+    # 2) Rebalanceamentos parciais minúsculos (2 ações em perda) não invertem o sinal com FL > 1
+    trades_rebal = pd.DataFrame(
+        [
+            ("PETR4", datas[0], datas[1], 1000, 10.0, 10.5, 500.0, "sinal"),
+            ("CYRE3", datas[1], datas[2], 2, 20.0, 16.0, -8.0, "sinal"),
+            ("CYRE3", datas[2], datas[3], 2, 20.0, 16.0, -8.0, "sinal"),
+            ("CYRE3", datas[3], datas[4], 2, 20.0, 16.0, -8.0, "sinal"),
+        ],
+        columns=["ticker", "entrada", "saida", "quantidade", "preco_medio", "preco_saida", "resultado", "motivo"],
+    )
+    m_reb = resumo(Resultado(pat, trades_rebal, ordens, pd.Series(0.5, index=datas), {}), cdi, sementes=0)
+    assert m_reb["fator_lucro"] > 10.0
+    assert m_reb["expectativa"] > 0.0 and m_reb["expectativa_brl"] > 0.0
+    assert m_reb["fator_lucro"] == pytest.approx((m_reb["acerto"] / (1 - m_reb["acerto"])) * m_reb["payoff"])
 
     # Sem trades: todos NaN
-    res_vazio = Resultado(pat, trades.iloc[0:0], ordens, pd.Series(0.0, index=datas), {})
+    res_vazio = Resultado(pat, trades_iguais.iloc[0:0], ordens, pd.Series(0.0, index=datas), {})
     m0 = resumo(res_vazio, cdi, sementes=0)
     assert np.isnan(m0["expectativa"]) and np.isnan(m0["expectativa_brl"]) and np.isnan(m0["payoff"])

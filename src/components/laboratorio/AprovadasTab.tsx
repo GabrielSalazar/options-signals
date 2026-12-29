@@ -41,7 +41,7 @@ interface AprovadasTabProps {
   onIrParaTriagem: () => void;
 }
 
-type OrdenacaoAprovadas = 'rigor' | 'retorno' | 'sharpe' | 'recentes';
+type OrdenacaoAprovadas = 'rigor' | 'retorno' | 'sharpe' | 'expectativa' | 'recentes';
 
 const ORIGEM_ESTILO: Record<
   OrigemAprovacao,
@@ -89,6 +89,8 @@ export function gerarCsvAprovadas(itens: OperacaoAprovadaItem[]): string {
     'trades',
     'acerto_pct',
     'expectativa_pct',
+    'expectativa_brl',
+    'payoff',
     'fator_lucro',
     'dsr',
     'parametros',
@@ -111,6 +113,8 @@ export function gerarCsvAprovadas(itens: OperacaoAprovadaItem[]): string {
     String(item.metricas.trades),
     item.metricas.acerto != null ? (item.metricas.acerto * 100).toFixed(1) : '',
     item.metricas.expectativa != null ? (item.metricas.expectativa * 100).toFixed(2) : '',
+    item.metricas.expectativa_brl != null ? item.metricas.expectativa_brl.toFixed(2) : '',
+    item.metricas.payoff != null ? item.metricas.payoff.toFixed(2) : '',
     item.metricas.fator_lucro != null ? item.metricas.fator_lucro.toFixed(2) : '',
     item.metricas.dsr != null ? item.metricas.dsr.toFixed(3) : '',
     JSON.stringify(item.parametros).replace(/;/g, ','),
@@ -180,6 +184,9 @@ export default function AprovadasTab({
       }
       if (ordenacao === 'sharpe') {
         return (b.metricas.sharpe ?? -999) - (a.metricas.sharpe ?? -999);
+      }
+      if (ordenacao === 'expectativa') {
+        return (b.metricas.expectativa ?? -999) - (a.metricas.expectativa ?? -999);
       }
       if (ordenacao === 'recentes') {
         return String(b.concluida_em ?? '').localeCompare(String(a.concluida_em ?? ''));
@@ -296,7 +303,7 @@ export default function AprovadasTab({
 
       {/* KPIs de resumo */}
       {resumo && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
           <div className="rounded-xl bg-[#0F2440] text-white p-4 shadow-sm">
             <div className="text-[11px] font-bold uppercase tracking-wider text-blue-200">
               Aprovadas no Histórico
@@ -342,6 +349,29 @@ export default function AprovadasTab({
             </div>
             <div className="text-[11px] text-dw-ink/70 mt-0.5">
               Ordenação padrão prioriza maior rigor
+            </div>
+          </div>
+
+          <div
+            className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+            title="Maior expectativa matemática ponderada pelo capital alocado por operação entre as estratégias aprovadas."
+          >
+            <div className="text-[11px] font-bold uppercase tracking-wider text-dw-ink/70">
+              Melhor Expectativa
+            </div>
+            <div
+              className={`text-2xl font-extrabold tabular-nums mt-1 ${
+                resumo.melhor_expectativa == null
+                  ? 'text-dw-ink'
+                  : resumo.melhor_expectativa > 0
+                    ? 'text-emerald-700'
+                    : 'text-rose-700'
+              }`}
+            >
+              {fmtFracaoPct(resumo.melhor_expectativa, 2, true)}
+            </div>
+            <div className="text-[11px] text-dw-ink/70 mt-0.5">
+              Retorno esperado por operação
             </div>
           </div>
         </div>
@@ -452,6 +482,7 @@ export default function AprovadasTab({
                 <option value="rigor">Ordenar: Rigor + Sharpe</option>
                 <option value="retorno">Maior Retorno a.a.</option>
                 <option value="sharpe">Maior Sharpe</option>
+                <option value="expectativa">Maior Expectativa</option>
                 <option value="recentes">Mais recentes</option>
               </select>
             </div>
@@ -556,7 +587,7 @@ export default function AprovadasTab({
                     </div>
 
                     {/* Grid de métricas principais (todas frações formatadas via fmtFracaoPct) */}
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 tabular-nums">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 tabular-nums">
                       <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
                         <div className="text-[10px] font-bold text-dw-ink/65">Retorno Anual</div>
                         <div className="text-sm font-extrabold text-emerald-700 font-mono">
@@ -618,6 +649,33 @@ export default function AprovadasTab({
                         )}
                       </div>
 
+                      <div
+                        className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2"
+                        title="Expectativa matemática por operação (ponderada pelo capital alocado) = Resultado total líquido / Capital total alocado nas operações"
+                      >
+                        <div className="text-[10px] font-bold text-dw-ink/65">
+                          Expectativa Mat.
+                        </div>
+                        <div
+                          className={`text-sm font-extrabold font-mono ${
+                            item.metricas.expectativa == null
+                              ? 'text-dw-ink'
+                              : item.metricas.expectativa > 0
+                                ? 'text-emerald-700'
+                                : item.metricas.expectativa < 0
+                                  ? 'text-rose-700'
+                                  : 'text-dw-ink'
+                          }`}
+                        >
+                          {fmtFracaoPct(item.metricas.expectativa, 2, true)}
+                        </div>
+                        {item.metricas.expectativa_brl != null && (
+                          <div className="text-[10px] text-dw-ink/65">
+                            {fmtBrlBr(item.metricas.expectativa_brl)}/op
+                          </div>
+                        )}
+                      </div>
+
                       <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2">
                         <div className="text-[10px] font-bold text-dw-ink/65">
                           {item.origem === 'backtest' ? 'Fator de Lucro' : 'Custos 2× / OOS'}
@@ -632,9 +690,9 @@ export default function AprovadasTab({
                                 true
                               )}
                         </div>
-                        {item.origem === 'backtest' && item.metricas.expectativa != null && (
+                        {item.origem === 'backtest' && item.metricas.payoff != null && (
                           <div className="text-[10px] text-dw-ink/65">
-                            Expectativa: {fmtFracaoPct(item.metricas.expectativa, 2, true)}
+                            Payoff: {fmtNumeroBr(item.metricas.payoff, 2)}×
                           </div>
                         )}
                         {item.origem !== 'backtest' &&

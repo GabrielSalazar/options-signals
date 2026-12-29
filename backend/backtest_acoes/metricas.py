@@ -17,16 +17,19 @@ def resumo(res: Resultado, cdi_diario: pd.Series, sementes: int = 500) -> dict:
     ganhos, perdas = t[t > 0], t[t <= 0]
     if len(t):
         base_aloc = res.trades["preco_medio"] * res.trades["quantidade"]
-        r_tr = (t / base_aloc.where(base_aloc > 0)).dropna()
-        r_ganhos, r_perdas = r_tr[r_tr > 0], r_tr[r_tr <= 0]
-        ganho_medio = float(r_ganhos.mean()) if len(r_ganhos) else np.nan
-        perda_media = float(r_perdas.mean()) if len(r_perdas) else np.nan
+        valid = base_aloc > 0
+        c_ok = base_aloc[valid]
+        t_ok = t[valid]
+        g_mask = valid & (t > 0)
+        p_mask = valid & (t <= 0)
+        ganho_medio = float(t[g_mask].sum() / base_aloc[g_mask].sum()) if g_mask.any() else np.nan
+        perda_media = float(t[p_mask].sum() / base_aloc[p_mask].sum()) if p_mask.any() else np.nan
         payoff = (
-            float(ganho_medio / -perda_media)
-            if (len(r_ganhos) and len(r_perdas) and perda_media < 0)
+            float(ganhos.mean() / -perdas.mean())
+            if (len(ganhos) and len(perdas) and perdas.mean() < 0)
             else np.nan
         )
-        expectativa = float(r_tr.mean()) if len(r_tr) else np.nan
+        expectativa = float(t_ok.sum() / c_ok.sum()) if len(c_ok) and c_ok.sum() > 0 else np.nan
         expectativa_brl = float(t.mean())
     else:
         ganho_medio = perda_media = payoff = expectativa = expectativa_brl = np.nan

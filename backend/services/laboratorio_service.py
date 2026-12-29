@@ -1791,10 +1791,16 @@ def listar_aprovadas(
             exp_pct = _f(met.get("expectativa"))
             exp_brl = _f(met.get("expectativa_brl"))
             if exp_pct is None and trades_list:
-                rets = [_f(t.get("retorno")) for t in trades_list]
-                rets_ok = [r for r in rets if r is not None]
-                if rets_ok:
-                    exp_pct = _f(sum(rets_ok) / len(rets_ok))
+                num, den = 0.0, 0.0
+                for tr in trades_list:
+                    res_v = _f(tr.get("resultado"))
+                    pm_v = _f(tr.get("preco_medio"))
+                    qtd_v = _f(tr.get("quantidade"))
+                    if res_v is not None and pm_v is not None and qtd_v is not None and pm_v * qtd_v > 0:
+                        num += res_v
+                        den += pm_v * qtd_v
+                if den > 0:
+                    exp_pct = _f(num / den)
             if exp_brl is None and trades_list:
                 res_vals = [_f(t.get("resultado")) for t in trades_list]
                 res_ok = [v for v in res_vals if v is not None]
@@ -1862,6 +1868,11 @@ def listar_aprovadas(
 
     sharpes = [i["metricas"]["sharpe"] for i in itens_finais if i["metricas"]["sharpe"] is not None]
     retornos = [i["metricas"]["retorno_anual"] for i in itens_finais if i["metricas"]["retorno_anual"] is not None]
+    expectativas = [
+        i["metricas"]["expectativa"]
+        for i in itens_finais
+        if i["metricas"].get("expectativa") is not None
+    ]
 
     return {
         "resumo": {
@@ -1873,6 +1884,7 @@ def listar_aprovadas(
             "estrategias_unicas": len({i["estrategia_id"] for i in itens_finais}),
             "melhor_sharpe": _f(max(sharpes)) if sharpes else None,
             "melhor_retorno_anual": _f(max(retornos)) if retornos else None,
+            "melhor_expectativa": _f(max(expectativas)) if expectativas else None,
         },
         "criterios": {
             "triagem": "Aprovada na janela de reserva fora da amostra após DSR, custos em dobro, estabilidade de vizinhos e filtro de correlação.",

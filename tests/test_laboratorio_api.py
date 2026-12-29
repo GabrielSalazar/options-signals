@@ -782,6 +782,7 @@ def test_execucao_backtest_lote_inteiro_e_por_categorias_integra_aprovadas(tmp_p
     # Aprovadas do lote aparecem automaticamente em GET /laboratorio/aprovadas
     aprov = client.get("/laboratorio/aprovadas").json()
     assert aprov["resumo"]["total_aprovadas"] == res["resumo"]["aprovadas"]
+    assert "melhor_expectativa" in aprov["resumo"]
     if res["resumo"]["aprovadas"] > 0:
         assert aprov["itens"][0]["nivel_rigor"] == "Backtest em Lote (> CDI)"
         assert "expectativa" in aprov["itens"][0]["metricas"]
