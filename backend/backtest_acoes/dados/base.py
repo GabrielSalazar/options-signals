@@ -59,6 +59,30 @@ class Base:
                 raise ValueError(f"evento desconhecido: {ev.tipo}")
         self.ajustado = {c: t * fp if c in _PRECO else t * fq if c == "quantidade" else t
                          for c, t in self.bruto.items()}
+        del fp, fq, fech
+
+    def remover_tickers(self, tickers_remover: set[str]) -> None:
+        """Remove colunas in-place (sem duplicar a Base inteira em memória)."""
+        if not tickers_remover:
+            return
+        alvo = [t for t in self.tickers if t in tickers_remover]
+        if not alvo:
+            return
+        manter = [t for t in self.tickers if t not in tickers_remover]
+        if not manter:
+            raise ValueError("Nenhum ticker restante após exclusão dos ativos em quarentena.")
+        for c in list(self.bruto.keys()):
+            self.bruto[c] = self.bruto[c].drop(columns=alvo, errors="ignore")
+        for c in list(self.ajustado.keys()):
+            self.ajustado[c] = self.ajustado[c].drop(columns=alvo, errors="ignore")
+        for k in list(self.leituras.keys()):
+            self.leituras[k] = self.leituras[k].drop(columns=alvo, errors="ignore")
+        if not self.eventos.empty:
+            self.eventos = self.eventos[~self.eventos["ticker"].isin(tickers_remover)].copy()
+        self.tickers = self.bruto["fechamento"].columns
+        cache = getattr(self, "_lab_ind_cache", None)
+        if isinstance(cache, dict):
+            cache.clear()
 
     def cortar(self, ate) -> "Base":
         """Cópia que só conhece os dados até `ate`: usada nos testes de look-ahead."""

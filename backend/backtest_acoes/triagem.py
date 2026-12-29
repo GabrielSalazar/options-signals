@@ -18,6 +18,7 @@ Regras implementadas:
 """
 from __future__ import annotations
 
+import gc
 import math
 from typing import Any, Callable
 
@@ -216,10 +217,7 @@ def executar_triagem(
     data_inicio_reserva = base.datas[idx_corte]
 
     base_sel = base.cortar(data_fim_selecao)
-    # Janela de reserva recebe warm-up anterior apenas para indicadores (sem uso na seleção),
-    # mas métricas da reserva são medidas ESTRITAMENTE em [data_inicio_reserva .. fim].
     idx_warm = max(0, idx_corte - 260)
-    base_res_com_warm = _cortar_intervalo_base(base, base.datas[idx_warm], base.datas[-1])
 
     # Seleciona lista de estratégias a avaliar
     if estrategias_ids is not None:
@@ -394,6 +392,12 @@ def executar_triagem(
     if on_progresso:
         on_progresso(0.85)
 
+    # Libera base_sel e seu cache de indicadores antes da etapa de reserva
+    inicio_selecao_iso = pd.Timestamp(base_sel.datas[0]).date().isoformat()
+    pregoes_selecao = len(base_sel.datas)
+    del base_sel
+    gc.collect()
+
     # 6. Teste ÚNICO das finalistas na janela de reserva intocada (holdout)
     cdi_res_only = base.cdi_diario.loc[data_inicio_reserva:]
     anos_res = max(len(cdi_res_only) / 252.0, 1e-6)
@@ -402,7 +406,14 @@ def executar_triagem(
     resultados_reserva: dict[str, dict[str, Any]] = {}
     aprovadas: list[str] = []
 
+    base_res_com_warm = (
+        _cortar_intervalo_base(base, base.datas[idx_warm], base.datas[-1])
+        if finalistas
+        else None
+    )
+
     for sid in finalistas:
+        assert base_res_com_warm is not None
         info = brutos[sid]
         res_full = rodar(base_res_com_warm, instanciar_estrategia(sid, info["params"]), capital, custos)
         m_res = _metricas_na_janela(res_full, base_res_com_warm.cdi_diario, data_inicio_reserva)
@@ -509,9 +520,9 @@ def executar_triagem(
     return {
         "tipo": "triagem",
         "periodo_selecao": {
-            "inicio": pd.Timestamp(base_sel.datas[0]).date().isoformat(),
+            "inicio": inicio_selecao_iso,
             "fim": pd.Timestamp(data_fim_selecao).date().isoformat(),
-            "pregoes": len(base_sel.datas),
+            "pregoes": pregoes_selecao,
         },
         "periodo_reserva": {
             "inicio": pd.Timestamp(data_inicio_reserva).date().isoformat(),

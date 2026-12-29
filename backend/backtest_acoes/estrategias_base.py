@@ -10,6 +10,8 @@ Cada instância de `Base` possui seu próprio cache em `WeakKeyDictionary`:
 """
 from __future__ import annotations
 
+import os
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -22,15 +24,34 @@ from backend.backtest_acoes.leitura import preco_volume as pv
 from backend.backtest_acoes.motor import Decisao
 
 
+def _limite_cache_ind() -> int:
+    try:
+        return max(4, int(os.getenv("LABORATORIO_IND_CACHE_MAX", "12")))
+    except ValueError:
+        return 12
+
+
 def obter_cache_base(base: Base, chave: Any, fabrica: Callable[[], Any]) -> Any:
-    """Cache acoplado diretamente à instância de `Base` (liberado junto com ela pelo GC)."""
-    mapa = getattr(base, "_lab_ind_cache", None)
+    """Cache LRU acoplado à instância de `Base` (limita pico de RAM em containers de 512 MB)."""
+    mapa: OrderedDict | None = getattr(base, "_lab_ind_cache", None)
     if mapa is None:
-        mapa = {}
+        mapa = OrderedDict()
         setattr(base, "_lab_ind_cache", mapa)
-    if chave not in mapa:
-        mapa[chave] = fabrica()
-    return mapa[chave]
+    if chave in mapa:
+        mapa.move_to_end(chave)
+        return mapa[chave]
+    val = fabrica()
+    mapa[chave] = val
+    limite = _limite_cache_ind()
+    if len(mapa) > limite:
+        for k in list(mapa.keys()):
+            if len(mapa) <= limite:
+                break
+            # Mantém universo_matriz (compartilhado por dezenas de estratégias)
+            if isinstance(k, tuple) and k and k[0] == "universo_matriz":
+                continue
+            mapa.pop(k, None)
+    return val
 
 
 def universo_matriz(

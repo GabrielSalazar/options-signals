@@ -12,6 +12,7 @@ Invariantes do contrato (Seção 5 do plano):
 """
 from __future__ import annotations
 
+import gc
 import json
 import logging
 import math
@@ -952,7 +953,11 @@ def recuperar_execucoes_travadas(timeout_segundos: int = TIMEOUT_EXECUCAO_SEGUND
     limite = datetime.now(timezone.utc) - timedelta(seconds=timeout_segundos)
     limite_iso = limite.isoformat()
     agora_iso = datetime.now(timezone.utc).isoformat()
-    msg_erro = f"Execução interrompida por exceder o limite de {timeout_segundos // 60} minutos."
+    msg_erro = (
+        "Execução interrompida por reinício do servidor."
+        if timeout_segundos <= 0
+        else f"Execução interrompida por exceder o limite de {timeout_segundos // 60} minutos."
+    )
 
     sb = get_supabase()
     if sb is not None:
@@ -988,25 +993,23 @@ def processar_execucao(job: dict[str, Any], data_dir: Path | str | None = None) 
 
     try:
         eventos = eventos_store.carregar_eventos(data_dir=data_dir)
-        base_bruta = cotacoes_store.carregar_base(
+        params_job = job.get("parametros") or {}
+        preservar = {"BOVA11"}
+        if isinstance(params_job, dict) and params_job.get("ticker"):
+            preservar.add(str(params_job["ticker"]).upper())
+
+        base = cotacoes_store.carregar_base(
             inicio=job["inicio"],
             fim=job["fim"],
             eventos=eventos,
             data_dir=data_dir,
+            financeiro_pico_min=1_000_000.0,
+            tickers_preservar=preservar,
         )
-        quarentena = eventos_store.tickers_em_quarentena(base_bruta)
+        quarentena = eventos_store.tickers_em_quarentena(base)
         if quarentena:
-            manter = [t for t in base_bruta.tickers if t not in quarentena]
-            if not manter:
-                raise ValueError("Nenhum ticker restante após exclusão dos ativos em quarentena.")
-            base = Base(
-                {c: df[manter].copy() for c, df in base_bruta.bruto.items()},
-                base_bruta.eventos[base_bruta.eventos["ticker"].isin(manter)].copy(),
-                base_bruta.cdi_diario.copy(),
-                {k: df[manter].copy() for k, df in base_bruta.leituras.items() if set(manter) <= set(df.columns)},
-            )
-        else:
-            base = base_bruta
+            base.remover_tickers(quarentena)
+            gc.collect()
 
         _atualizar_execucao(exec_id, {"progresso": 0.2})
 
@@ -1067,6 +1070,8 @@ def processar_execucao(job: dict[str, Any], data_dir: Path | str | None = None) 
             },
         )
         return obter_execucao(exec_id)
+    finally:
+        gc.collect()
 
 
 def processar_execucao_por_id(exec_id: str, data_dir: Path | str | None = None) -> dict[str, Any] | None:

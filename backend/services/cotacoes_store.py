@@ -230,7 +230,8 @@ def hidratar_parquets_do_storage(
                     if tmp.exists():
                         tmp.unlink(missing_ok=True)
                     raise
-            _STORAGE_HIDRATADO_DIRS.add(chave)
+            if baixados > 0 or any(base_dir.glob("cotacoes_*.parquet")):
+                _STORAGE_HIDRATADO_DIRS.add(chave)
             if baixados > 0:
                 logger.info("Hidratados %d arquivo(s) COTAHIST do Supabase Storage (%s).", baixados, nome_bucket)
         except Exception as e:
@@ -373,11 +374,14 @@ def carregar_cotacoes(
     inicio: str | date | pd.Timestamp | None = None,
     fim: str | date | pd.Timestamp | None = None,
     data_dir: Path | str | None = None,
+    colunas: list[str] | None = None,
+    tickers_permitidos: set[str] | None = None,
 ) -> pd.DataFrame:
     """Lê todos os Parquets de cotações dentro da janela `[inicio, fim]`."""
+    cols_alvo = colunas or COLUNAS_PARQUET
     arquivos = listar_arquivos_parquet(data_dir)
     if not arquivos:
-        return pd.DataFrame(columns=COLUNAS_PARQUET)
+        return pd.DataFrame(columns=cols_alvo)
 
     ts_ini = pd.Timestamp(inicio).normalize() if inicio is not None else None
     ts_fim = pd.Timestamp(fim).normalize() if fim is not None else None
@@ -396,16 +400,34 @@ def carregar_cotacoes(
         selecionados.append(arq)
 
     if not selecionados:
-        return pd.DataFrame(columns=COLUNAS_PARQUET)
+        return pd.DataFrame(columns=cols_alvo)
 
-    partes = [pd.read_parquet(p) for p in selecionados]
+    partes: list[pd.DataFrame] = []
+    for p in selecionados:
+        chunk = pd.read_parquet(p, columns=colunas) if colunas else pd.read_parquet(p)
+        if chunk.empty:
+            continue
+        if tickers_permitidos is not None and "ticker" in chunk.columns:
+            chunk = chunk[chunk["ticker"].isin(tickers_permitidos)]
+            if chunk.empty:
+                continue
+        if "data" in chunk.columns:
+            chunk["data"] = pd.to_datetime(chunk["data"]).dt.normalize()
+            if ts_ini is not None:
+                chunk = chunk[chunk["data"] >= ts_ini]
+            if ts_fim is not None:
+                chunk = chunk[chunk["data"] <= ts_fim]
+            if chunk.empty:
+                continue
+        partes.append(chunk)
+
+    if not partes:
+        return pd.DataFrame(columns=cols_alvo)
+
     df = pd.concat(partes, ignore_index=True)
-    df["data"] = pd.to_datetime(df["data"]).dt.normalize()
-    if ts_ini is not None:
-        df = df[df["data"] >= ts_ini]
-    if ts_fim is not None:
-        df = df[df["data"] <= ts_fim]
-    df = df.sort_values(["data", "ticker"]).drop_duplicates(["data", "ticker"], keep="last")
+    partes.clear()
+    if "data" in df.columns and "ticker" in df.columns:
+        df = df.sort_values(["data", "ticker"]).drop_duplicates(["data", "ticker"], keep="last")
     return df.reset_index(drop=True)
 
 
@@ -462,13 +484,41 @@ def carregar_base(
     cdi_diario: pd.Series | None = None,
     tickers_excluir: set[str] | None = None,
     data_dir: Path | str | None = None,
+    financeiro_pico_min: float | None = None,
+    tickers_preservar: set[str] | None = None,
 ) -> Base:
     """Carrega a `Base` pronta para o motor `backtest_acoes`.
 
     Tickers em `tickers_excluir` (ex.: em quarentena por evento suspeito não
-    resolvido) são removidos antes da construção da base.
+    resolvido) são removidos antes da construção da base. Quando `financeiro_pico_min`
+    é definido sobre um universo grande (> 250 ativos), descarta papéis sem liquidez
+    relevante antes do pivot para reduzir o pico de RAM (~4x menos memória).
     """
-    cot = carregar_cotacoes(inicio=inicio, fim=fim, data_dir=data_dir)
+    tickers_permitidos: set[str] | None = None
+    if financeiro_pico_min is not None and financeiro_pico_min > 0:
+        # Varredura leve (apenas 2 colunas) para descartar papéis ilíquidos ANTES de carregar OHLCV
+        resumo_liq = carregar_cotacoes(
+            inicio=inicio,
+            fim=fim,
+            data_dir=data_dir,
+            colunas=["data", "ticker", "financeiro"],
+        )
+        if not resumo_liq.empty and resumo_liq["ticker"].nunique() > 250:
+            preservar = {"BOVA11"} | {t.upper() for t in (tickers_preservar or set()) if t}
+            dias_liq = resumo_liq.loc[
+                resumo_liq["financeiro"] >= financeiro_pico_min, "ticker"
+            ].value_counts()
+            tickers_permitidos = set(dias_liq[dias_liq >= 20].index.tolist()) | preservar
+        del resumo_liq
+
+    cols_base = ["data", "ticker", "abertura", "maxima", "minima", "fechamento", "quantidade", "financeiro"]
+    cot = carregar_cotacoes(
+        inicio=inicio,
+        fim=fim,
+        data_dir=data_dir,
+        colunas=cols_base,
+        tickers_permitidos=tickers_permitidos,
+    )
     if cot.empty:
         raise FileNotFoundError(
             "Nenhuma cotação COTAHIST encontrada. Execute a carga inicial em "
@@ -490,8 +540,6 @@ def carregar_base(
         d_min = cot["data"].min()
         d_max = cot["data"].max()
         tickers_presentes = set(cot["ticker"].unique().tolist())
-        # Eventos <= d_min não afetam nenhuma barra (antes = datas < data_ex é vazio);
-        # eventos > d_max não existem na janela; tickers ausentes são ignorados.
         ev = ev[
             (ev["data_ex"] > d_min)
             & (ev["data_ex"] <= d_max)
@@ -499,7 +547,9 @@ def carregar_base(
         ].reset_index(drop=True)
         kw["eventos"] = ev
 
-    return Base.de_cotacoes(cot, **kw)
+    base = Base.de_cotacoes(cot, **kw)
+    del cot
+    return base
 
 
 def _cli() -> None:

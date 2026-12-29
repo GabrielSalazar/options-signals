@@ -54,7 +54,7 @@ export function useExecucao<T = ResultadoBacktest | ResultadoRobustez | Resultad
       setErro(null);
       setExecucao(null);
 
-      async function consultar(execId: string) {
+      async function consultar(execId: string, falhasRede = 0) {
         if (ativaRef.current !== geracao) return;
         try {
           const resp = await fetchExecucaoLaboratorio<T>(execId);
@@ -71,11 +71,21 @@ export function useExecucao<T = ResultadoBacktest | ResultadoRobustez | Resultad
             return;
           }
           timerRef.current = setTimeout(() => {
-            void consultar(execId);
+            void consultar(execId, 0);
           }, pollIntervalMs);
         } catch (err: unknown) {
           if (ativaRef.current !== geracao) return;
-          const msg = mensagemDeErro(err, 'Falha ao consultar o andamento da simulação.');
+          if (falhasRede < 2) {
+            timerRef.current = setTimeout(() => {
+              void consultar(execId, falhasRede + 1);
+            }, pollIntervalMs);
+            return;
+          }
+          const bruto = mensagemDeErro(err, 'Falha ao consultar o andamento da simulação.');
+          const msg =
+            bruto === 'Network Error'
+              ? 'Conexão interrompida com o servidor durante a simulação (o servidor pode estar reiniciando ou sobrecarregado). Tente novamente ou reduza o período.'
+              : bruto;
           setErro(msg);
           setExecucao((atual) => (atual ? { ...atual, status: 'falhou', erro: msg } : atual));
           limparTimer();

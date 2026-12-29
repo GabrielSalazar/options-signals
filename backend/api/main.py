@@ -72,12 +72,19 @@ async def lifespan(_app: FastAPI):
 
     scheduler.start()
 
-    # Hidratação não-bloqueante dos Parquets COTAHIST do Supabase Storage no boot
+    # Hidratação não-bloqueante dos Parquets COTAHIST e limpeza de jobs órfãos no boot
     import threading
 
     from backend.services.cotacoes_store import hidratar_parquets_do_storage
+    from backend.services.laboratorio_service import recuperar_execucoes_travadas
+
+    def _boot_laboratorio():
+        hidratar_parquets_do_storage()
+        if os.getenv("LABORATORIO_EXTERNAL_WORKER", "").strip().lower() not in ("1", "true", "yes"):
+            recuperar_execucoes_travadas(timeout_segundos=0)
+
     threading.Thread(
-        target=hidratar_parquets_do_storage,
+        target=_boot_laboratorio,
         name="cotahist-hydrate",
         daemon=True,
     ).start()

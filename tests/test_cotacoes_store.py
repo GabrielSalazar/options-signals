@@ -307,3 +307,31 @@ def test_cotacoes_store_storage_erros_filtros_e_cli(tmp_path, monkeypatch):
 
     monkeypatch.setattr(sys, "argv", ["prog", "--data-dir", str(tmp_path)])
     store._cli()
+
+
+def test_remover_tickers_in_place_e_filtro_liquidez_carregar_base(tmp_path):
+    datas = pd.bdate_range("2025-01-02", periods=25)
+    rows = []
+    for d in datas:
+        rows.append(
+            {"data": d, "ticker": "BOVA11", "abertura": 120, "maxima": 121, "minima": 119, "fechamento": 120.5, "quantidade": 50000, "financeiro": 6_000_000, "negocios": 500, "isin": "BR"}
+        )
+        rows.append(
+            {"data": d, "ticker": "PETR4", "abertura": 35, "maxima": 36, "minima": 34, "fechamento": 35.5, "quantidade": 100000, "financeiro": 3_500_000, "negocios": 500, "isin": "BR"}
+        )
+        rows.append(
+            {"data": d, "ticker": "QUAR3", "abertura": 10, "maxima": 10.5, "minima": 9.5, "fechamento": 10.0, "quantidade": 10000, "financeiro": 2_000_000, "negocios": 50, "isin": "BR"}
+        )
+    store.salvar_cotacoes_ano(pd.DataFrame(rows), 2025, data_dir=tmp_path, sincronizar_storage=False)
+    base = store.carregar_base(
+        cdi_diario=pd.Series(0.0004, index=datas),
+        data_dir=tmp_path,
+        financeiro_pico_min=1_000_000.0,
+        tickers_preservar={"BOVA11"},
+    )
+    assert set(base.tickers) == {"BOVA11", "PETR4", "QUAR3"}
+    base.remover_tickers({"QUAR3"})
+    assert set(base.tickers) == {"BOVA11", "PETR4"}
+    assert "QUAR3" not in base.ajustado["fechamento"].columns
+    with pytest.raises(ValueError, match="quarentena"):
+        base.remover_tickers({"BOVA11", "PETR4"})

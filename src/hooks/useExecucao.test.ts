@@ -118,16 +118,27 @@ describe('useExecucao', () => {
     expect(labApi.fetchExecucaoLaboratorio).toHaveBeenCalledTimes(1);
   });
 
-  it('expõe erro quando polling falha e suporta cancelar e resetar', async () => {
+  it('expõe erro quando polling falha após retentativas e suporta cancelar e resetar', async () => {
     vi.mocked(labApi.criarExecucaoLaboratorio).mockResolvedValueOnce({ id: 'exec-poll-err' });
-    vi.mocked(labApi.fetchExecucaoLaboratorio).mockRejectedValueOnce(new Error('Timeout na API'));
+    vi.mocked(labApi.fetchExecucaoLaboratorio)
+      .mockRejectedValueOnce(new Error('Network Error'))
+      .mockRejectedValueOnce(new Error('Network Error'))
+      .mockRejectedValueOnce(new Error('Network Error'));
 
     const { result } = renderHook(() => useExecucao<ResultadoBacktest>({ pollIntervalMs: 500 }));
 
     await act(async () => {
       await result.current.iniciar(PAYLOAD);
     });
-    expect(result.current.erro).toBe('Timeout na API');
+    // Primeira falha de rede tenta novamente sem abortar imediatamente
+    expect(result.current.erro).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(result.current.erro).toMatch(/Conexão interrompida/i);
     expect(result.current.emAndamento).toBe(false);
 
     // resetar limpa estado completamente

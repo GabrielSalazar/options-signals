@@ -43,11 +43,14 @@ def wma(fech: pd.DataFrame | pd.Series, n: int = 20):
     arr = df.to_numpy(dtype=float)
     out = np.full_like(arr, np.nan)
     if len(arr) >= n:
-        # Produto matricial vetorizado via sliding_window_view
+        # Produto matricial vetorizado em blocos de 32 colunas para limitar pico de RAM
         from numpy.lib.stride_tricks import sliding_window_view
 
-        janelas = sliding_window_view(arr, window_shape=n, axis=0)  # (T-n+1, C, n)
-        out[n - 1 :] = np.tensordot(janelas, pesos, axes=([2], [0]))
+        n_cols = arr.shape[1]
+        for c0 in range(0, n_cols, 32):
+            c1 = min(c0 + 32, n_cols)
+            janelas = sliding_window_view(arr[:, c0:c1], window_shape=n, axis=0)
+            out[n - 1 :, c0:c1] = np.tensordot(janelas, pesos, axes=([2], [0]))
     return _ret(pd.DataFrame(out, index=df.index, columns=df.columns), is_s)
 
 
@@ -285,14 +288,16 @@ def aroon_osc(maxima: pd.DataFrame, minima: pd.DataFrame, n: int = 25) -> pd.Dat
 
     from numpy.lib.stride_tricks import sliding_window_view
 
-    wh = sliding_window_view(h, window_shape=n, axis=0)  # (T-n+1, C, n)
-    wl = sliding_window_view(l, window_shape=n, axis=0)
-    valido = ~np.isnan(wh).any(axis=2) & ~np.isnan(wl).any(axis=2)
-    idx_h = np.argmax(np.where(np.isnan(wh), -np.inf, wh), axis=2)
-    idx_l = np.argmin(np.where(np.isnan(wl), np.inf, wl), axis=2)
-    up = idx_h / max(n - 1, 1) * 100.0
-    down = idx_l / max(n - 1, 1) * 100.0
-    out[n - 1 :] = np.where(valido, up - down, np.nan)
+    for c0 in range(0, n_cols, 32):
+        c1 = min(c0 + 32, n_cols)
+        wh = sliding_window_view(h[:, c0:c1], window_shape=n, axis=0)
+        wl = sliding_window_view(l[:, c0:c1], window_shape=n, axis=0)
+        valido = ~np.isnan(wh).any(axis=2) & ~np.isnan(wl).any(axis=2)
+        idx_h = np.argmax(np.where(np.isnan(wh), -np.inf, wh), axis=2)
+        idx_l = np.argmin(np.where(np.isnan(wl), np.inf, wl), axis=2)
+        up = idx_h / max(n - 1, 1) * 100.0
+        down = idx_l / max(n - 1, 1) * 100.0
+        out[n - 1 :, c0:c1] = np.where(valido, up - down, np.nan)
     return pd.DataFrame(out, index=maxima.index, columns=maxima.columns)
 
 
@@ -326,17 +331,19 @@ def regressao_linear_stats(fech: pd.DataFrame, n: int = 60):
     x = np.arange(n, dtype=float)
     xc = x - x.mean()
     sxx = float(np.sum(xc**2))
-    janelas = sliding_window_view(log_p, window_shape=n, axis=0)  # (T-n+1, C, n)
-    valido = ~np.isnan(janelas).any(axis=2)
-    y = np.where(np.isnan(janelas), 0.0, janelas)
-    y_mean = y.mean(axis=2, keepdims=True)
-    yc = y - y_mean
-    sxy = np.tensordot(yc, xc, axes=([2], [0]))
-    syy = np.sum(yc**2, axis=2)
-    beta = sxy / sxx
-    r2 = np.where(syy > _EPS, np.clip((sxy**2) / (sxx * np.where(syy > _EPS, syy, 1.0)), 0.0, 1.0), 0.0)
-    slope_out[n - 1 :] = np.where(valido, beta * 252.0, np.nan)
-    r2_out[n - 1 :] = np.where(valido, r2, np.nan)
+    for c0 in range(0, n_cols, 32):
+        c1 = min(c0 + 32, n_cols)
+        janelas = sliding_window_view(log_p[:, c0:c1], window_shape=n, axis=0)
+        valido = ~np.isnan(janelas).any(axis=2)
+        y = np.where(np.isnan(janelas), 0.0, janelas)
+        y_mean = y.mean(axis=2, keepdims=True)
+        yc = y - y_mean
+        sxy = np.tensordot(yc, xc, axes=([2], [0]))
+        syy = np.sum(yc**2, axis=2)
+        beta = sxy / sxx
+        r2 = np.where(syy > _EPS, np.clip((sxy**2) / (sxx * np.where(syy > _EPS, syy, 1.0)), 0.0, 1.0), 0.0)
+        slope_out[n - 1 :, c0:c1] = np.where(valido, beta * 252.0, np.nan)
+        r2_out[n - 1 :, c0:c1] = np.where(valido, r2, np.nan)
     return (
         pd.DataFrame(slope_out, index=fech.index, columns=fech.columns),
         pd.DataFrame(r2_out, index=fech.index, columns=fech.columns),
@@ -429,9 +436,12 @@ def cci(maxima: pd.DataFrame, minima: pd.DataFrame, fech: pd.DataFrame, n: int =
     if t_len >= n:
         from numpy.lib.stride_tricks import sliding_window_view
 
-        win = sliding_window_view(arr, window_shape=n, axis=0)
-        m = tp_ma.to_numpy(dtype=float)[n - 1 :, :, None]
-        md_out[n - 1 :] = np.mean(np.abs(win - m), axis=2)
+        tp_ma_arr = tp_ma.to_numpy(dtype=float)
+        for c0 in range(0, n_cols, 32):
+            c1 = min(c0 + 32, n_cols)
+            win = sliding_window_view(arr[:, c0:c1], window_shape=n, axis=0)
+            m = tp_ma_arr[n - 1 :, c0:c1, None]
+            md_out[n - 1 :, c0:c1] = np.mean(np.abs(win - m), axis=2)
     md = pd.DataFrame(md_out, index=fech.index, columns=fech.columns)
     return (tp - tp_ma) / (0.015 * md.replace(0, np.nan))
 
@@ -529,13 +539,15 @@ def connors_rsi(fech: pd.DataFrame, n_rsi: int = 3, n_streak: int = 2, n_rank: i
     if t_len >= n_rank:
         from numpy.lib.stride_tricks import sliding_window_view
 
-        win = sliding_window_view(ret1, window_shape=n_rank, axis=0)
-        atual = win[:, :, -1:]
-        anteriores = win[:, :, :-1]
-        valido = ~np.isnan(atual[:, :, 0]) & (~np.isnan(anteriores).all(axis=2))
-        menores = np.sum(anteriores < atual, axis=2)
-        total_v = np.sum(~np.isnan(anteriores), axis=2)
-        pr_out[n_rank - 1 :] = np.where(valido & (total_v > 0), 100.0 * menores / np.maximum(total_v, 1), np.nan)
+        for c0 in range(0, n_cols, 32):
+            c1 = min(c0 + 32, n_cols)
+            win = sliding_window_view(ret1[:, c0:c1], window_shape=n_rank, axis=0)
+            atual = win[:, :, -1:]
+            anteriores = win[:, :, :-1]
+            valido = ~np.isnan(atual[:, :, 0]) & (~np.isnan(anteriores).all(axis=2))
+            menores = np.sum(anteriores < atual, axis=2)
+            total_v = np.sum(~np.isnan(anteriores), axis=2)
+            pr_out[n_rank - 1 :, c0:c1] = np.where(valido & (total_v > 0), 100.0 * menores / np.maximum(total_v, 1), np.nan)
     r3 = pd.DataFrame(pr_out, index=fech.index, columns=fech.columns)
     return (r1 + r2 + r3) / 3.0
 
@@ -598,12 +610,14 @@ def percentil_volatilidade(fech: pd.DataFrame, n_vol: int = 20, janela: int = 25
     if t_len >= janela:
         from numpy.lib.stride_tricks import sliding_window_view
 
-        win = sliding_window_view(v, window_shape=janela, axis=0)
-        atual = win[:, :, -1:]
-        valido = ~np.isnan(atual[:, :, 0]) & (np.sum(~np.isnan(win), axis=2) >= 20)
-        cnt = np.sum(win <= atual, axis=2)
-        tot = np.sum(~np.isnan(win), axis=2)
-        out[janela - 1 :] = np.where(valido, 100.0 * cnt / np.maximum(tot, 1), np.nan)
+        for c0 in range(0, n_cols, 32):
+            c1 = min(c0 + 32, n_cols)
+            win = sliding_window_view(v[:, c0:c1], window_shape=janela, axis=0)
+            atual = win[:, :, -1:]
+            tot = np.sum(~np.isnan(win), axis=2)
+            valido = ~np.isnan(atual[:, :, 0]) & (tot >= 20)
+            cnt = np.sum(win <= atual, axis=2)
+            out[janela - 1 :, c0:c1] = np.where(valido, 100.0 * cnt / np.maximum(tot, 1), np.nan)
     return pd.DataFrame(out, index=fech.index, columns=fech.columns)
 
 
@@ -749,14 +763,16 @@ def vwap_ancorado_minima(minima: pd.DataFrame, financeiro: pd.DataFrame, quantid
 
     from numpy.lib.stride_tricks import sliding_window_view
 
-    wlo = sliding_window_view(lo, window_shape=janela, axis=0)  # (T-w+1, C, w)
-    idx_rel = np.argmin(np.where(np.isnan(wlo), np.inf, wlo), axis=2)  # (T-w+1, C)
-    cols = np.arange(n_cols)[None, :]
     linhas = np.arange(janela - 1, t_len)[:, None]
-    ancora = linhas - (janela - 1) + idx_rel  # índice inicial incluso
-    soma_fin = cs_fin[linhas + 1, cols] - cs_fin[ancora, cols]
-    soma_qtd = cs_qtd[linhas + 1, cols] - cs_qtd[ancora, cols]
-    out[janela - 1 :] = np.where(soma_qtd > _EPS, soma_fin / np.where(soma_qtd > _EPS, soma_qtd, 1.0), np.nan)
+    for c0 in range(0, n_cols, 32):
+        c1 = min(c0 + 32, n_cols)
+        wlo = sliding_window_view(lo[:, c0:c1], window_shape=janela, axis=0)
+        idx_rel = np.argmin(np.where(np.isnan(wlo), np.inf, wlo), axis=2)
+        cols = np.arange(c0, c1)[None, :]
+        ancora = linhas - (janela - 1) + idx_rel
+        soma_fin = cs_fin[linhas + 1, cols] - cs_fin[ancora, cols]
+        soma_qtd = cs_qtd[linhas + 1, cols] - cs_qtd[ancora, cols]
+        out[janela - 1 :, c0:c1] = np.where(soma_qtd > _EPS, soma_fin / np.where(soma_qtd > _EPS, soma_qtd, 1.0), np.nan)
     return pd.DataFrame(out, index=minima.index, columns=minima.columns)
 
 
@@ -774,24 +790,25 @@ def perfil_volume_poc(maxima: pd.DataFrame, minima: pd.DataFrame, fech: pd.DataF
 
     from numpy.lib.stride_tricks import sliding_window_view
 
-    wtp = sliding_window_view(tp, window_shape=janela, axis=0)  # (T-w+1, C, w)
-    wq = sliding_window_view(q, window_shape=janela, axis=0)
-    # Discretiza em 10 faixas por janela/ativo para encontrar a faixa de maior volume
-    nan_mask = np.isnan(wtp)
-    tem_val = np.any(~nan_mask, axis=2, keepdims=True)
-    lo = np.where(tem_val, np.min(np.where(nan_mask, np.inf, wtp), axis=2, keepdims=True), 0.0)
-    hi = np.where(tem_val, np.max(np.where(nan_mask, -np.inf, wtp), axis=2, keepdims=True), 1.0)
-    span = np.where((hi - lo) > _EPS, hi - lo, 1.0)
-    norm = np.where(nan_mask, 0.0, (wtp - lo) / span * 10.0)
-    faixas = np.where(nan_mask, -1, np.clip(norm.astype(int), 0, 9))
-    n_t = wtp.shape[0]
-    vol_por_faixa = np.zeros((n_t, n_cols, 10), dtype=float)
-    for b in range(10):
-        vol_por_faixa[:, :, b] = np.sum(np.where(faixas == b, wq, 0.0), axis=2)
-    melhor_b = np.argmax(vol_por_faixa, axis=2)
-    poc = lo[:, :, 0] + (melhor_b + 0.5) * span[:, :, 0] / 10.0
-    valido = ~np.isnan(tp[janela - 1 :]) & (np.sum(wq, axis=2) > 0)
-    out[janela - 1 :] = np.where(valido, poc, np.nan)
+    n_t = t_len - janela + 1
+    for c0 in range(0, n_cols, 32):
+        c1 = min(c0 + 32, n_cols)
+        wtp = sliding_window_view(tp[:, c0:c1], window_shape=janela, axis=0)
+        wq = sliding_window_view(q[:, c0:c1], window_shape=janela, axis=0)
+        nan_mask = np.isnan(wtp)
+        tem_val = np.any(~nan_mask, axis=2, keepdims=True)
+        lo = np.where(tem_val, np.min(np.where(nan_mask, np.inf, wtp), axis=2, keepdims=True), 0.0)
+        hi = np.where(tem_val, np.max(np.where(nan_mask, -np.inf, wtp), axis=2, keepdims=True), 1.0)
+        span = np.where((hi - lo) > _EPS, hi - lo, 1.0)
+        norm = np.where(nan_mask, 0.0, (wtp - lo) / span * 10.0)
+        faixas = np.where(nan_mask, -1, np.clip(norm.astype(int), 0, 9))
+        vol_por_faixa = np.zeros((n_t, c1 - c0, 10), dtype=float)
+        for b in range(10):
+            vol_por_faixa[:, :, b] = np.sum(np.where(faixas == b, wq, 0.0), axis=2)
+        melhor_b = np.argmax(vol_por_faixa, axis=2)
+        poc = lo[:, :, 0] + (melhor_b + 0.5) * span[:, :, 0] / 10.0
+        valido = ~np.isnan(tp[janela - 1 :, c0:c1]) & (np.sum(wq, axis=2) > 0)
+        out[janela - 1 :, c0:c1] = np.where(valido, poc, np.nan)
     return pd.DataFrame(out, index=fech.index, columns=fech.columns)
 
 
@@ -924,21 +941,23 @@ def canal_linear(fech: pd.DataFrame, n: int = 20):
     xm = x.mean()
     xc = x - xm
     sxx = float(np.sum(xc**2))
-    win = sliding_window_view(arr, window_shape=n, axis=0)  # (T-n+1, C, n)
-    valido = ~np.isnan(win).any(axis=2)
-    y = np.where(np.isnan(win), 0.0, win)
-    ym = y.mean(axis=2)
-    yc = y - ym[:, :, None]
-    beta = np.tensordot(yc, xc, axes=([2], [0])) / sxx
-    alpha = ym - beta * xm
-    fit = alpha[:, :, None] + beta[:, :, None] * x[None, None, :]
-    resid_sd = np.std(y - fit, axis=2)
-    c_end = alpha + beta * (n - 1)
+    for c0 in range(0, n_cols, 32):
+        c1 = min(c0 + 32, n_cols)
+        win = sliding_window_view(arr[:, c0:c1], window_shape=n, axis=0)
+        valido = ~np.isnan(win).any(axis=2)
+        y = np.where(np.isnan(win), 0.0, win)
+        ym = y.mean(axis=2)
+        yc = y - ym[:, :, None]
+        beta = np.tensordot(yc, xc, axes=([2], [0])) / sxx
+        alpha = ym - beta * xm
+        fit = alpha[:, :, None] + beta[:, :, None] * x[None, None, :]
+        resid_sd = np.std(y - fit, axis=2)
+        c_end = alpha + beta * (n - 1)
 
-    centro[n - 1 :] = np.where(valido, c_end, np.nan)
-    topo[n - 1 :] = np.where(valido, c_end + 2.0 * resid_sd, np.nan)
-    fundo[n - 1 :] = np.where(valido, c_end - 2.0 * resid_sd, np.nan)
-    incl[n - 1 :] = np.where(valido, beta, np.nan)
+        centro[n - 1 :, c0:c1] = np.where(valido, c_end, np.nan)
+        topo[n - 1 :, c0:c1] = np.where(valido, c_end + 2.0 * resid_sd, np.nan)
+        fundo[n - 1 :, c0:c1] = np.where(valido, c_end - 2.0 * resid_sd, np.nan)
+        incl[n - 1 :, c0:c1] = np.where(valido, beta, np.nan)
     return _mk(centro), _mk(topo), _mk(fundo), _mk(incl)
 
 
