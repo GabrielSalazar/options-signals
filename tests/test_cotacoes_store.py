@@ -1,0 +1,175 @@
+"""Testes de backend/services/cotacoes_store.py e CDI diário em risk_free_service.py."""
+from __future__ import annotations
+
+import io
+import zipfile
+from datetime import date
+from unittest.mock import MagicMock
+
+import pandas as pd
+import pytest
+
+from backend.services import cotacoes_store as store
+from backend.services import risk_free_service as rf
+
+
+def _linha_cotahist(data_str: str, ticker: str, mercado: int, bdi: str, preco: float, q: int = 10000) -> str:
+    b = [" "] * 245
+
+    def por(pos: int, s: str) -> None:
+        b[pos - 1 : pos - 1 + len(s)] = list(s)
+
+    def p(v: float) -> str:
+        return f"{round(v * 100):013d}"
+
+    por(1, "01")
+    por(3, data_str)
+    por(11, bdi)
+    por(13, ticker.ljust(12))
+    por(25, f"{mercado:03d}")
+    por(28, "EMPRESA".ljust(12))
+    for pos, v in [
+        (57, preco),
+        (70, preco * 1.02),
+        (83, preco * 0.98),
+        (96, preco),
+        (109, preco),
+        (122, preco - 0.01),
+        (135, preco + 0.01),
+        (189, 0.0),
+    ]:
+        por(pos, p(v))
+    por(148, f"{1000:05d}")
+    por(153, f"{q:018d}")
+    por(171, f"{round(q * preco * 100):018d}")
+    por(203, "99991231")
+    por(211, f"{1:07d}")
+    por(231, f"BR{ticker[:4]}ACNPR6")
+    return "".join(b)
+
+
+def _zip_com_linhas(linhas: list[str], nome: str = "COTAHIST.TXT") -> bytes:
+    buf = io.BytesIO()
+    conteudo = ["00COTAHIST.2026BOVESPA 20260102".ljust(245), *linhas, "99COTAHIST.2026".ljust(245)]
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(nome, "\r\n".join(conteudo).encode("latin-1"))
+    return buf.getvalue()
+
+
+def test_salvar_cotacoes_idempotente_e_preserva_deslistada(tmp_path):
+    """Rodar o loader duas vezes não duplica linhas; empresa deslistada antiga permanece."""
+    df_dia1 = pd.DataFrame(
+        [
+            {"data": "2025-01-02", "ticker": "PETR4", "abertura": 35.0, "maxima": 36.0, "minima": 34.5, "fechamento": 35.5, "quantidade": 1000, "financeiro": 35500.0, "negocios": 100, "isin": "BRPETR"},
+            {"data": "2025-01-02", "ticker": "SAIR3", "abertura": 10.0, "maxima": 10.5, "minima": 9.8, "fechamento": 10.0, "quantidade": 500, "financeiro": 5000.0, "negocios": 50, "isin": "BRSAIR"},
+        ]
+    )
+    df_dia2 = pd.DataFrame(
+        [
+            {"data": "2025-01-03", "ticker": "PETR4", "abertura": 35.5, "maxima": 36.5, "minima": 35.0, "fechamento": 36.0, "quantidade": 1200, "financeiro": 43200.0, "negocios": 120, "isin": "BRPETR"},
+        ]
+    )
+
+    n1 = store.salvar_cotacoes_ano(df_dia1, 2025, data_dir=tmp_path)
+    assert n1 == 2
+    # Reexecução idempotente do mesmo dia
+    n1_rep = store.salvar_cotacoes_ano(df_dia1, 2025, data_dir=tmp_path)
+    assert n1_rep == 2
+    # Novo dia sem SAIR3 (saiu da bolsa) não apaga o histórico de SAIR3
+    n2 = store.salvar_cotacoes_ano(df_dia2, 2025, data_dir=tmp_path)
+    assert n2 == 3
+
+    lido = store.carregar_cotacoes(data_dir=tmp_path)
+    assert len(lido) == 3
+    assert set(lido["ticker"].unique()) == {"PETR4", "SAIR3"}
+    assert not lido.duplicated(["data", "ticker"]).any()
+
+    st = store.status_base(data_dir=tmp_path)
+    assert st["primeiro_pregao"] == "2025-01-02"
+    assert st["ultimo_pregao"] == "2025-01-03"
+    assert st["acoes"] == 2
+    assert st["anos"] == [2025]
+
+
+def test_baixar_dia_404_em_feriado_e_ignorado_e_em_dia_util_gera_erro(tmp_path, monkeypatch):
+    """404 em feriado oficial retorna status='feriado'; 404 em dia útil lança erro."""
+    res_feriado = store.baixar_e_salvar_dia(date(2025, 12, 25), data_dir=tmp_path)
+    assert res_feriado["status"] == "feriado"
+    assert res_feriado["linhas"] == 0
+
+    resp_404 = MagicMock(status_code=404, content=b"")
+    monkeypatch.setattr(store, "_baixar_zip", lambda url, timeout=120: resp_404)
+    with pytest.raises(store.CotahistIndisponivelError):
+        store.baixar_e_salvar_dia(date(2025, 3, 12), data_dir=tmp_path)
+
+
+def test_baixar_dia_valido_filtra_acoes_e_etfs_e_grava_parquet(tmp_path, monkeypatch):
+    zip_bytes = _zip_com_linhas(
+        [
+            _linha_cotahist("20250312", "PETR4", 10, "02", 36.5),
+            _linha_cotahist("20250312", "BOVA11", 10, "14", 125.0),
+            _linha_cotahist("20250312", "PETRC370", 70, "78", 1.2),  # opção → fora
+        ]
+    )
+    resp_ok = MagicMock(status_code=200, content=zip_bytes)
+    monkeypatch.setattr(store, "_baixar_zip", lambda url, timeout=120: resp_ok)
+
+    res = store.baixar_e_salvar_dia(date(2025, 3, 12), data_dir=tmp_path)
+    assert res["status"] == "ok"
+    assert res["linhas"] == 2
+    df = store.carregar_cotacoes(data_dir=tmp_path)
+    assert set(df["ticker"]) == {"PETR4", "BOVA11"}
+
+
+def test_carregar_base_exclui_tickers_em_quarentena(tmp_path):
+    datas = pd.bdate_range("2025-01-02", periods=5)
+    linhas = []
+    for d in datas:
+        for t, p in [("PETR4", 35.0), ("SUSP3", 10.0)]:
+            linhas.append(
+                {
+                    "data": d,
+                    "ticker": t,
+                    "abertura": p,
+                    "maxima": p * 1.01,
+                    "minima": p * 0.99,
+                    "fechamento": p,
+                    "quantidade": 10000,
+                    "financeiro": 10000 * p,
+                    "negocios": 100,
+                    "isin": "BR",
+                }
+            )
+    store.salvar_cotacoes_ano(pd.DataFrame(linhas), 2025, data_dir=tmp_path)
+    cdi = pd.Series(0.0005, index=datas)
+    base = store.carregar_base(
+        cdi_diario=cdi,
+        tickers_excluir={"SUSP3"},
+        data_dir=tmp_path,
+    )
+    assert list(base.tickers) == ["PETR4"]
+
+
+def test_get_cdi_diario_converte_percentual_para_decimal(monkeypatch):
+    rf._invalidate_cache()
+    idx = pd.to_datetime(["2025-01-02", "2025-01-03"])
+    fake_df = pd.DataFrame({"cdi": [0.045, 0.046]}, index=idx)
+    monkeypatch.setattr(rf.sgs, "get", lambda *a, **k: fake_df)
+
+    serie = rf.get_cdi_diario("2025-01-02", "2025-01-03")
+    assert len(serie) == 2
+    assert serie.iloc[0] == pytest.approx(0.00045)
+    assert serie.iloc[1] == pytest.approx(0.00046)
+    rf._invalidate_cache()
+
+
+def test_get_cdi_diario_fallback_quando_bcb_indisponivel(monkeypatch):
+    rf._invalidate_cache()
+    monkeypatch.setattr(rf.sgs, "get", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("offline")))
+    monkeypatch.setattr(rf, "get_selic_anual", lambda: 0.12)
+
+    serie = rf.get_cdi_diario("2025-01-02", "2025-01-08")
+    assert len(serie) == 5
+    esperado = (1.12 ** (1.0 / 252.0)) - 1.0
+    assert serie.iloc[0] == pytest.approx(esperado)
+    rf._invalidate_cache()

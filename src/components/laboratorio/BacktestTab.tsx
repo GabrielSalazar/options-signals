@@ -1,0 +1,606 @@
+'use client';
+
+import React, { useState } from 'react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  ArrowRight,
+  BarChart2,
+  Calendar,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Loader2,
+  Play,
+  SlidersHorizontal,
+  TrendingDown,
+  TrendingUp,
+} from 'lucide-react';
+import CurvaPatrimonio from '@/components/laboratorio/CurvaPatrimonio';
+import TabelaTrades from '@/components/laboratorio/TabelaTrades';
+import { useExecucao } from '@/hooks/useExecucao';
+import { fmtBrlBr, fmtFracaoPct, fmtNumeroBr } from '@/lib/laboratorio-api';
+import type {
+  ConfiguracaoSimulacao,
+  EstrategiaDefinicao,
+  LaboratorioStatus,
+  ResultadoBacktest,
+} from '@/types/laboratorio';
+
+interface BacktestTabProps {
+  estrategias: EstrategiaDefinicao[];
+  status: LaboratorioStatus | null;
+  config: ConfiguracaoSimulacao;
+  onChangeConfig: (nova: ConfiguracaoSimulacao) => void;
+  onSelecionarEstrategia: (id: string) => void;
+  onIrParaRobustez: () => void;
+}
+
+function subtrairAnos(isoFim: string, anos: number, isoMin: string | null): string {
+  const d = new Date(`${isoFim.slice(0, 10)}T12:00:00Z`);
+  if (Number.isNaN(d.getTime())) return isoFim;
+  d.setUTCFullYear(d.getUTCFullYear() - anos);
+  const candidato = d.toISOString().slice(0, 10);
+  if (isoMin && candidato < isoMin) return isoMin;
+  return candidato;
+}
+
+export default function BacktestTab({
+  estrategias,
+  status,
+  config,
+  onChangeConfig,
+  onSelecionarEstrategia,
+  onIrParaRobustez,
+}: BacktestTabProps) {
+  const [mostrarCustos, setMostrarCustos] = useState(false);
+  const { execucao, emAndamento, erro, iniciar, cancelar } = useExecucao<ResultadoBacktest>();
+
+  const semDados = !status || !status.ultimo_pregao || status.acoes === 0;
+  const specAtual = estrategias.find((e) => e.id === config.estrategia) ?? estrategias[0] ?? null;
+
+  const atualizarParametro = (nome: string, tipo: 'int' | 'float' | 'str', raw: string) => {
+    const proximo: Record<string, number | string> = { ...config.parametros };
+    if (tipo === 'str') {
+      proximo[nome] = raw.toUpperCase();
+    } else if (raw === '') {
+      proximo[nome] = 0;
+    } else {
+      const parsed = tipo === 'int' ? parseInt(raw, 10) : parseFloat(raw);
+      proximo[nome] = Number.isFinite(parsed) ? parsed : 0;
+    }
+    onChangeConfig({ ...config, parametros: proximo });
+  };
+
+  const aplicarAtalhoPeriodo = (anos: number | 'tudo') => {
+    const fim = status?.ultimo_pregao ?? config.fim;
+    const inicio =
+      anos === 'tudo'
+        ? (status?.primeiro_pregao ?? config.inicio)
+        : subtrairAnos(fim, anos, status?.primeiro_pregao ?? null);
+    onChangeConfig({ ...config, inicio, fim });
+  };
+
+  const handleExecutar = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (semDados || emAndamento) return;
+    void iniciar({
+      tipo: 'backtest',
+      estrategia: config.estrategia,
+      parametros: config.parametros,
+      inicio: config.inicio,
+      fim: config.fim,
+      capital: config.capital,
+      custos: config.custos,
+    });
+  };
+
+  const resultado = execucao?.status === 'concluida' ? execucao.resultado : null;
+  const zeroTrades = Boolean(resultado && resultado.metricas.trades === 0);
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      {/* Formulário dinâmico (4 cols) */}
+      <div className="lg:col-span-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+        <div className="text-xs font-extrabold uppercase tracking-wider text-dw-ink border-b border-slate-100 pb-2.5 flex items-center gap-2">
+          <SlidersHorizontal className="w-3.5 h-3.5 text-[#0F2440]" />
+          Configuração do Backtest
+        </div>
+
+        <form onSubmit={handleExecutar} className="space-y-4">
+          {/* Estratégia */}
+          <div>
+            <label htmlFor="lab-estrategia" className="block text-xs font-bold text-dw-ink mb-1">
+              Estratégia
+            </label>
+            <select
+              id="lab-estrategia"
+              value={config.estrategia}
+              onChange={(e) => onSelecionarEstrategia(e.target.value)}
+              className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-dw-ink"
+            >
+              {estrategias.map((est) => (
+                <option key={est.id} value={est.id}>
+                  {est.nome}
+                </option>
+              ))}
+            </select>
+            {specAtual && (
+              <p className="text-[11px] text-dw-ink/75 mt-1.5 leading-relaxed">
+                {specAtual.descricao}
+              </p>
+            )}
+          </div>
+
+          {/* Parâmetros dinâmicos da estratégia */}
+          {specAtual && specAtual.parametros.length > 0 && (
+            <div className="space-y-2.5 pt-1 border-t border-slate-100">
+              <div className="text-[11px] font-extrabold uppercase tracking-wider text-dw-ink/70">
+                Parâmetros da estratégia
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5">
+                {specAtual.parametros.map((p) => {
+                  const valor = config.parametros[p.nome] ?? p.padrao;
+                  return (
+                    <div key={p.nome}>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label
+                          htmlFor={`param-${p.nome}`}
+                          className="text-xs font-bold text-dw-ink"
+                        >
+                          {p.label}
+                        </label>
+                        {p.tipo !== 'str' && p.min != null && p.max != null && (
+                          <span className="text-[10px] font-mono text-dw-ink/60">
+                            {p.min}–{p.max}
+                          </span>
+                        )}
+                      </div>
+                      <input
+                        id={`param-${p.nome}`}
+                        type={p.tipo === 'str' ? 'text' : 'number'}
+                        min={p.tipo !== 'str' && p.min != null ? p.min : undefined}
+                        max={p.tipo !== 'str' && p.max != null ? p.max : undefined}
+                        step={p.passo ?? (p.tipo === 'float' ? 0.1 : 1)}
+                        value={String(valor)}
+                        onChange={(e) => atualizarParametro(p.nome, p.tipo, e.target.value)}
+                        className="w-full h-9 rounded-lg border border-slate-300 bg-slate-50 px-3 font-mono text-xs font-bold text-dw-ink focus:bg-white focus:border-blue-500 outline-none"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Período */}
+          <div className="space-y-2 pt-1 border-t border-slate-100">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-dw-ink flex items-center gap-1">
+                <Calendar className="w-3.5 h-3.5 text-blue-700" />
+                Período
+              </span>
+              <div className="flex items-center gap-1">
+                {([1, 2, 5, 'tudo'] as const).map((p) => (
+                  <button
+                    key={String(p)}
+                    type="button"
+                    onClick={() => aplicarAtalhoPeriodo(p)}
+                    className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-[10px] font-extrabold text-dw-ink"
+                  >
+                    {p === 'tudo' ? 'Tudo' : `${p}A`}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label htmlFor="lab-inicio" className="block text-[11px] font-semibold text-dw-ink/75 mb-1">
+                  Início
+                </label>
+                <input
+                  id="lab-inicio"
+                  type="date"
+                  value={config.inicio}
+                  onChange={(e) => onChangeConfig({ ...config, inicio: e.target.value })}
+                  className="w-full h-9 rounded-lg border border-slate-300 bg-slate-50 px-2.5 text-xs font-bold text-dw-ink"
+                />
+              </div>
+              <div>
+                <label htmlFor="lab-fim" className="block text-[11px] font-semibold text-dw-ink/75 mb-1">
+                  Fim
+                </label>
+                <input
+                  id="lab-fim"
+                  type="date"
+                  value={config.fim}
+                  onChange={(e) => onChangeConfig({ ...config, fim: e.target.value })}
+                  className="w-full h-9 rounded-lg border border-slate-300 bg-slate-50 px-2.5 text-xs font-bold text-dw-ink"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Capital inicial */}
+          <div>
+            <label htmlFor="lab-capital" className="block text-xs font-bold text-dw-ink mb-1">
+              Capital Inicial (R$)
+            </label>
+            <input
+              id="lab-capital"
+              type="number"
+              min={1000}
+              step={1000}
+              value={config.capital}
+              onChange={(e) =>
+                onChangeConfig({ ...config, capital: Number(e.target.value) || 100000 })
+              }
+              className="w-full h-9 rounded-lg border border-slate-300 bg-slate-50 px-3 font-mono text-xs font-bold text-dw-ink focus:bg-white focus:border-blue-500 outline-none"
+            />
+          </div>
+
+          {/* Custos B3 (expansível) */}
+          <div className="border-t border-slate-100 pt-2">
+            <button
+              type="button"
+              onClick={() => setMostrarCustos((v) => !v)}
+              className="w-full flex items-center justify-between text-xs font-bold text-dw-ink/80 hover:text-dw-ink"
+            >
+              <span>Custos operacionais e liquidez</span>
+              {mostrarCustos ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
+            </button>
+
+            {mostrarCustos && (
+              <div className="grid grid-cols-2 gap-2 mt-2.5">
+                <div>
+                  <label className="block text-[11px] font-semibold text-dw-ink/75 mb-1">
+                    Taxas B3 (%)
+                  </label>
+                  <input
+                    type="number"
+                    step={0.01}
+                    min={0}
+                    max={5}
+                    value={Number((config.custos.taxas_b3 * 100).toFixed(4))}
+                    onChange={(e) =>
+                      onChangeConfig({
+                        ...config,
+                        custos: {
+                          ...config.custos,
+                          taxas_b3: (parseFloat(e.target.value) || 0) / 100,
+                        },
+                      })
+                    }
+                    className="w-full h-8 rounded-lg border border-slate-300 bg-slate-50 px-2 font-mono text-xs font-bold text-dw-ink"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-dw-ink/75 mb-1">
+                    Corretagem (%)
+                  </label>
+                  <input
+                    type="number"
+                    step={0.01}
+                    min={0}
+                    max={5}
+                    value={Number((config.custos.corretagem * 100).toFixed(4))}
+                    onChange={(e) =>
+                      onChangeConfig({
+                        ...config,
+                        custos: {
+                          ...config.custos,
+                          corretagem: (parseFloat(e.target.value) || 0) / 100,
+                        },
+                      })
+                    }
+                    className="w-full h-8 rounded-lg border border-slate-300 bg-slate-50 px-2 font-mono text-xs font-bold text-dw-ink"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-dw-ink/75 mb-1">
+                    Slippage (%)
+                  </label>
+                  <input
+                    type="number"
+                    step={0.01}
+                    min={0}
+                    max={5}
+                    value={Number((config.custos.slippage * 100).toFixed(4))}
+                    onChange={(e) =>
+                      onChangeConfig({
+                        ...config,
+                        custos: {
+                          ...config.custos,
+                          slippage: (parseFloat(e.target.value) || 0) / 100,
+                        },
+                      })
+                    }
+                    className="w-full h-8 rounded-lg border border-slate-300 bg-slate-50 px-2 font-mono text-xs font-bold text-dw-ink"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-dw-ink/75 mb-1">
+                    Part. máx. vol (%)
+                  </label>
+                  <input
+                    type="number"
+                    step={1}
+                    min={1}
+                    max={100}
+                    value={Number((config.custos.participacao_max * 100).toFixed(2))}
+                    onChange={(e) =>
+                      onChangeConfig({
+                        ...config,
+                        custos: {
+                          ...config.custos,
+                          participacao_max: Math.max(0.01, (parseFloat(e.target.value) || 5) / 100),
+                        },
+                      })
+                    }
+                    className="w-full h-8 rounded-lg border border-slate-300 bg-slate-50 px-2 font-mono text-xs font-bold text-dw-ink"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="submit"
+            disabled={semDados || emAndamento}
+            className="w-full h-10 rounded-xl bg-[#0F2440] hover:bg-[#1a365d] disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 transition shadow-sm"
+          >
+            {emAndamento ? (
+              <Loader2 className="w-4 h-4 animate-spin" />
+            ) : (
+              <Play className="w-3.5 h-3.5" />
+            )}
+            {emAndamento ? 'Simulação em andamento…' : 'Executar Backtest'}
+          </button>
+        </form>
+      </div>
+
+      {/* Área de Resultados (8 cols) */}
+      <div className="lg:col-span-8 space-y-4">
+        {/* Estado: erro */}
+        {erro && (
+          <div
+            role="alert"
+            className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-900 flex items-start gap-2.5"
+          >
+            <AlertCircle className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-extrabold">Erro ao executar simulação</p>
+              <p className="mt-0.5 text-rose-800">{erro}</p>
+            </div>
+          </div>
+        )}
+
+        {/* Estado: na fila */}
+        {execucao?.status === 'na_fila' && (
+          <div
+            role="status"
+            className="rounded-2xl border border-blue-200 bg-blue-50/70 p-6 flex flex-wrap items-center justify-between gap-4"
+          >
+            <div className="flex items-center gap-3">
+              <Clock className="w-6 h-6 text-blue-700 animate-pulse" />
+              <div>
+                <p className="text-sm font-extrabold text-[#0F2440]">Simulação na fila</p>
+                <p className="text-xs text-dw-ink/80">
+                  Aguardando o worker disponível para processar a estratégia sobre o COTAHIST…
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={cancelar}
+              className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-dw-ink hover:bg-slate-50"
+            >
+              Parar acompanhamento
+            </button>
+          </div>
+        )}
+
+        {/* Estado: rodando */}
+        {execucao?.status === 'rodando' && (
+          <div
+            role="status"
+            className="rounded-2xl border border-blue-200 bg-white p-6 shadow-sm space-y-3"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <Loader2 className="w-5 h-5 text-[#0F2440] animate-spin" />
+                <div>
+                  <p className="text-sm font-extrabold text-dw-ink">Rodando backtest…</p>
+                  <p className="text-xs text-dw-ink/70">
+                    Simulando pregão a pregão com eventos corporativos, custos B3 e CDI no caixa
+                  </p>
+                </div>
+              </div>
+              <span className="font-mono text-xs font-extrabold text-[#0F2440]">
+                {Math.round((execucao.progresso || 0) * 100)}%
+              </span>
+            </div>
+            <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+              <div
+                className="h-full bg-[#0F2440] transition-all duration-300"
+                style={{ width: `${Math.max(10, Math.round((execucao.progresso || 0) * 100))}%` }}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Estado vazio inicial */}
+        {!resultado && !emAndamento && !erro && (
+          <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center shadow-sm space-y-2">
+            <BarChart2 className="w-10 h-10 text-slate-300 mx-auto" />
+            <div className="text-sm font-extrabold text-dw-ink">
+              {semDados
+                ? 'Carregue os dados COTAHIST para executar simulações'
+                : 'Configure a estratégia e clique em Executar Backtest'}
+            </div>
+            <p className="text-xs text-dw-ink/75 max-w-md mx-auto">
+              O motor executa exclusivamente na abertura seguinte ao sinal, aplica taxas, slippage,
+              proventos, desdobramentos e CDI diário no caixa livre.
+            </p>
+          </div>
+        )}
+
+        {/* Resultado concluído */}
+        {resultado && (
+          <>
+            {/* Estado obrigatório: zero trades */}
+            {zeroTrades && (
+              <div
+                role="status"
+                className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-950 flex items-start gap-2.5"
+              >
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-extrabold">Nenhuma operação encerrada no período</p>
+                  <p className="mt-0.5 text-amber-900/90">
+                    A estratégia não gerou trades fechados com esses parâmetros na janela selecionada (o capital permaneceu remunerado em CDI). Tente ampliar o período ou relaxar os filtros de entrada.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* Grid de 8 KPIs (todas as frações formatadas via fmtFracaoPct) */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="rounded-xl bg-[#0F2440] text-white p-4 shadow-sm">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-blue-200">
+                  Retorno Anual (CAGR)
+                </div>
+                <div
+                  className={`text-2xl font-extrabold tabular-nums mt-1 flex items-center gap-1 ${
+                    (resultado.metricas.retorno_anual ?? 0) >= 0
+                      ? 'text-emerald-300'
+                      : 'text-rose-300'
+                  }`}
+                >
+                  {(resultado.metricas.retorno_anual ?? 0) >= 0 ? (
+                    <TrendingUp className="w-4 h-4" />
+                  ) : (
+                    <TrendingDown className="w-4 h-4" />
+                  )}
+                  {fmtFracaoPct(resultado.metricas.retorno_anual, 1, true)}
+                </div>
+                <div className="text-[11px] text-blue-100/80 mt-0.5">
+                  CDI anual: {fmtFracaoPct(resultado.metricas.cdi_anual, 1)}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-dw-ink/70">
+                  Sharpe (sobre CDI)
+                </div>
+                <div className="text-2xl font-extrabold text-dw-ink tabular-nums mt-1">
+                  {fmtNumeroBr(resultado.metricas.sharpe, 2)}
+                </div>
+                <div className="text-[11px] text-dw-ink/70 mt-0.5">
+                  IC 90%: [{fmtNumeroBr(resultado.metricas.sharpe_ic90[0], 2)},{' '}
+                  {fmtNumeroBr(resultado.metricas.sharpe_ic90[1], 2)}]
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-dw-ink/70">
+                  Drawdown Máximo
+                </div>
+                <div className="text-2xl font-extrabold text-rose-700 tabular-nums mt-1">
+                  {fmtFracaoPct(resultado.metricas.drawdown_max, 1)}
+                </div>
+                <div className="text-[11px] text-dw-ink/70 mt-0.5">
+                  Calmar: {fmtNumeroBr(resultado.metricas.calmar, 2)}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-dw-ink/70">
+                  Patrimônio Final
+                </div>
+                <div className="text-xl font-extrabold text-dw-ink tabular-nums mt-1">
+                  {fmtBrlBr(resultado.patrimonio_final)}
+                </div>
+                <div className="text-[11px] text-dw-ink/70 mt-0.5">
+                  Total: {fmtFracaoPct(resultado.metricas.retorno_total, 1, true)}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
+                <div className="text-[11px] font-bold text-dw-ink/70">Operações · Acerto</div>
+                <div className="text-base font-extrabold text-dw-ink tabular-nums mt-0.5">
+                  {resultado.metricas.trades}{' '}
+                  <span className="text-xs font-bold text-emerald-700">
+                    ({fmtFracaoPct(resultado.metricas.acerto, 1)})
+                  </span>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
+                <div className="text-[11px] font-bold text-dw-ink/70">Fator de Lucro</div>
+                <div className="text-base font-extrabold text-dw-ink tabular-nums mt-0.5">
+                  {fmtNumeroBr(resultado.metricas.fator_lucro, 2)}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
+                <div className="text-[11px] font-bold text-dw-ink/70">Exposição · Vol.</div>
+                <div className="text-base font-extrabold text-dw-ink tabular-nums mt-0.5">
+                  {fmtFracaoPct(resultado.metricas.exposicao_media, 0)}{' '}
+                  <span className="text-xs font-semibold text-dw-ink/70">
+                    · {fmtFracaoPct(resultado.metricas.volatilidade, 1)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
+                <div className="text-[11px] font-bold text-dw-ink/70">Custos · Giro/ano</div>
+                <div className="text-base font-extrabold text-dw-ink tabular-nums mt-0.5">
+                  {fmtBrlBr(resultado.metricas.custos_totais)}{' '}
+                  <span className="text-xs font-semibold text-dw-ink/70">
+                    · {fmtNumeroBr(resultado.metricas.giro_anual, 1)}×
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* CTA para Robustez */}
+            <div className="rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-dw-ink">
+                <span className="font-extrabold text-[#0F2440]">Próximo passo recomendado:</span>{' '}
+                teste se este resultado sobrevive a custos em dobro, atraso de execução e walk-forward fora da amostra.
+              </div>
+              <button
+                type="button"
+                onClick={onIrParaRobustez}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F2440] text-white text-xs font-bold hover:bg-[#1a365d] transition"
+              >
+                Abrir teste de Robustez
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* Curva de patrimônio e Drawdown */}
+            <CurvaPatrimonio
+              curva={resultado.curva}
+              benchmarkNome={resultado.benchmark_nome}
+            />
+
+            {/* Tabela paginada de trades + CSV */}
+            <TabelaTrades trades={resultado.trades} estrategia={resultado.estrategia} />
+
+            {/* Aviso fixo */}
+            <p className="text-[11px] font-bold text-dw-ink/70 text-center pt-1">
+              {resultado.aviso}
+            </p>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

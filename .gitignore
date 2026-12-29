@@ -56,3 +56,6 @@ __pycache__/
 
 # claude config local
 .claude/
+
+# dados locais do laboratório de ações (Parquet COTAHIST / CDI / eventos)
+data/laboratorio/

@@ -12,12 +12,12 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import make_asgi_app
-from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
-from slowapi.util import get_remote_address
 
-from backend.api.routers import backtest, config, health, market, scan, signals
+from backend.api.limiter import limiter
+from backend.api.routers import backtest, config, health, laboratorio, market, scan, signals
 from backend.core.cache import redis_status
 from backend.core.logging_config import configure_logging
 from backend.services import scheduler, signal_service
@@ -101,7 +101,6 @@ async def lifespan(_app: FastAPI):
 def create_app() -> FastAPI:
     app = FastAPI(title="B3 Options Signals API", lifespan=lifespan)
 
-    limiter = Limiter(key_func=get_remote_address, default_limits=["200/minute"])
     app.state.limiter = limiter
     app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
     app.add_middleware(SlowAPIMiddleware)
@@ -121,6 +120,7 @@ def create_app() -> FastAPI:
     app.include_router(signals.router)
     app.include_router(scan.router)
     app.include_router(backtest.router)
+    app.include_router(laboratorio.router)
     app.include_router(market.router)
     app.include_router(config.router)
     return app
