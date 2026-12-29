@@ -281,6 +281,11 @@ def _serializar_metricas(m: dict[str, Any], retorno_total: float | None = None) 
         "trades": int(m.get("trades", 0)),
         "acerto": _f(m.get("acerto")),
         "fator_lucro": _f(m.get("fator_lucro")),
+        "expectativa": _f(m.get("expectativa")),
+        "expectativa_brl": _f(m.get("expectativa_brl")),
+        "ganho_medio": _f(m.get("ganho_medio")),
+        "perda_media": _f(m.get("perda_media")),
+        "payoff": _f(m.get("payoff")),
         "giro_anual": _f(m.get("giro_anual")),
         "exposicao_media": _f(m.get("exposicao_media")),
         "custos_totais": _f(m.get("custos_totais")),
@@ -686,6 +691,11 @@ def executar_backtest_lote_em_base(
                 "trades": trades_n,
                 "acerto": met_json["acerto"],
                 "fator_lucro": met_json["fator_lucro"],
+                "expectativa": met_json["expectativa"],
+                "expectativa_brl": met_json["expectativa_brl"],
+                "ganho_medio": met_json["ganho_medio"],
+                "perda_media": met_json["perda_media"],
+                "payoff": met_json["payoff"],
                 "exposicao_media": met_json["exposicao_media"],
                 "custos_totais": met_json["custos_totais"],
                 "total_operacoes_positivas": pos_n,
@@ -715,6 +725,11 @@ def executar_backtest_lote_em_base(
                 "trades": 0,
                 "acerto": None,
                 "fator_lucro": None,
+                "expectativa": None,
+                "expectativa_brl": None,
+                "ganho_medio": None,
+                "perda_media": None,
+                "payoff": None,
                 "exposicao_media": None,
                 "custos_totais": None,
                 "total_operacoes_positivas": 0,
@@ -763,6 +778,7 @@ def executar_backtest_lote_em_base(
     aprovadas_list = [r for r in resultados if r["status"] == "aprovada"]
     sharpes = [r["sharpe"] for r in resultados if r["sharpe"] is not None]
     retornos = [r["retorno_anual"] for r in resultados if r["retorno_anual"] is not None]
+    expectativas = [r["expectativa"] for r in resultados if r["expectativa"] is not None]
     melhor_item = max(
         (r for r in resultados if r["retorno_anual"] is not None),
         key=lambda r: float(r["retorno_anual"]),
@@ -793,6 +809,7 @@ def executar_backtest_lote_em_base(
             "cdi_anual": cdi_anual_periodo,
             "melhor_retorno_anual": _f(max(retornos)) if retornos else None,
             "melhor_sharpe": _f(max(sharpes)) if sharpes else None,
+            "melhor_expectativa": _f(max(expectativas)) if expectativas else None,
             "melhor_estrategia": melhor_item["nome"] if melhor_item else None,
         },
         "resumo_por_categoria": resumo_categorias,
@@ -1601,6 +1618,9 @@ def listar_aprovadas(
                             "trades": trades,
                             "acerto": _f(p_item.get("acerto")),
                             "fator_lucro": None,
+                            "expectativa": None,
+                            "expectativa_brl": None,
+                            "payoff": None,
                             "dsr": _f(p_item.get("dsr")),
                             "retorno_custos_dobro": _f(p_item.get("retorno_custos_dobro")),
                             "reserva_retorno_anual": res_ret,
@@ -1671,6 +1691,9 @@ def listar_aprovadas(
                         "trades": trades,
                         "acerto": _f(met.get("acerto")),
                         "fator_lucro": _f(met.get("fator_lucro")),
+                        "expectativa": _f(met.get("expectativa")),
+                        "expectativa_brl": _f(met.get("expectativa_brl")),
+                        "payoff": _f(met.get("payoff")),
                         "dsr": None,
                         "retorno_custos_dobro": ret_dobro,
                         "reserva_retorno_anual": _f(wf_oos.get("retorno_anual")) if isinstance(wf_oos, dict) else None,
@@ -1730,6 +1753,9 @@ def listar_aprovadas(
                             "trades": trades_n,
                             "acerto": _f(r_item.get("acerto")),
                             "fator_lucro": _f(r_item.get("fator_lucro")),
+                            "expectativa": _f(r_item.get("expectativa")),
+                            "expectativa_brl": _f(r_item.get("expectativa_brl")),
+                            "payoff": _f(r_item.get("payoff")),
                             "dsr": None,
                             "retorno_custos_dobro": None,
                             "reserva_retorno_anual": None,
@@ -1762,6 +1788,18 @@ def listar_aprovadas(
             excesso = _f(ret_anual - cdi_anual) if (ret_anual is not None and cdi_anual is not None) else None
             ic = met.get("sharpe_ic90") or [None, None]
             trades_n = int(met.get("trades") or 0)
+            exp_pct = _f(met.get("expectativa"))
+            exp_brl = _f(met.get("expectativa_brl"))
+            if exp_pct is None and trades_list:
+                rets = [_f(t.get("retorno")) for t in trades_list]
+                rets_ok = [r for r in rets if r is not None]
+                if rets_ok:
+                    exp_pct = _f(sum(rets_ok) / len(rets_ok))
+            if exp_brl is None and trades_list:
+                res_vals = [_f(t.get("resultado")) for t in trades_list]
+                res_ok = [v for v in res_vals if v is not None]
+                if res_ok:
+                    exp_brl = _f(sum(res_ok) / len(res_ok))
 
             itens_brutos.append(
                 {
@@ -1793,6 +1831,9 @@ def listar_aprovadas(
                         "trades": trades_n,
                         "acerto": _f(met.get("acerto")),
                         "fator_lucro": _f(met.get("fator_lucro")),
+                        "expectativa": exp_pct,
+                        "expectativa_brl": exp_brl,
+                        "payoff": _f(met.get("payoff")),
                         "dsr": None,
                         "retorno_custos_dobro": None,
                         "reserva_retorno_anual": None,

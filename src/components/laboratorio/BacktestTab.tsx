@@ -862,7 +862,9 @@ export default function BacktestTab({
                   Total: {fmtFracaoPct(resultado.metricas.retorno_total, 1, true)}
                 </div>
               </div>
+            </div>
 
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
                 <div className="text-[11px] font-bold text-dw-ink/70">Operações · Acerto</div>
                 <div className="text-base font-extrabold text-dw-ink tabular-nums mt-0.5">
@@ -870,6 +872,47 @@ export default function BacktestTab({
                   <span className="text-xs font-bold text-emerald-700">
                     ({fmtFracaoPct(resultado.metricas.acerto, 1)})
                   </span>
+                </div>
+              </div>
+
+              <div
+                className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm"
+                title="Expectativa matemática por operação = (Acerto × Ganho médio) − (Erro × Perda média)"
+              >
+                <div className="text-[11px] font-bold text-dw-ink/70">Expectativa Matemática</div>
+                <div
+                  className={`text-base font-extrabold tabular-nums mt-0.5 ${
+                    resultado.metricas.expectativa == null
+                      ? 'text-dw-ink'
+                      : resultado.metricas.expectativa > 0
+                        ? 'text-emerald-700'
+                        : resultado.metricas.expectativa < 0
+                          ? 'text-rose-700'
+                          : 'text-dw-ink'
+                  }`}
+                >
+                  {fmtFracaoPct(resultado.metricas.expectativa, 2, true)}{' '}
+                  {resultado.metricas.expectativa_brl != null && (
+                    <span className="text-xs font-semibold text-dw-ink/70">
+                      · {fmtBrlBr(resultado.metricas.expectativa_brl)}/op
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm">
+                <div className="text-[11px] font-bold text-dw-ink/70">Payoff · Ganho/Perda</div>
+                <div className="text-base font-extrabold text-dw-ink tabular-nums mt-0.5">
+                  {resultado.metricas.payoff != null
+                    ? `${fmtNumeroBr(resultado.metricas.payoff, 2)}×`
+                    : '—'}{' '}
+                  {(resultado.metricas.ganho_medio != null ||
+                    resultado.metricas.perda_media != null) && (
+                    <span className="text-xs font-semibold text-dw-ink/70">
+                      · {fmtFracaoPct(resultado.metricas.ganho_medio, 1, true)} /{' '}
+                      {fmtFracaoPct(resultado.metricas.perda_media, 1)}
+                    </span>
+                  )}
                 </div>
               </div>
 

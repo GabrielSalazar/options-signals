@@ -98,6 +98,11 @@ export interface BacktestMetricas {
   trades: number;
   acerto: number | null;
   fator_lucro: number | null;
+  expectativa?: number | null;
+  expectativa_brl?: number | null;
+  ganho_medio?: number | null;
+  perda_media?: number | null;
+  payoff?: number | null;
   giro_anual: number | null;
   exposicao_media: number | null;
   custos_totais: number | null;
@@ -159,6 +164,11 @@ export interface ResultadoBacktestLoteItem {
   trades: number;
   acerto: number | null;
   fator_lucro: number | null;
+  expectativa?: number | null;
+  expectativa_brl?: number | null;
+  ganho_medio?: number | null;
+  perda_media?: number | null;
+  payoff?: number | null;
   exposicao_media: number | null;
   custos_totais: number | null;
   total_operacoes_positivas: number;
@@ -191,6 +201,7 @@ export interface ResultadoBacktestLote {
     cdi_anual: number | null;
     melhor_retorno_anual: number | null;
     melhor_sharpe: number | null;
+    melhor_expectativa?: number | null;
     melhor_estrategia: string | null;
   };
   resumo_por_categoria: ResumoCategoriaLote[];
@@ -352,6 +363,9 @@ export interface MetricasOperacaoAprovada {
   trades: number;
   acerto: number | null; // fração decimal
   fator_lucro: number | null;
+  expectativa?: number | null; // fração decimal por operação
+  expectativa_brl?: number | null; // R$ médio por operação
+  payoff?: number | null;
   dsr: number | null;
   retorno_custos_dobro: number | null; // fração decimal
   reserva_retorno_anual: number | null; // fração decimal

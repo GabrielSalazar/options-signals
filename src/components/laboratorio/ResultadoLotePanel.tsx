@@ -11,7 +11,7 @@ import {
   ShieldCheck,
   TrendingUp,
 } from 'lucide-react';
-import { fmtDataBr, fmtFracaoPct, fmtNumeroBr } from '@/lib/laboratorio-api';
+import { fmtBrlBr, fmtDataBr, fmtFracaoPct, fmtNumeroBr } from '@/lib/laboratorio-api';
 import type {
   ResultadoBacktestLote,
   ResultadoBacktestLoteItem,
@@ -25,7 +25,28 @@ interface ResultadoLotePanelProps {
 }
 
 type FiltroStatusLote = 'todas' | 'aprovada' | 'reprovada';
-type OrdenacaoLote = 'ranking' | 'retorno' | 'sharpe' | 'drawdown' | 'acerto';
+type OrdenacaoLote = 'ranking' | 'retorno' | 'sharpe' | 'drawdown' | 'acerto' | 'expectativa';
+
+function tooltipExpectativa(r: ResultadoBacktestLoteItem): string {
+  if (r.expectativa == null) {
+    return 'Expectativa matemática indisponível (sem operações encerradas).';
+  }
+  const partes = [
+    `Expectativa matemática por operação: ${fmtFracaoPct(r.expectativa, 2, true)}`,
+  ];
+  if (r.expectativa_brl != null) {
+    partes.push(`${fmtBrlBr(r.expectativa_brl)}/op`);
+  }
+  if (r.ganho_medio != null || r.perda_media != null) {
+    partes.push(
+      `Ganho médio ${fmtFracaoPct(r.ganho_medio, 2, true)} · Perda média ${fmtFracaoPct(r.perda_media, 2)}`
+    );
+  }
+  if (r.payoff != null) {
+    partes.push(`Payoff ${fmtNumeroBr(r.payoff, 2)}×`);
+  }
+  return `${partes.join(' · ')} — Fórmula: (Acerto × Ganho médio) − (Erro × Perda média)`;
+}
 
 export function gerarCsvLote(itens: ResultadoBacktestLoteItem[]): string {
   const cab = [
@@ -42,6 +63,9 @@ export function gerarCsvLote(itens: ResultadoBacktestLoteItem[]): string {
     'drawdown_max_pct',
     'trades',
     'acerto_pct',
+    'expectativa_pct',
+    'expectativa_brl',
+    'payoff',
     'fator_lucro',
     'motivo',
   ];
@@ -59,6 +83,9 @@ export function gerarCsvLote(itens: ResultadoBacktestLoteItem[]): string {
     r.drawdown_max != null ? (r.drawdown_max * 100).toFixed(2) : '',
     String(r.trades),
     r.acerto != null ? (r.acerto * 100).toFixed(1) : '',
+    r.expectativa != null ? (r.expectativa * 100).toFixed(2) : '',
+    r.expectativa_brl != null ? r.expectativa_brl.toFixed(2) : '',
+    r.payoff != null ? r.payoff.toFixed(2) : '',
     r.fator_lucro != null ? r.fator_lucro.toFixed(2) : '',
     r.motivos.join(' | ').replace(/;/g, ','),
   ]);
@@ -105,6 +132,8 @@ export default function ResultadoLotePanel({
       copia.sort((a, b) => (b.drawdown_max ?? -999) - (a.drawdown_max ?? -999));
     } else if (ordenacao === 'acerto') {
       copia.sort((a, b) => (b.acerto ?? -999) - (a.acerto ?? -999));
+    } else if (ordenacao === 'expectativa') {
+      copia.sort((a, b) => (b.expectativa ?? -999) - (a.expectativa ?? -999));
     }
     return copia;
   }, [resultado.resultados, statusFiltro, categoriaFiltro, busca, ordenacao]);
@@ -333,6 +362,7 @@ export default function ResultadoLotePanel({
               <option value="sharpe">Maior Sharpe</option>
               <option value="drawdown">Menor Drawdown</option>
               <option value="acerto">Maior Acerto</option>
+              <option value="expectativa">Maior Expectativa</option>
             </select>
 
             <button
@@ -359,6 +389,12 @@ export default function ResultadoLotePanel({
                 <th className="py-2.5 px-2 text-right">Drawdown</th>
                 <th className="py-2.5 px-2 text-right">Trades</th>
                 <th className="py-2.5 px-2 text-right">Acerto</th>
+                <th
+                  className="py-2.5 px-2 text-right whitespace-nowrap"
+                  title="Expectativa matemática por operação = (Acerto × Ganho médio) − (Erro × Perda média)"
+                >
+                  Expectativa
+                </th>
                 <th className="py-2.5 px-2 text-right">Ações</th>
               </tr>
             </thead>
@@ -411,6 +447,20 @@ export default function ResultadoLotePanel({
                   </td>
                   <td className="py-2 px-2 text-right font-mono">{r.trades}</td>
                   <td className="py-2 px-2 text-right font-mono">{fmtFracaoPct(r.acerto, 1)}</td>
+                  <td
+                    title={tooltipExpectativa(r)}
+                    className={`py-2 px-2 text-right font-mono whitespace-nowrap ${
+                      r.expectativa == null
+                        ? 'text-dw-ink/60'
+                        : r.expectativa > 0
+                          ? 'text-emerald-700 font-bold'
+                          : r.expectativa < 0
+                            ? 'text-rose-700 font-bold'
+                            : 'text-dw-ink'
+                    }`}
+                  >
+                    {fmtFracaoPct(r.expectativa, 2, true)}
+                  </td>
                   <td className="py-2 px-2 text-right">
                     <div className="inline-flex items-center gap-2">
                       <button

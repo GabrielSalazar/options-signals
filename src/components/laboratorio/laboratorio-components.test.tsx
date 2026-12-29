@@ -406,6 +406,11 @@ describe('Componentes do Laboratório de Ações', () => {
         trades: 15,
         acerto: 0.6,
         fator_lucro: 2.1,
+        expectativa: 0.0185,
+        expectativa_brl: 185.5,
+        ganho_medio: 0.045,
+        perda_media: -0.021,
+        payoff: 2.14,
         giro_anual: 2.0,
         exposicao_media: 0.7,
         custos_totais: 450,
@@ -978,6 +983,11 @@ describe('Componentes do Laboratório de Ações', () => {
           trades: 42,
           acerto: 0.55,
           fator_lucro: 1.8,
+          expectativa: 0.0142,
+          expectativa_brl: 142.5,
+          ganho_medio: 0.041,
+          perda_media: -0.0185,
+          payoff: 2.22,
           exposicao_media: 0.7,
           custos_totais: 850,
           total_operacoes_positivas: 23,
@@ -1006,6 +1016,11 @@ describe('Componentes do Laboratório de Ações', () => {
           trades: 50,
           acerto: 0.45,
           fator_lucro: 0.9,
+          expectativa: -0.0035,
+          expectativa_brl: -35.0,
+          ganho_medio: 0.02,
+          perda_media: -0.0227,
+          payoff: 0.88,
           exposicao_media: 0.4,
           custos_totais: 1100,
           total_operacoes_positivas: 0,
@@ -1034,6 +1049,11 @@ describe('Componentes do Laboratório de Ações', () => {
           trades: 0,
           acerto: null,
           fator_lucro: null,
+          expectativa: null,
+          expectativa_brl: null,
+          ganho_medio: null,
+          perda_media: null,
+          payoff: null,
           exposicao_media: null,
           custos_totais: null,
           total_operacoes_positivas: 0,
@@ -1116,9 +1136,15 @@ describe('Componentes do Laboratório de Ações', () => {
     fireEvent.change(ordSel, { target: { value: 'sharpe' } });
     fireEvent.change(ordSel, { target: { value: 'drawdown' } });
     fireEvent.change(ordSel, { target: { value: 'acerto' } });
+    fireEvent.change(ordSel, { target: { value: 'expectativa' } });
+    expect(screen.getByText('+1,42%')).toBeInTheDocument();
+    expect(screen.getByText('-0,35%')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'CSV' }));
-    expect(gerarCsvLote(resLote.resultados)).toContain('tendencia;Rompimento de Donchian 20/10');
+    const csvLote = gerarCsvLote(resLote.resultados);
+    expect(csvLote).toContain('expectativa_pct;expectativa_brl;payoff');
+    expect(csvLote).toContain('tendencia;Rompimento de Donchian 20/10');
+    expect(csvLote).toContain('1.42;142.50;2.22');
 
     // Ações por linha: Robustez e Abrir
     fireEvent.click(screen.getAllByRole('button', { name: /Robustez/i })[0]);

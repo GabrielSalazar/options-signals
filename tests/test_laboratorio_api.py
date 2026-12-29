@@ -771,12 +771,20 @@ def test_execucao_backtest_lote_inteiro_e_por_categorias_integra_aprovadas(tmp_p
     assert res["resumo"]["total_acoes_universo"] == 10
     assert len(res["resumo_por_categoria"]) == 1
     assert res["resumo_por_categoria"][0]["familia"] == "Referência"
+    for item in res["resultados"]:
+        assert "expectativa" in item
+        assert "expectativa_brl" in item
+        assert "payoff" in item
+        if item["trades"] > 0:
+            assert item["expectativa"] is not None
+            assert item["expectativa_brl"] is not None
 
     # Aprovadas do lote aparecem automaticamente em GET /laboratorio/aprovadas
     aprov = client.get("/laboratorio/aprovadas").json()
     assert aprov["resumo"]["total_aprovadas"] == res["resumo"]["aprovadas"]
     if res["resumo"]["aprovadas"] > 0:
         assert aprov["itens"][0]["nivel_rigor"] == "Backtest em Lote (> CDI)"
+        assert "expectativa" in aprov["itens"][0]["metricas"]
 
     # 2. Modo "todas" com subset explícito via estrategias_ids
     r_sub = client.post(

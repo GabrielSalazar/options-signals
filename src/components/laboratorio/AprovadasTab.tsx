@@ -88,6 +88,7 @@ export function gerarCsvAprovadas(itens: OperacaoAprovadaItem[]): string {
     'drawdown_max_pct',
     'trades',
     'acerto_pct',
+    'expectativa_pct',
     'fator_lucro',
     'dsr',
     'parametros',
@@ -109,6 +110,7 @@ export function gerarCsvAprovadas(itens: OperacaoAprovadaItem[]): string {
     item.metricas.drawdown_max != null ? (item.metricas.drawdown_max * 100).toFixed(2) : '',
     String(item.metricas.trades),
     item.metricas.acerto != null ? (item.metricas.acerto * 100).toFixed(1) : '',
+    item.metricas.expectativa != null ? (item.metricas.expectativa * 100).toFixed(2) : '',
     item.metricas.fator_lucro != null ? item.metricas.fator_lucro.toFixed(2) : '',
     item.metricas.dsr != null ? item.metricas.dsr.toFixed(3) : '',
     JSON.stringify(item.parametros).replace(/;/g, ','),
@@ -630,6 +632,11 @@ export default function AprovadasTab({
                                 true
                               )}
                         </div>
+                        {item.origem === 'backtest' && item.metricas.expectativa != null && (
+                          <div className="text-[10px] text-dw-ink/65">
+                            Expectativa: {fmtFracaoPct(item.metricas.expectativa, 2, true)}
+                          </div>
+                        )}
                         {item.origem !== 'backtest' &&
                           item.metricas.retorno_custos_dobro != null && (
                             <div className="text-[10px] text-dw-ink/65">

@@ -15,6 +15,21 @@ def resumo(res: Resultado, cdi_diario: pd.Series, sementes: int = 500) -> dict:
     dd = (p / p.cummax() - 1).min()
     t = res.trades["resultado"]
     ganhos, perdas = t[t > 0], t[t <= 0]
+    if len(t):
+        base_aloc = res.trades["preco_medio"] * res.trades["quantidade"]
+        r_tr = (t / base_aloc.where(base_aloc > 0)).dropna()
+        r_ganhos, r_perdas = r_tr[r_tr > 0], r_tr[r_tr <= 0]
+        ganho_medio = float(r_ganhos.mean()) if len(r_ganhos) else np.nan
+        perda_media = float(r_perdas.mean()) if len(r_perdas) else np.nan
+        payoff = (
+            float(ganho_medio / -perda_media)
+            if (len(r_ganhos) and len(r_perdas) and perda_media < 0)
+            else np.nan
+        )
+        expectativa = float(r_tr.mean()) if len(r_tr) else np.nan
+        expectativa_brl = float(t.mean())
+    else:
+        ganho_medio = perda_media = payoff = expectativa = expectativa_brl = np.nan
     lo, hi = _intervalo_sharpe(exc.values, sementes)
     giro = (res.ordens["quantidade"].abs() * res.ordens["preco"]).sum() / p.mean() / anos
     return {
@@ -23,6 +38,8 @@ def resumo(res: Resultado, cdi_diario: pd.Series, sementes: int = 500) -> dict:
         "drawdown_max": dd, "calmar": cagr / -dd if dd < 0 else np.nan, "trades": len(t),
         "acerto": len(ganhos) / len(t) if len(t) else np.nan,
         "fator_lucro": ganhos.sum() / -perdas.sum() if perdas.sum() < 0 else np.nan,
+        "expectativa": expectativa, "expectativa_brl": expectativa_brl,
+        "ganho_medio": ganho_medio, "perda_media": perda_media, "payoff": payoff,
         "giro_anual": giro, "exposicao_media": res.exposicao.mean(), "custos_totais": res.ordens["custo"].sum(),
     }
 
