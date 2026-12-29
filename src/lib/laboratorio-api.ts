@@ -3,10 +3,14 @@ import type {
   CriarExecucaoPayload,
   EstrategiaDefinicao,
   ExecucaoResposta,
+  IndicadorDefinicao,
+  LaboratorioAprovadasResposta,
   LaboratorioMercado,
   LaboratorioStatus,
+  OrigemAprovacao,
   ResultadoBacktest,
   ResultadoRobustez,
+  ResultadoTriagem,
 } from '@/types/laboratorio';
 
 const BRL_FMT = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -32,6 +36,22 @@ export async function fetchLaboratorioEstrategias(): Promise<EstrategiaDefinicao
   return data;
 }
 
+export async function fetchLaboratorioIndicadores(): Promise<IndicadorDefinicao[]> {
+  const { data } = await api.get<IndicadorDefinicao[]>('/laboratorio/indicadores');
+  return data;
+}
+
+export async function fetchLaboratorioAprovadas(filtros?: {
+  origem?: OrigemAprovacao;
+  min_trades?: number;
+  limite?: number;
+}): Promise<LaboratorioAprovadasResposta> {
+  const { data } = await api.get<LaboratorioAprovadasResposta>('/laboratorio/aprovadas', {
+    params: filtros,
+  });
+  return data;
+}
+
 export async function criarExecucaoLaboratorio(
   payload: CriarExecucaoPayload
 ): Promise<{ id: string }> {
@@ -40,7 +60,7 @@ export async function criarExecucaoLaboratorio(
 }
 
 export async function fetchExecucaoLaboratorio<
-  T = ResultadoBacktest | ResultadoRobustez,
+  T = ResultadoBacktest | ResultadoRobustez | ResultadoTriagem,
 >(id: string): Promise<ExecucaoResposta<T>> {
   const { data } = await api.get<ExecucaoResposta<T>>(
     `/laboratorio/execucoes/${encodeURIComponent(id)}`

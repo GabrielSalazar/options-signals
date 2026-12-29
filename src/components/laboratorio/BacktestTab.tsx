@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
   ArrowRight,
+  Award,
   BarChart2,
   Calendar,
   ChevronDown,
@@ -12,6 +13,7 @@ import {
   Clock,
   Loader2,
   Play,
+  Search,
   SlidersHorizontal,
   TrendingDown,
   TrendingUp,
@@ -34,6 +36,8 @@ interface BacktestTabProps {
   onChangeConfig: (nova: ConfiguracaoSimulacao) => void;
   onSelecionarEstrategia: (id: string) => void;
   onIrParaRobustez: () => void;
+  onIrParaAprovadas?: () => void;
+  onExecucaoConcluida?: () => void;
 }
 
 function subtrairAnos(isoFim: string, anos: number, isoMin: string | null): string {
@@ -52,12 +56,69 @@ export default function BacktestTab({
   onChangeConfig,
   onSelecionarEstrategia,
   onIrParaRobustez,
+  onIrParaAprovadas,
+  onExecucaoConcluida,
 }: BacktestTabProps) {
   const [mostrarCustos, setMostrarCustos] = useState(false);
+  const [familiaFiltro, setFamiliaFiltro] = useState<string>('Todas');
+  const [busca, setBusca] = useState<string>('');
   const { execucao, emAndamento, erro, iniciar, cancelar } = useExecucao<ResultadoBacktest>();
+  const ultimoNotificadoRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (
+      execucao?.status === 'concluida' &&
+      execucao.id &&
+      ultimoNotificadoRef.current !== execucao.id
+    ) {
+      ultimoNotificadoRef.current = execucao.id;
+      onExecucaoConcluida?.();
+    }
+  }, [execucao?.id, execucao?.status, onExecucaoConcluida]);
 
   const semDados = !status || !status.ultimo_pregao || status.acoes === 0;
   const specAtual = estrategias.find((e) => e.id === config.estrategia) ?? estrategias[0] ?? null;
+  const estrategiaIndisponivel = Boolean(specAtual && !specAtual.disponivel);
+
+  const familias = useMemo(() => {
+    const unicas = Array.from(new Set(estrategias.map((e) => e.familia)));
+    return ['Todas', ...unicas];
+  }, [estrategias]);
+
+  const estrategiasFiltradas = useMemo(() => {
+    const q = busca.trim().toLowerCase();
+    return estrategias.filter((e) => {
+      if (familiaFiltro !== 'Todas' && e.familia !== familiaFiltro) return false;
+      if (!q) return true;
+      return (
+        e.nome.toLowerCase().includes(q) ||
+        e.id.toLowerCase().includes(q) ||
+        e.familia.toLowerCase().includes(q) ||
+        String(e.numero) === q.replace(/^#/, '')
+      );
+    });
+  }, [estrategias, familiaFiltro, busca]);
+
+  const grupos = useMemo(() => {
+    const mapa = new Map<string, EstrategiaDefinicao[]>();
+    for (const e of estrategiasFiltradas) {
+      const lista = mapa.get(e.familia) ?? [];
+      lista.push(e);
+      mapa.set(e.familia, lista);
+    }
+    // Garante que a estratégia selecionada permaneça acessível no <select> mesmo se filtrada
+    if (specAtual && !estrategiasFiltradas.some((e) => e.id === specAtual.id)) {
+      const lista = mapa.get(specAtual.familia) ?? [];
+      lista.unshift(specAtual);
+      mapa.set(specAtual.familia, lista);
+    }
+    return Array.from(mapa.entries());
+  }, [estrategiasFiltradas, specAtual]);
+
+  const totalDisponiveis = useMemo(
+    () => estrategias.filter((e) => e.disponivel).length,
+    [estrategias]
+  );
 
   const atualizarParametro = (nome: string, tipo: 'int' | 'float' | 'str', raw: string) => {
     const proximo: Record<string, number | string> = { ...config.parametros };
@@ -83,7 +144,7 @@ export default function BacktestTab({
 
   const handleExecutar = (e: React.FormEvent) => {
     e.preventDefault();
-    if (semDados || emAndamento) return;
+    if (semDados || emAndamento || estrategiaIndisponivel) return;
     void iniciar({
       tipo: 'backtest',
       estrategia: config.estrategia,
@@ -97,18 +158,73 @@ export default function BacktestTab({
 
   const resultado = execucao?.status === 'concluida' ? execucao.resultado : null;
   const zeroTrades = Boolean(resultado && resultado.metricas.trades === 0);
+  const aprovadaNoBacktest = Boolean(
+    resultado &&
+      resultado.metricas.trades >= 1 &&
+      resultado.metricas.retorno_anual != null &&
+      resultado.metricas.cdi_anual != null &&
+      resultado.metricas.retorno_anual > resultado.metricas.cdi_anual &&
+      resultado.metricas.sharpe != null &&
+      resultado.metricas.sharpe > 0
+  );
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
       {/* Formulário dinâmico (4 cols) */}
       <div className="lg:col-span-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-        <div className="text-xs font-extrabold uppercase tracking-wider text-dw-ink border-b border-slate-100 pb-2.5 flex items-center gap-2">
-          <SlidersHorizontal className="w-3.5 h-3.5 text-[#0F2440]" />
-          Configuração do Backtest
+        <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+          <div className="text-xs font-extrabold uppercase tracking-wider text-dw-ink flex items-center gap-2">
+            <SlidersHorizontal className="w-3.5 h-3.5 text-[#0F2440]" />
+            Configuração do Backtest
+          </div>
+          {estrategias.length > 0 && (
+            <span className="text-[10px] font-mono font-bold text-dw-ink/65">
+              {totalDisponiveis}/{estrategias.length} ativas
+            </span>
+          )}
         </div>
 
         <form onSubmit={handleExecutar} className="space-y-4">
-          {/* Estratégia */}
+          {/* Filtro por família + busca (para navegar facilmente pelas 100 estratégias) */}
+          {estrategias.length > 6 && (
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label htmlFor="lab-familia" className="block text-[11px] font-bold text-dw-ink/75 mb-1">
+                  Família
+                </label>
+                <select
+                  id="lab-familia"
+                  value={familiaFiltro}
+                  onChange={(e) => setFamiliaFiltro(e.target.value)}
+                  className="w-full h-8 rounded-lg border border-slate-300 bg-slate-50 px-2 text-[11px] font-bold text-dw-ink"
+                >
+                  {familias.map((fam) => (
+                    <option key={fam} value={fam}>
+                      {fam}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="lab-busca" className="block text-[11px] font-bold text-dw-ink/75 mb-1">
+                  Buscar (# ou nome)
+                </label>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2 top-2" />
+                  <input
+                    id="lab-busca"
+                    type="text"
+                    value={busca}
+                    onChange={(e) => setBusca(e.target.value)}
+                    placeholder="Ex: RSI, 12, VWAP"
+                    className="w-full h-8 rounded-lg border border-slate-300 bg-slate-50 pl-7 pr-2 text-[11px] font-semibold text-dw-ink focus:bg-white focus:border-blue-500 outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Estratégia (agrupada por família, vinda 100% do registro) */}
           <div>
             <label htmlFor="lab-estrategia" className="block text-xs font-bold text-dw-ink mb-1">
               Estratégia
@@ -119,16 +235,40 @@ export default function BacktestTab({
               onChange={(e) => onSelecionarEstrategia(e.target.value)}
               className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-dw-ink"
             >
-              {estrategias.map((est) => (
-                <option key={est.id} value={est.id}>
-                  {est.nome}
-                </option>
+              {grupos.map(([fam, itens]) => (
+                <optgroup key={fam} label={fam}>
+                  {itens.map((est) => (
+                    <option key={est.id} value={est.id}>
+                      #{String(est.numero).padStart(2, '0')} · {est.nome} [{est.fase}]
+                      {est.disponivel ? '' : ' (aguarda dados)'}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </select>
+
             {specAtual && (
-              <p className="text-[11px] text-dw-ink/75 mt-1.5 leading-relaxed">
-                {specAtual.descricao}
-              </p>
+              <div className="mt-2 space-y-1.5">
+                <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                  <span className="px-2 py-0.5 rounded-full bg-slate-100 text-dw-ink font-extrabold">
+                    #{specAtual.numero} · {specAtual.familia}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-blue-100 text-blue-900 font-extrabold">
+                    Fase {specAtual.fase}
+                  </span>
+                  {specAtual.indicadores.length > 0 && (
+                    <span className="text-dw-ink/65 font-mono">
+                      Ind.: {specAtual.indicadores.join(', ')}
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-dw-ink/75 leading-relaxed">{specAtual.descricao}</p>
+                {estrategiaIndisponivel && (
+                  <div className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-2 text-[11px] text-amber-950 font-semibold">
+                    Indisponível no momento: {specAtual.motivo_indisponivel}
+                  </div>
+                )}
+              </div>
             )}
           </div>
 
@@ -144,10 +284,7 @@ export default function BacktestTab({
                   return (
                     <div key={p.nome}>
                       <div className="flex items-center justify-between gap-2 mb-1">
-                        <label
-                          htmlFor={`param-${p.nome}`}
-                          className="text-xs font-bold text-dw-ink"
-                        >
+                        <label htmlFor={`param-${p.nome}`} className="text-xs font-bold text-dw-ink">
                           {p.label}
                         </label>
                         {p.tipo !== 'str' && p.min != null && p.max != null && (
@@ -248,85 +385,64 @@ export default function BacktestTab({
               className="w-full flex items-center justify-between text-xs font-bold text-dw-ink/80 hover:text-dw-ink"
             >
               <span>Custos operacionais e liquidez</span>
-              {mostrarCustos ? (
-                <ChevronUp className="w-3.5 h-3.5" />
-              ) : (
-                <ChevronDown className="w-3.5 h-3.5" />
-              )}
+              {mostrarCustos ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
             </button>
 
             {mostrarCustos && (
               <div className="grid grid-cols-2 gap-2 mt-2.5">
                 <div>
-                  <label className="block text-[11px] font-semibold text-dw-ink/75 mb-1">
-                    Taxas B3 (%)
-                  </label>
+                  <label className="block text-[11px] font-semibold text-dw-ink/75 mb-1">Taxas B3 (%)</label>
                   <input
                     type="number"
-                    step={0.01}
+                    step="any"
                     min={0}
                     max={5}
                     value={Number((config.custos.taxas_b3 * 100).toFixed(4))}
                     onChange={(e) =>
                       onChangeConfig({
                         ...config,
-                        custos: {
-                          ...config.custos,
-                          taxas_b3: (parseFloat(e.target.value) || 0) / 100,
-                        },
+                        custos: { ...config.custos, taxas_b3: (parseFloat(e.target.value) || 0) / 100 },
                       })
                     }
                     className="w-full h-8 rounded-lg border border-slate-300 bg-slate-50 px-2 font-mono text-xs font-bold text-dw-ink"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-dw-ink/75 mb-1">
-                    Corretagem (%)
-                  </label>
+                  <label className="block text-[11px] font-semibold text-dw-ink/75 mb-1">Corretagem (%)</label>
                   <input
                     type="number"
-                    step={0.01}
+                    step="any"
                     min={0}
                     max={5}
                     value={Number((config.custos.corretagem * 100).toFixed(4))}
                     onChange={(e) =>
                       onChangeConfig({
                         ...config,
-                        custos: {
-                          ...config.custos,
-                          corretagem: (parseFloat(e.target.value) || 0) / 100,
-                        },
+                        custos: { ...config.custos, corretagem: (parseFloat(e.target.value) || 0) / 100 },
                       })
                     }
                     className="w-full h-8 rounded-lg border border-slate-300 bg-slate-50 px-2 font-mono text-xs font-bold text-dw-ink"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-dw-ink/75 mb-1">
-                    Slippage (%)
-                  </label>
+                  <label className="block text-[11px] font-semibold text-dw-ink/75 mb-1">Slippage (%)</label>
                   <input
                     type="number"
-                    step={0.01}
+                    step="any"
                     min={0}
                     max={5}
                     value={Number((config.custos.slippage * 100).toFixed(4))}
                     onChange={(e) =>
                       onChangeConfig({
                         ...config,
-                        custos: {
-                          ...config.custos,
-                          slippage: (parseFloat(e.target.value) || 0) / 100,
-                        },
+                        custos: { ...config.custos, slippage: (parseFloat(e.target.value) || 0) / 100 },
                       })
                     }
                     className="w-full h-8 rounded-lg border border-slate-300 bg-slate-50 px-2 font-mono text-xs font-bold text-dw-ink"
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-dw-ink/75 mb-1">
-                    Part. máx. vol (%)
-                  </label>
+                  <label className="block text-[11px] font-semibold text-dw-ink/75 mb-1">Part. máx. vol (%)</label>
                   <input
                     type="number"
                     step={1}
@@ -351,14 +467,10 @@ export default function BacktestTab({
 
           <button
             type="submit"
-            disabled={semDados || emAndamento}
+            disabled={semDados || emAndamento || estrategiaIndisponivel}
             className="w-full h-10 rounded-xl bg-[#0F2440] hover:bg-[#1a365d] disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center justify-center gap-2 transition shadow-sm"
           >
-            {emAndamento ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Play className="w-3.5 h-3.5" />
-            )}
+            {emAndamento ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
             {emAndamento ? 'Simulação em andamento…' : 'Executar Backtest'}
           </button>
         </form>
@@ -366,7 +478,6 @@ export default function BacktestTab({
 
       {/* Área de Resultados (8 cols) */}
       <div className="lg:col-span-8 space-y-4">
-        {/* Estado: erro */}
         {erro && (
           <div
             role="alert"
@@ -380,7 +491,6 @@ export default function BacktestTab({
           </div>
         )}
 
-        {/* Estado: na fila */}
         {execucao?.status === 'na_fila' && (
           <div
             role="status"
@@ -405,12 +515,8 @@ export default function BacktestTab({
           </div>
         )}
 
-        {/* Estado: rodando */}
         {execucao?.status === 'rodando' && (
-          <div
-            role="status"
-            className="rounded-2xl border border-blue-200 bg-white p-6 shadow-sm space-y-3"
-          >
+          <div role="status" className="rounded-2xl border border-blue-200 bg-white p-6 shadow-sm space-y-3">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <Loader2 className="w-5 h-5 text-[#0F2440] animate-spin" />
@@ -434,14 +540,13 @@ export default function BacktestTab({
           </div>
         )}
 
-        {/* Estado vazio inicial */}
         {!resultado && !emAndamento && !erro && (
           <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center shadow-sm space-y-2">
             <BarChart2 className="w-10 h-10 text-slate-300 mx-auto" />
             <div className="text-sm font-extrabold text-dw-ink">
               {semDados
                 ? 'Carregue os dados COTAHIST para executar simulações'
-                : 'Configure a estratégia e clique em Executar Backtest'}
+                : 'Escolha uma das estratégias do catálogo e clique em Executar Backtest'}
             </div>
             <p className="text-xs text-dw-ink/75 max-w-md mx-auto">
               O motor executa exclusivamente na abertura seguinte ao sinal, aplica taxas, slippage,
@@ -450,10 +555,41 @@ export default function BacktestTab({
           </div>
         )}
 
-        {/* Resultado concluído */}
         {resultado && (
           <>
-            {/* Estado obrigatório: zero trades */}
+            {aprovadaNoBacktest && (
+              <div
+                role="status"
+                className="rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-xs text-emerald-950 flex flex-wrap items-center justify-between gap-3"
+              >
+                <div className="flex items-start gap-2.5">
+                  <Award className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-extrabold">
+                      Aprovada no Backtest · registrada automaticamente na aba Aprovadas
+                    </p>
+                    <p className="mt-0.5 text-emerald-900/90">
+                      Superou o CDI do período com Sharpe positivo ({fmtNumeroBr(resultado.metricas.sharpe, 2)}) em{' '}
+                      {resultado.metricas.trades} operação(ões).
+                      {resultado.metricas.trades < 30
+                        ? ' Atenção: amostra abaixo de 30 trades — valide na aba Robustez.'
+                        : ' Recomenda-se validar na aba Robustez.'}
+                    </p>
+                  </div>
+                </div>
+                {onIrParaAprovadas && (
+                  <button
+                    type="button"
+                    onClick={onIrParaAprovadas}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold transition"
+                  >
+                    Ver na aba Aprovadas
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            )}
+
             {zeroTrades && (
               <div
                 role="status"
@@ -469,7 +605,6 @@ export default function BacktestTab({
               </div>
             )}
 
-            {/* Grid de 8 KPIs (todas as frações formatadas via fmtFracaoPct) */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="rounded-xl bg-[#0F2440] text-white p-4 shadow-sm">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-blue-200">
@@ -477,9 +612,7 @@ export default function BacktestTab({
                 </div>
                 <div
                   className={`text-2xl font-extrabold tabular-nums mt-1 flex items-center gap-1 ${
-                    (resultado.metricas.retorno_anual ?? 0) >= 0
-                      ? 'text-emerald-300'
-                      : 'text-rose-300'
+                    (resultado.metricas.retorno_anual ?? 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'
                   }`}
                 >
                   {(resultado.metricas.retorno_anual ?? 0) >= 0 ? (
@@ -569,7 +702,6 @@ export default function BacktestTab({
               </div>
             </div>
 
-            {/* CTA para Robustez */}
             <div className="rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
               <div className="text-xs text-dw-ink">
                 <span className="font-extrabold text-[#0F2440]">Próximo passo recomendado:</span>{' '}
@@ -585,19 +717,10 @@ export default function BacktestTab({
               </button>
             </div>
 
-            {/* Curva de patrimônio e Drawdown */}
-            <CurvaPatrimonio
-              curva={resultado.curva}
-              benchmarkNome={resultado.benchmark_nome}
-            />
-
-            {/* Tabela paginada de trades + CSV */}
+            <CurvaPatrimonio curva={resultado.curva} benchmarkNome={resultado.benchmark_nome} />
             <TabelaTrades trades={resultado.trades} estrategia={resultado.estrategia} />
 
-            {/* Aviso fixo */}
-            <p className="text-[11px] font-bold text-dw-ink/70 text-center pt-1">
-              {resultado.aviso}
-            </p>
+            <p className="text-[11px] font-bold text-dw-ink/70 text-center pt-1">{resultado.aviso}</p>
           </>
         )}
       </div>

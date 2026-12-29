@@ -4,7 +4,19 @@ Itens pendentes priorizados. Referência cruzada: plano da Camada PUCK
 (`docs/superpowers/plans/2026-07-02-puck-adaptacao-motor.md`) e comparação com o
 documento **OPÇÕES B3 v8.2 "ZERO NOISE"** (`docs/OPCOES_B3_v2_Documentacao.docx`).
 
-Última atualização: 2026-07-03.
+Última atualização: 2026-12-28.
+
+---
+
+## Laboratório de Ações B3 (Fase 2 concluída — itens pendentes de Fase D externa)
+
+- **Concluído (Fases 1 e 2 — Tarefas 0 a 12):**
+  - Motor de ações sem look-ahead (`backend/backtest_acoes/`), parser COTAHIST oficial com filtro streaming em bytes, Parquet anual sincronizado via bucket privado `laboratorio-cotacoes` no Supabase Storage (5 anos `2022–2026`), CDI diário do BCB, eventos corporativos desajustados (`eventos_corporativos`, 6.587 registros), filtro de choques sistêmicos na quarentena, adaptador causal dos indicadores do projeto (`adaptador.py`), registro dos **100 indicadores** (`registro.py`), catálogo das **100 estratégias** (`catalogo_estrategias.py`, 95 executáveis imediatamente), protocolo anti-overfitting de **Triagem** (`triagem.py` com Deflated Sharpe Ratio, custos em dobro, estabilidade de vizinhos, agrupamento por correlação > 70% e reserva fora da amostra) e tela `/laboratorio` com 4 abas (**Mercado**, **Backtest**, **Robustez**, **Triagem (100)**).
+- **Pendente (5 estratégias de Fase D aguardando fontes externas):**
+  - `#79 VWAP desde o balanço` e `#95 Após o balanço`: requerem histórico oficial de datas de divulgação de balanços trimestrais (ITR/DFP CVM).
+  - `#94 Antes de data ex`: requer histórico de datas de **anúncio** de proventos (o `yfinance` fornece apenas a data ex).
+  - `#96 Dividendos com qualidade` e `#97 Valor com momentum`: requerem séries históricas de lucro líquido e patrimônio líquido (DFP/ITR CVM).
+- **Escala operacional opcional:** quando o volume de simulações crescer, ativar `LABORATORIO_EXTERNAL_WORKER=1` no Railway e subir o serviço secundário `python -m backend.services.laboratorio_worker` com ≥ 1 GB RAM.
 
 ---
 

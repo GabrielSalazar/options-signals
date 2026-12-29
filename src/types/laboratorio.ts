@@ -45,10 +45,25 @@ export interface ParametroEstrategia {
 }
 
 export interface EstrategiaDefinicao {
+  numero: number;
   id: string;
   nome: string;
+  familia: string;
+  fase: 'Pronta' | 'B' | 'C' | 'D';
+  indicadores: number[];
   descricao: string;
+  disponivel: boolean;
+  motivo_indisponivel: string | null;
   parametros: ParametroEstrategia[];
+}
+
+export interface IndicadorDefinicao {
+  numero: number;
+  id: string;
+  nome: string;
+  familia: string;
+  padrao: string;
+  aquecimento: number;
 }
 
 export interface CustosConfig {
@@ -58,13 +73,13 @@ export interface CustosConfig {
   participacao_max: number;
 }
 
-export type TipoExecucao = 'backtest' | 'robustez';
+export type TipoExecucao = 'backtest' | 'robustez' | 'triagem';
 export type StatusExecucao = 'na_fila' | 'rodando' | 'concluida' | 'falhou';
 
 export interface CriarExecucaoPayload {
   tipo: TipoExecucao;
   estrategia: string;
-  parametros: Record<string, number | string>;
+  parametros: Record<string, unknown>;
   inicio: string;
   fim: string;
   capital: number;
@@ -165,7 +180,74 @@ export interface ResultadoRobustez {
   aviso: string;
 }
 
-export interface ExecucaoResposta<T = ResultadoBacktest | ResultadoRobustez> {
+export type StatusPlacarTriagem =
+  | 'aprovada'
+  | 'reprovada_reserva'
+  | 'eliminada_correlacao'
+  | 'reprovada_selecao'
+  | 'indisponivel';
+
+export interface PlacarTriagemItem {
+  numero: number;
+  id: string;
+  nome: string;
+  familia: string;
+  fase: string;
+  status: StatusPlacarTriagem;
+  cluster: number | null;
+  motivos: string[];
+  retorno_anual: number | null;
+  retorno_custos_dobro: number | null;
+  sharpe: number | null;
+  sharpe_ic90: [number | null, number | null];
+  dsr: number | null;
+  drawdown_max: number | null;
+  trades: number;
+  acerto: number | null;
+  estavel_vizinhos: boolean | null;
+  reserva: {
+    retorno_anual: number | null;
+    cdi_anual: number | null;
+    sharpe: number | null;
+    drawdown_max: number | null;
+    trades: number;
+  } | null;
+}
+
+export interface ResultadoTriagem {
+  tipo: 'triagem';
+  periodo_selecao: { inicio: string; fim: string; pregoes: number };
+  periodo_reserva: { inicio: string; fim: string; pregoes: number };
+  parametros_triagem: {
+    min_trades: number;
+    dsr_min: number;
+    correlacao_max: number;
+    tentativas_contabilizadas: number;
+    sharpe_nulo_esperado: number | null;
+  };
+  referencias: {
+    cdi_anual_selecao: number | null;
+    cdi_anual_reserva: number | null;
+    bova11_anual_selecao: number | null;
+    aleatoria_retorno_anual: number | null;
+    aleatoria_sharpe: number | null;
+  };
+  resumo: {
+    total_catalogo: number;
+    avaliadas: number;
+    indisponiveis: number;
+    passaram_selecao: number;
+    finalistas_pos_correlacao: number;
+    aprovadas_reserva: number;
+  };
+  placar: PlacarTriagemItem[];
+  ativos_quarentena?: string[];
+  aviso: string;
+}
+
+export interface ExecucaoResposta<
+  T = ResultadoBacktest | ResultadoRobustez | ResultadoTriagem,
+> {
   id: string;
   tipo: TipoExecucao;
   estrategia: string;
@@ -185,4 +267,77 @@ export interface ConfiguracaoSimulacao {
   fim: string;
   capital: number;
   custos: CustosConfig;
+}
+
+export type OrigemAprovacao = 'triagem' | 'robustez' | 'backtest';
+
+export interface AtivoDestaqueAprovada {
+  ticker: string;
+  trades: number;
+  acerto: number | null; // fração decimal
+  resultado_total: number | null; // R$
+}
+
+export interface MetricasOperacaoAprovada {
+  retorno_anual: number | null; // fração decimal
+  retorno_total: number | null; // fração decimal
+  cdi_anual: number | null; // fração decimal
+  excesso_cdi: number | null; // fração decimal
+  sharpe: number | null;
+  sharpe_ic90: [number | null, number | null];
+  drawdown_max: number | null; // fração decimal
+  calmar: number | null;
+  trades: number;
+  acerto: number | null; // fração decimal
+  fator_lucro: number | null;
+  dsr: number | null;
+  retorno_custos_dobro: number | null; // fração decimal
+  reserva_retorno_anual: number | null; // fração decimal
+  reserva_sharpe: number | null;
+}
+
+export interface OperacaoAprovadaItem {
+  id: string;
+  execucao_id: string;
+  origem: OrigemAprovacao;
+  nivel_rigor: string;
+  estrategia_id: string;
+  numero: number;
+  nome: string;
+  familia: string;
+  fase: string;
+  parametros: Record<string, number | string>;
+  inicio: string;
+  fim: string;
+  capital: number;
+  concluida_em: string | null;
+  amostra_reduzida: boolean;
+  motivos_aprovacao: string[];
+  metricas: MetricasOperacaoAprovada;
+  total_operacoes_positivas: number;
+  total_operacoes_negativas: number;
+  top_ativos: AtivoDestaqueAprovada[];
+  ultimas_operacoes: TradeRegistro[];
+}
+
+export interface LaboratorioAprovadasResumo {
+  total_execucoes_concluidas: number;
+  total_aprovadas: number;
+  por_triagem: number;
+  por_robustez: number;
+  por_backtest: number;
+  estrategias_unicas: number;
+  melhor_sharpe: number | null;
+  melhor_retorno_anual: number | null;
+}
+
+export interface LaboratorioAprovadasResposta {
+  resumo: LaboratorioAprovadasResumo;
+  criterios: {
+    triagem: string;
+    robustez: string;
+    backtest: string;
+  };
+  itens: OperacaoAprovadaItem[];
+  aviso: string;
 }

@@ -1,9 +1,10 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
+  ArrowRight,
   CheckCircle2,
   Clock,
   HelpCircle,
@@ -40,6 +41,8 @@ interface RobustezTabProps {
   estrategias: EstrategiaDefinicao[];
   status: LaboratorioStatus | null;
   config: ConfiguracaoSimulacao;
+  onIrParaAprovadas?: () => void;
+  onExecucaoConcluida?: () => void;
 }
 
 const VEREDICTO_ESTILO = {
@@ -60,8 +63,26 @@ const VEREDICTO_ESTILO = {
   },
 } as const;
 
-export default function RobustezTab({ estrategias, status, config }: RobustezTabProps) {
+export default function RobustezTab({
+  estrategias,
+  status,
+  config,
+  onIrParaAprovadas,
+  onExecucaoConcluida,
+}: RobustezTabProps) {
   const { execucao, emAndamento, erro, iniciar, cancelar } = useExecucao<ResultadoRobustez>();
+  const ultimoNotificadoRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (
+      execucao?.status === 'concluida' &&
+      execucao.id &&
+      ultimoNotificadoRef.current !== execucao.id
+    ) {
+      ultimoNotificadoRef.current = execucao.id;
+      onExecucaoConcluida?.();
+    }
+  }, [execucao?.id, execucao?.status, onExecucaoConcluida]);
   const semDados = !status || !status.ultimo_pregao || status.acoes === 0;
   const specAtual = estrategias.find((e) => e.id === config.estrategia);
 
@@ -213,6 +234,18 @@ export default function RobustezTab({ estrategias, status, config }: RobustezTab
                     <li key={m}>{m}</li>
                   ))}
                 </ul>
+                {resultado.veredicto.status === 'Resistiu' && onIrParaAprovadas && (
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={onIrParaAprovadas}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold transition"
+                    >
+                      Ver na aba Aprovadas
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })()}

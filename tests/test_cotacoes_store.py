@@ -206,3 +206,104 @@ def test_get_cdi_diario_fallback_quando_bcb_indisponivel(monkeypatch):
     esperado = (1.12 ** (1.0 / 252.0)) - 1.0
     assert serie.iloc[0] == pytest.approx(esperado)
     rf._invalidate_cache()
+
+
+def test_cotacoes_store_storage_erros_filtros_e_cli(tmp_path, monkeypatch):
+    import sys
+
+    # 1. Feriados anteriores a 2021 (SP 25/01 e 09/07) + normalização de frame vazio/parcial
+    f2020 = store.feriados_b3(2020)
+    assert date(2020, 1, 25) in f2020 and date(2020, 7, 9) in f2020
+    assert store._normalizar_frame(pd.DataFrame()).empty
+    df_min = pd.DataFrame(
+        [{"data": "2025-01-02", "ticker": "petr4", "abertura": 35, "maxima": 36, "minima": 34, "fechamento": 35.5, "financeiro": 1000}]
+    )
+    norm = store._normalizar_frame(df_min)
+    assert list(norm["ticker"]) == ["PETR4"] and int(norm["negocios"].iloc[0]) == 0
+
+    # 2. _gravar_parquet_atomico limpa .tmp em falha
+    def _boom(*a, **k):
+        raise OSError("disco cheio")
+
+    monkeypatch.setattr(pd.DataFrame, "to_parquet", _boom)
+    with pytest.raises(OSError):
+        store._gravar_parquet_atomico(norm, tmp_path / "fail.parquet")
+    monkeypatch.undo()
+
+    # 3. _garantir_bucket_storage cria bucket ausente + enviar_parquet_para_storage ok & erro
+    arq_ok = tmp_path / "cotacoes_2025.parquet"
+    store.salvar_cotacoes_ano(norm, 2025, data_dir=tmp_path, sincronizar_storage=False)
+
+    sb_mock = MagicMock()
+    sb_mock.storage.list_buckets.return_value = []
+    monkeypatch.setattr(store, "get_supabase", lambda: sb_mock)
+    assert store.enviar_parquet_para_storage(arq_ok) is True
+    sb_mock.storage.create_bucket.assert_called_once()
+    sb_mock.storage.from_.return_value.upload.assert_called_once()
+
+    sb_mock.storage.from_.return_value.upload.side_effect = RuntimeError("storage erro")
+    assert store.enviar_parquet_para_storage(arq_ok) is False
+    assert store.enviar_parquet_para_storage(tmp_path / "inexistente.parquet") is False
+
+    # 4. hidratar_parquets_do_storage com erro e cache hit
+    sb_err = MagicMock()
+    sb_err.storage.from_.return_value.list.side_effect = RuntimeError("list erro")
+    monkeypatch.setattr(store, "get_supabase", lambda: sb_err)
+    assert store.hidratar_parquets_do_storage(data_dir=tmp_path / "vazio", forcar=True) == 0
+
+    # 5. _ler_zip_acoes_e_etfs sem tipo 01 lança LayoutInvalido; só opções retorna vazio
+    from backend.backtest_acoes.dados.cotahist import LayoutInvalido
+
+    zip_invalido = _zip_com_linhas(["00COTAHIST.2025"])
+    with pytest.raises(LayoutInvalido):
+        store._ler_zip_acoes_e_etfs(zip_invalido)
+    zip_so_op = _zip_com_linhas([_linha_cotahist("20250312", "PETRC370", 70, "78", 1.2)])
+    assert store._ler_zip_acoes_e_etfs(zip_so_op).empty
+
+    # 6. baixar_e_salvar_ano (200 e 500) + baixar_e_salvar_dia (500)
+    zip_ok = _zip_com_linhas([_linha_cotahist("20250312", "PETR4", 10, "02", 36.5)])
+    monkeypatch.setattr(store, "get_supabase", lambda: None)
+    monkeypatch.setattr(store, "_baixar_zip", lambda url, timeout=120: MagicMock(status_code=200, content=zip_ok))
+    assert store.baixar_e_salvar_ano(2025, data_dir=tmp_path) >= 1
+
+    monkeypatch.setattr(store, "_baixar_zip", lambda url, timeout=120: MagicMock(status_code=503, content=b""))
+    with pytest.raises(store.CotahistIndisponivelError):
+        store.baixar_e_salvar_ano(2025, data_dir=tmp_path)
+    with pytest.raises(store.CotahistIndisponivelError):
+        store.baixar_e_salvar_dia(date(2025, 3, 12), data_dir=tmp_path)
+
+    # 7. carregar_cotacoes com filtro de ano sem correspondência, arquivo com nome fora do padrão e status vazio
+    assert store.carregar_cotacoes(inicio="2020-01-01", fim="2020-12-31", data_dir=tmp_path).empty
+    assert store.carregar_cotacoes(inicio="2026-01-01", fim="2026-12-31", data_dir=tmp_path).empty
+    vazio_dir = tmp_path / "parq_vazio"
+    vazio_dir.mkdir()
+    pd.DataFrame(columns=store.COLUNAS_PARQUET).to_parquet(vazio_dir / "cotacoes_extra.parquet", index=False)
+    st_v = store.status_base(data_dir=vazio_dir)
+    assert st_v["acoes"] == 0 and st_v["ultimo_pregao"] is None
+    assert store.carregar_cotacoes(data_dir=vazio_dir).empty
+
+    # 8. carregar_base sem dados e com todos excluídos
+    with pytest.raises(FileNotFoundError):
+        store.carregar_base(data_dir=tmp_path / "nada")
+    with pytest.raises(ValueError, match="quarentena"):
+        store.carregar_base(tickers_excluir={"PETR4"}, data_dir=tmp_path)
+
+    # 9. CLI todos os modos (--enviar-storage, --dia, --ano, --anos, default)
+    monkeypatch.setattr(store, "enviar_parquet_para_storage", lambda p: True)
+    monkeypatch.setattr(sys, "argv", ["prog", "--enviar-storage", "--data-dir", str(tmp_path)])
+    store._cli()
+
+    monkeypatch.setattr(store, "baixar_e_salvar_dia", lambda d, data_dir=None: {"status": "ok"})
+    monkeypatch.setattr(sys, "argv", ["prog", "--dia", "2025-03-12", "--data-dir", str(tmp_path)])
+    store._cli()
+
+    monkeypatch.setattr(store, "baixar_e_salvar_ano", lambda a, data_dir=None: 10)
+    monkeypatch.setattr(sys, "argv", ["prog", "--ano", "2025", "--data-dir", str(tmp_path)])
+    store._cli()
+
+    monkeypatch.setattr(store, "baixar_e_salvar_ano", lambda a, data_dir=None: (_ for _ in ()).throw(RuntimeError("x")) if a % 2 else 5)
+    monkeypatch.setattr(sys, "argv", ["prog", "--anos", "2", "--data-dir", str(tmp_path)])
+    store._cli()
+
+    monkeypatch.setattr(sys, "argv", ["prog", "--data-dir", str(tmp_path)])
+    store._cli()

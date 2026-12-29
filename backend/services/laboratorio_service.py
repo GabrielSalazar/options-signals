@@ -1,4 +1,4 @@
-"""Serviço do Laboratório de Ações: registro de estratégias, fila, execução e snapshot diário.
+"""Serviço do Laboratório de Ações: catálogo de 100 estratégias/indicadores, fila, backtest, robustez e triagem.
 
 Invariantes do contrato (Seção 5 do plano):
 - TODAS as métricas percentuais são devolvidas como fração decimal (ex.: 0.123 = 12,3%).
@@ -20,7 +20,6 @@ import re
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -28,11 +27,17 @@ from typing import Any, Callable
 import numpy as np
 import pandas as pd
 
-from backend.backtest_acoes import estrategias as est
+from backend.backtest_acoes.catalogo_estrategias import (
+    CATALOGO_ESTRATEGIAS,
+    instanciar_estrategia,
+    listar_catalogo_estrategias,
+)
 from backend.backtest_acoes.dados.base import Base
 from backend.backtest_acoes.leitura import preco_volume as pv
+from backend.backtest_acoes.leitura.registro import listar_indicadores as listar_catalogo_indicadores
 from backend.backtest_acoes.metricas import resumo
 from backend.backtest_acoes.motor import Custos, rodar
+from backend.backtest_acoes.triagem import executar_triagem
 from backend.backtest_acoes.validacao import estresse, walk_forward
 from backend.services import cotacoes_store, eventos_store
 from backend.services.supabase_client import get_supabase
@@ -52,6 +57,10 @@ SIMPLIFICACOES_MOTOR = [
 ]
 
 _TICKER_RE = re.compile(r"^[A-Z]{4,5}[0-9]{1,2}$")
+_FASES_VALIDAS = {"Pronta", "B", "C", "D"}
+
+# Alias para compatibilidade com chamadores existentes
+ESTRATEGIAS = CATALOGO_ESTRATEGIAS
 
 
 class FilaCheiaError(RuntimeError):
@@ -61,101 +70,6 @@ class FilaCheiaError(RuntimeError):
 class ExecucaoNaoEncontradaError(KeyError):
     """Lançada quando uma execução solicitada não existe."""
 
-
-@dataclass(frozen=True)
-class ParametroSpec:
-    nome: str
-    label: str
-    tipo: str  # "int" | "float" | "str"
-    min: float | int | None
-    max: float | int | None
-    padrao: Any
-    passo: float | int | None = None
-
-    def para_dict(self) -> dict[str, Any]:
-        return {
-            "nome": self.nome,
-            "label": self.label,
-            "tipo": self.tipo,
-            "min": self.min,
-            "max": self.max,
-            "padrao": self.padrao,
-            "passo": self.passo,
-        }
-
-
-@dataclass(frozen=True)
-class EstrategiaSpec:
-    id: str
-    nome: str
-    descricao: str
-    classe: type
-    parametros: tuple[ParametroSpec, ...]
-    grade_wf: dict[str, list[Any]]
-
-    def para_dict(self) -> dict[str, Any]:
-        return {
-            "id": self.id,
-            "nome": self.nome,
-            "descricao": self.descricao,
-            "parametros": [p.para_dict() for p in self.parametros],
-        }
-
-
-ESTRATEGIAS: dict[str, EstrategiaSpec] = {
-    "tendencia": EstrategiaSpec(
-        id="tendencia",
-        nome="Tendência (Rompimento Donchian)",
-        descricao="Compra rompimentos da máxima do canal acima da média longa, com stop inicial em ATR.",
-        classe=est.Tendencia,
-        parametros=(
-            ParametroSpec("canal", "Canal de entrada (pregões)", "int", 5, 120, 20, 1),
-            ParametroSpec("saida", "Canal de saída (pregões)", "int", 2, 60, 10, 1),
-            ParametroSpec("longa", "Média longa (pregões)", "int", 50, 300, 200, 10),
-            ParametroSpec("max_posicoes", "Máx. posições simultâneas", "int", 1, 30, 10, 1),
-            ParametroSpec("stop_atr", "Stop inicial (× ATR)", "float", 0.5, 10.0, 3.0, 0.5),
-            ParametroSpec("volume_min", "Volume relativo mínimo (0 = desativado)", "float", 0.0, 5.0, 0.0, 0.25),
-        ),
-        grade_wf={"canal": [15, 20, 40], "saida": [5, 10]},
-    ),
-    "reversao_media": EstrategiaSpec(
-        id="reversao_media",
-        nome="Reversão à Média (RSI Curto)",
-        descricao="Compra ações acima da média longa com RSI curto sobrevendido e encerra quando o RSI normaliza.",
-        classe=est.ReversaoMedia,
-        parametros=(
-            ParametroSpec("n_rsi", "Período do RSI", "int", 2, 14, 2, 1),
-            ParametroSpec("entrada", "RSI máximo de entrada", "float", 1.0, 40.0, 10.0, 1.0),
-            ParametroSpec("saida", "RSI de saída", "float", 40.0, 95.0, 60.0, 5.0),
-            ParametroSpec("longa", "Média longa (pregões)", "int", 50, 300, 200, 10),
-            ParametroSpec("max_posicoes", "Máx. posições simultâneas", "int", 1, 30, 10, 1),
-        ),
-        grade_wf={"entrada": [5.0, 10.0, 15.0], "saida": [55.0, 70.0]},
-    ),
-    "momentum": EstrategiaSpec(
-        id="momentum",
-        nome="Momentum Mensal",
-        descricao="Seleciona mensalmente as ações com maior retorno acumulado na janela, pulando o último mês.",
-        classe=est.Momentum,
-        parametros=(
-            ParametroSpec("janela", "Janela de retorno (pregões)", "int", 60, 300, 252, 21),
-            ParametroSpec("pular", "Pregões recentes a pular", "int", 0, 63, 21, 1),
-            ParametroSpec("n_acoes", "Quantidade de ações", "int", 1, 30, 10, 1),
-        ),
-        grade_wf={"janela": [126, 252], "n_acoes": [5, 10, 15]},
-    ),
-    "comprar_e_manter": EstrategiaSpec(
-        id="comprar_e_manter",
-        nome="Comprar e Manter (Referência)",
-        descricao="Mantém posição comprada contínua em um único ativo ou ETF (ex.: BOVA11) como referência.",
-        classe=est.ComprarEManter,
-        parametros=(
-            ParametroSpec("ticker", "Ticker B3 (ex.: BOVA11, PETR4)", "str", 4, 8, "BOVA11", None),
-            ParametroSpec("peso", "Alocação do capital (fração)", "float", 0.1, 1.0, 0.99, 0.05),
-        ),
-        grade_wf={"peso": [0.99]},
-    ),
-}
 
 # Store em memória (fallback quando Supabase não está configurado ou em testes)
 _MEM_LOCK = threading.Lock()
@@ -170,7 +84,11 @@ def _limpar_fila_memoria() -> None:
 
 
 def listar_estrategias() -> list[dict[str, Any]]:
-    return [spec.para_dict() for spec in ESTRATEGIAS.values()]
+    return listar_catalogo_estrategias()
+
+
+def listar_indicadores() -> list[dict[str, Any]]:
+    return listar_catalogo_indicadores()
 
 
 def _f(v: Any) -> float | None:
@@ -184,13 +102,63 @@ def _f(v: Any) -> float | None:
     return val if math.isfinite(val) else None
 
 
+def validar_parametros_triagem(params: dict[str, Any] | None) -> dict[str, Any]:
+    """Valida parâmetros da Triagem em lote (Tarefa 12) com erros claros em PT-BR."""
+    p = params or {}
+    fases_raw = p.get("fases", ["Pronta", "B", "C", "D"])
+    if not isinstance(fases_raw, list) or not fases_raw:
+        raise ValueError("Parâmetro 'fases' deve ser uma lista não vazia entre: Pronta, B, C, D.")
+    fases = [str(f) for f in fases_raw]
+    invalidas = sorted(set(fases) - _FASES_VALIDAS)
+    if invalidas:
+        raise ValueError(f"Fase(s) inválida(s) na triagem: {', '.join(invalidas)}.")
+
+    dias_reserva = int(p.get("dias_reserva", 504))
+    if dias_reserva < 60 or dias_reserva > 1008:
+        raise ValueError("Parâmetro 'dias_reserva' deve estar entre 60 e 1008 pregões.")
+
+    min_trades = int(p.get("min_trades", 30))
+    if min_trades < 5 or min_trades > 200:
+        raise ValueError("Parâmetro 'min_trades' deve estar entre 5 e 200.")
+
+    dsr_min = float(p.get("dsr_min", 0.95))
+    if not math.isfinite(dsr_min) or dsr_min < 0.5 or dsr_min > 0.999:
+        raise ValueError("Parâmetro 'dsr_min' deve estar entre 0,50 e 0,999.")
+
+    correlacao_max = float(p.get("correlacao_max", 0.70))
+    if not math.isfinite(correlacao_max) or correlacao_max < 0.2 or correlacao_max > 0.99:
+        raise ValueError("Parâmetro 'correlacao_max' deve estar entre 0,20 e 0,99.")
+
+    estrategias_ids = p.get("estrategias_ids")
+    if estrategias_ids is not None:
+        if not isinstance(estrategias_ids, list) or not estrategias_ids:
+            raise ValueError("Parâmetro 'estrategias_ids' deve ser uma lista não vazia.")
+        desconhecidas = [sid for sid in estrategias_ids if sid not in CATALOGO_ESTRATEGIAS]
+        if desconhecidas:
+            raise ValueError(f"Estratégia(s) desconhecida(s) na triagem: {', '.join(desconhecidas[:5])}.")
+
+    return {
+        "fases": fases,
+        "dias_reserva": dias_reserva,
+        "min_trades": min_trades,
+        "dsr_min": dsr_min,
+        "correlacao_max": correlacao_max,
+        "testar_vizinhos": bool(p.get("testar_vizinhos", True)),
+        "estrategias_ids": estrategias_ids,
+    }
+
+
 def validar_parametros_estrategia(estrategia_id: str, params: dict[str, Any] | None) -> dict[str, Any]:
     """Valida e normaliza os parâmetros de uma estratégia com erros claros em PT-BR."""
-    if estrategia_id not in ESTRATEGIAS:
-        disponiveis = ", ".join(ESTRATEGIAS.keys())
-        raise ValueError(f"Estratégia desconhecida: '{estrategia_id}'. Opções válidas: {disponiveis}.")
+    if estrategia_id not in CATALOGO_ESTRATEGIAS:
+        raise ValueError(f"Estratégia desconhecida: '{estrategia_id}'. Consulte GET /laboratorio/estrategias.")
 
-    spec = ESTRATEGIAS[estrategia_id]
+    spec = CATALOGO_ESTRATEGIAS[estrategia_id]
+    if not spec.disponivel:
+        raise ValueError(
+            f"Estratégia '{spec.nome}' ainda indisponível: {spec.motivo_indisponivel or 'dados externos ausentes'}."
+        )
+
     por_nome = {p.nome: p for p in spec.parametros}
     recebidos = params or {}
 
@@ -239,16 +207,16 @@ def validar_parametros_estrategia(estrategia_id: str, params: dict[str, Any] | N
         raise ValueError("Em Reversão à Média, o RSI de saída deve ser maior que o RSI de entrada.")
     if estrategia_id == "momentum" and validados["pular"] >= validados["janela"]:
         raise ValueError("Em Momentum, 'pular' deve ser menor que 'janela'.")
+    if estrategia_id == "amplitude_mercado_regime" and validados["saida"] >= validados["entrada"]:
+        raise ValueError("Em Amplitude de Mercado, a saída deve ser menor que a entrada.")
+    if estrategia_id == "troca_regime" and validados["adx_reversao"] >= validados["adx_tendencia"]:
+        raise ValueError("Em Troca por Regime, ADX reversão deve ser menor que ADX tendência.")
 
     return validados
 
 
 def _instanciar_estrategia(estrategia_id: str, params_validados: dict[str, Any]) -> Callable[[], Any]:
-    spec = ESTRATEGIAS[estrategia_id]
-    kwargs = dict(params_validados)
-    if estrategia_id == "tendencia" and kwargs.get("volume_min", 0.0) <= 0:
-        kwargs["volume_min"] = None
-    return lambda: spec.classe(**kwargs)
+    return lambda: instanciar_estrategia(estrategia_id, params_validados)
 
 
 def _construir_custos(custos_dict: dict[str, Any] | None) -> Custos:
@@ -349,7 +317,6 @@ def executar_backtest_em_base(
     ret_total = float(res.patrimonio.iloc[-1] / res.patrimonio.iloc[0] - 1.0)
     metricas_json = _serializar_metricas(met, retorno_total=ret_total)
 
-    # Curvas comparativas alinhadas (Patrimônio, CDI e BOVA11)
     pat = res.patrimonio
     dd = pat / pat.cummax() - 1.0
     cdi_fator = (1.0 + base.cdi_diario.reindex(pat.index).fillna(0.0)).cumprod()
@@ -424,7 +391,7 @@ def executar_robustez_em_base(
         raise ValueError("Histórico muito curto para teste de robustez (mínimo de 30 pregões).")
 
     params_ok = validar_parametros_estrategia(estrategia_id, parametros)
-    spec = ESTRATEGIAS[estrategia_id]
+    spec = CATALOGO_ESTRATEGIAS[estrategia_id]
     fabrica = _instanciar_estrategia(estrategia_id, params_ok)
     custos_obj = _construir_custos(custos)
 
@@ -459,13 +426,19 @@ def executar_robustez_em_base(
     if n_dias >= 252:
         treino = 504 if n_dias >= 630 else max(126, int(n_dias * 0.6))
         teste = 126 if n_dias >= 630 else max(42, int(n_dias * 0.2))
-        grade_wf = dict(spec.grade_wf)
-        if estrategia_id == "comprar_e_manter":
-            grade_wf = {"ticker": [params_ok["ticker"]], "peso": [params_ok["peso"]]}
+        grade_wf = dict(spec.grade_wf) if spec.grade_wf else {"_padrao": [1]}
+
+        def _fabrica_wf(**override):
+            combinado = dict(params_ok)
+            for k, v in override.items():
+                if k != "_padrao":
+                    combinado[k] = v
+            return instanciar_estrategia(estrategia_id, combinado)
+
         try:
             fora, escolhas = walk_forward(
                 base,
-                spec.classe,
+                _fabrica_wf,
                 grade_wf,
                 treino=treino,
                 teste=teste,
@@ -487,6 +460,8 @@ def executar_robustez_em_base(
             for row in escolhas.to_dict(orient="records"):
                 limpa: dict[str, Any] = {}
                 for k, v in row.items():
+                    if k == "_padrao":
+                        continue
                     if k == "inicio_teste":
                         limpa[k] = pd.Timestamp(v).date().isoformat()
                     elif isinstance(v, (float, np.floating)):
@@ -535,6 +510,30 @@ def executar_robustez_em_base(
     }
 
 
+def executar_triagem_em_base(
+    base: Base,
+    parametros: dict[str, Any],
+    capital: float = 100_000.0,
+    custos: dict[str, Any] | None = None,
+    on_progresso: Callable[[float], None] | None = None,
+) -> dict[str, Any]:
+    p = validar_parametros_triagem(parametros)
+    custos_obj = _construir_custos(custos)
+    return executar_triagem(
+        base,
+        estrategias_ids=p["estrategias_ids"],
+        fases=tuple(p["fases"]),
+        capital=capital,
+        custos=custos_obj,
+        dias_reserva=p["dias_reserva"],
+        min_trades=p["min_trades"],
+        dsr_min=p["dsr_min"],
+        correlacao_max=p["correlacao_max"],
+        testar_vizinhos=p["testar_vizinhos"],
+        on_progresso=on_progresso,
+    )
+
+
 # ── Status & Leitura Diária do Mercado ─────────────────────────────────────
 
 
@@ -569,13 +568,10 @@ def obter_status(data_dir: Path | str | None = None) -> dict[str, Any]:
 
 
 def calcular_snapshot_mercado(data_dir: Path | str | None = None) -> dict[str, Any]:
-    """Pré-calcula a leitura do mercado após o fechamento e grava em disco + Supabase.
-
-    Nunca deve rodar em cima do request HTTP normal; chamado pelo worker/job diário.
-    """
+    """Pré-calcula a leitura do mercado após o fechamento e grava em disco + Supabase."""
     st = cotacoes_store.status_base(data_dir=data_dir)
     if not st["ultimo_pregao"]:
-        vazio = {
+        return {
             "data": None,
             "amplitude_200": None,
             "altas": 0,
@@ -584,10 +580,9 @@ def calcular_snapshot_mercado(data_dir: Path | str | None = None) -> dict[str, A
             "total_ativos": 0,
             "destaques": [],
         }
-        return vazio
 
     ultimo_dt = date.fromisoformat(st["ultimo_pregao"])
-    inicio_dt = ultimo_dt - timedelta(days=430)  # ~260-290 pregões para MM200 + folga
+    inicio_dt = ultimo_dt - timedelta(days=430)
     eventos = eventos_store.carregar_eventos(data_dir=data_dir)
     base = cotacoes_store.carregar_base(
         inicio=inicio_dt,
@@ -629,7 +624,6 @@ def calcular_snapshot_mercado(data_dir: Path | str | None = None) -> dict[str, A
     baixas = int((ret_dia.reindex(ativos_hoje) < 0).sum())
     estaveis = int((ret_dia.reindex(ativos_hoje) == 0).sum())
 
-    # Filtra universo líquido (top 80 por financeiro mediano 20D) para destaques limpos
     liquidos = fin_med20.reindex(ativos_hoje).dropna()
     liquidos = liquidos[liquidos >= 1_000_000].sort_values(ascending=False).head(80)
     if liquidos.empty:
@@ -658,7 +652,6 @@ def calcular_snapshot_mercado(data_dir: Path | str | None = None) -> dict[str, A
             }
         )
 
-    # Ordena por destaque: volume anormal ou maior variação absoluta
     destaques.sort(
         key=lambda x: (
             abs(x["variacao_dia"] or 0.0) + max(0.0, (x["volume_relativo"] or 1.0) - 1.0) * 0.02
@@ -733,10 +726,6 @@ def obter_leitura_mercado(data_dir: Path | str | None = None) -> dict[str, Any]:
 # ── Fila de Execuções (Supabase com fallback em memória) ───────────────────
 
 
-def _usar_supabase() -> bool:
-    return get_supabase() is not None
-
-
 def _contar_fila_ativa() -> int:
     sb = get_supabase()
     if sb is not None:
@@ -769,10 +758,16 @@ def criar_execucao(
     data_dir: Path | str | None = None,
 ) -> dict[str, Any]:
     """Valida, verifica limite da fila e grava nova execução com status `na_fila`."""
-    if tipo not in ("backtest", "robustez"):
-        raise ValueError("Tipo de execução inválido. Use 'backtest' ou 'robustez'.")
+    if tipo not in ("backtest", "robustez", "triagem"):
+        raise ValueError("Tipo de execução inválido. Use 'backtest', 'robustez' ou 'triagem'.")
 
-    params_ok = validar_parametros_estrategia(estrategia, parametros)
+    if tipo == "triagem":
+        params_ok = validar_parametros_triagem(parametros)
+        estrategia_nome = "catalogo_triagem"
+    else:
+        params_ok = validar_parametros_estrategia(estrategia, parametros)
+        estrategia_nome = estrategia
+
     d_ini = date.fromisoformat(inicio)
     d_fim = date.fromisoformat(fim)
     if d_fim <= d_ini:
@@ -791,7 +786,7 @@ def criar_execucao(
     registro = {
         "id": exec_id,
         "tipo": tipo,
-        "estrategia": estrategia,
+        "estrategia": estrategia_nome,
         "parametros": params_ok,
         "inicio": inicio,
         "fim": fim,
@@ -819,10 +814,6 @@ def criar_execucao(
         with _MEM_LOCK:
             _MEM_JOBS[exec_id] = dict(registro)
 
-    # Por padrão, o executor em background de 1 worker processa a fila mantendo o
-    # contrato assíncrono (202 + polling) em deploys de container único (Railway).
-    # Quando houver worker dedicado em processo separado, definir
-    # `LABORATORIO_EXTERNAL_WORKER=1` (ou `LABORATORIO_INLINE_WORKER=0`).
     if despachar_inline is None:
         ext_flag = os.getenv("LABORATORIO_EXTERNAL_WORKER", "").strip().lower()
         env_flag = os.getenv("LABORATORIO_INLINE_WORKER")
@@ -989,7 +980,7 @@ def recuperar_execucoes_travadas(timeout_segundos: int = TIMEOUT_EXECUCAO_SEGUND
 
 
 def processar_execucao(job: dict[str, Any], data_dir: Path | str | None = None) -> dict[str, Any]:
-    """Executa um job já reclamado (ou carrega a base, executa e grava resultado/erro)."""
+    """Executa um job já reclamado (backtest, robustez ou triagem) e grava resultado/erro."""
     exec_id = str(job["id"])
     agora_iso = datetime.now(timezone.utc).isoformat()
     if job.get("status") != "rodando":
@@ -1003,28 +994,38 @@ def processar_execucao(job: dict[str, Any], data_dir: Path | str | None = None) 
             eventos=eventos,
             data_dir=data_dir,
         )
-        # Quarentena de ativos com saltos sem evento explicado (Tarefa 3)
         quarentena = eventos_store.tickers_em_quarentena(base_bruta)
         if quarentena:
-            logger.info(
-                "Execução %s: excluindo %d ativo(s) em quarentena por salto suspeito.",
-                exec_id,
-                len(quarentena),
-            )
-            base = cotacoes_store.carregar_base(
-                inicio=job["inicio"],
-                fim=job["fim"],
-                eventos=eventos,
-                cdi_diario=base_bruta.cdi_diario,
-                tickers_excluir=quarentena,
-                data_dir=data_dir,
+            manter = [t for t in base_bruta.tickers if t not in quarentena]
+            if not manter:
+                raise ValueError("Nenhum ticker restante após exclusão dos ativos em quarentena.")
+            base = Base(
+                {c: df[manter].copy() for c, df in base_bruta.bruto.items()},
+                base_bruta.eventos[base_bruta.eventos["ticker"].isin(manter)].copy(),
+                base_bruta.cdi_diario.copy(),
+                {k: df[manter].copy() for k, df in base_bruta.leituras.items() if set(manter) <= set(df.columns)},
             )
         else:
             base = base_bruta
 
-        _atualizar_execucao(exec_id, {"progresso": 0.4})
+        _atualizar_execucao(exec_id, {"progresso": 0.2})
 
-        if job["tipo"] == "robustez":
+        if job["tipo"] == "triagem":
+            ultimo_prog = {"v": 0.2}
+
+            def _on_prog(p_val: float) -> None:
+                if p_val - ultimo_prog["v"] >= 0.08:
+                    ultimo_prog["v"] = p_val
+                    _atualizar_execucao(exec_id, {"progresso": round(float(p_val), 2)})
+
+            resultado = executar_triagem_em_base(
+                base,
+                parametros=job.get("parametros") or {},
+                capital=float(job.get("capital") or 100_000.0),
+                custos=job.get("custos"),
+                on_progresso=_on_prog,
+            )
+        elif job["tipo"] == "robustez":
             resultado = executar_robustez_em_base(
                 base,
                 estrategia_id=job["estrategia"],
@@ -1073,3 +1074,399 @@ def processar_execucao_por_id(exec_id: str, data_dir: Path | str | None = None) 
     if job is None:
         return None
     return processar_execucao(job, data_dir=data_dir)
+
+
+# ---------------------------------------------------------------------------
+# Operações aprovadas (estratégias e trades que passaram no backtest/robustez/triagem)
+# ---------------------------------------------------------------------------
+
+_PRIORIDADE_ORIGEM = {"triagem": 0, "robustez": 1, "backtest": 2}
+_ORIGENS_VALIDAS = frozenset(_PRIORIDADE_ORIGEM.keys())
+
+
+def _carregar_execucoes_concluidas(limite_bruto: int = 150) -> list[dict[str, Any]]:
+    """Carrega execuções concluídas mais recentes do Supabase com fallback para fila em memória."""
+    sb = get_supabase()
+    if sb is not None:
+        try:
+            resp = (
+                sb.table("laboratorio_execucoes")
+                .select(
+                    "id,tipo,estrategia,parametros,inicio,fim,capital,custos,status,resultado,criada_em,concluida_em"
+                )
+                .eq("status", "concluida")
+                .order("concluida_em", desc=True)
+                .limit(limite_bruto)
+                .execute()
+            )
+            if resp.data is not None:
+                return list(resp.data)
+        except Exception as e:
+            logger.warning("Falha ao listar execuções concluídas no Supabase: %s", e)
+
+    with _MEM_LOCK:
+        concluidas = [dict(j) for j in _MEM_JOBS.values() if j.get("status") == "concluida"]
+    concluidas.sort(
+        key=lambda x: str(x.get("concluida_em") or x.get("criada_em") or ""),
+        reverse=True,
+    )
+    return concluidas[:limite_bruto]
+
+
+def _resumo_operacoes_trades(trades: list[dict[str, Any]] | None) -> tuple[int, int, list[dict[str, Any]], list[dict[str, Any]]]:
+    """Calcula vencedoras/perdedoras, top 5 ativos por resultado e até 25 operações mais recentes."""
+    if not trades:
+        return 0, 0, [], []
+    positivas = 0
+    negativas = 0
+    por_ticker: dict[str, dict[str, Any]] = {}
+    for tr in trades:
+        res_brl = _f(tr.get("resultado")) or 0.0
+        if res_brl > 0:
+            positivas += 1
+        elif res_brl < 0:
+            negativas += 1
+        tk = str(tr.get("ticker") or "")
+        if tk:
+            acc = por_ticker.setdefault(tk, {"ticker": tk, "trades": 0, "vencedores": 0, "resultado_total": 0.0})
+            acc["trades"] += 1
+            if res_brl > 0:
+                acc["vencedores"] += 1
+            acc["resultado_total"] += res_brl
+
+    top_ativos = sorted(por_ticker.values(), key=lambda x: x["resultado_total"], reverse=True)[:5]
+    top_ativos_fmt = [
+        {
+            "ticker": a["ticker"],
+            "trades": int(a["trades"]),
+            "acerto": _f(a["vencedores"] / a["trades"]) if a["trades"] > 0 else None,
+            "resultado_total": _f(a["resultado_total"]),
+        }
+        for a in top_ativos
+    ]
+    ultimas = list(reversed(trades[-25:]))
+    return positivas, negativas, top_ativos_fmt, ultimas
+
+
+def _meta_estrategia(estrategia_id: str, fallback_nome: str | None = None) -> dict[str, Any]:
+    spec = CATALOGO_ESTRATEGIAS.get(estrategia_id)
+    if spec is not None:
+        return {
+            "numero": int(spec.numero),
+            "nome": spec.nome,
+            "familia": spec.familia,
+            "fase": spec.fase,
+        }
+    return {
+        "numero": 0,
+        "nome": fallback_nome or estrategia_id,
+        "familia": "Outros",
+        "fase": "Pronta",
+    }
+
+
+def avaliar_aprovacao_backtest(
+    metricas: dict[str, Any] | None,
+    min_trades: int = 1,
+) -> tuple[bool, list[str]]:
+    """Regra objetiva de aprovação no backtest: >= min_trades, retorno anual > CDI anual e Sharpe > 0."""
+    if not isinstance(metricas, dict):
+        return False, []
+    trades = int(metricas.get("trades") or 0)
+    ret_anual = _f(metricas.get("retorno_anual"))
+    cdi_anual = _f(metricas.get("cdi_anual"))
+    sharpe = _f(metricas.get("sharpe"))
+
+    if trades < min_trades:
+        return False, []
+    if ret_anual is None or cdi_anual is None or ret_anual <= cdi_anual:
+        return False, []
+    if sharpe is None or sharpe <= 0.0:
+        return False, []
+
+    excesso_pp = (ret_anual - cdi_anual) * 100.0
+    motivos = [
+        f"Retorno anual ({ret_anual * 100:.1f}% a.a.) superou o CDI ({cdi_anual * 100:.1f}% a.a.) em +{excesso_pp:.1f} pp líquido de custos.",
+        f"Sharpe positivo ({sharpe:.2f}) em {trades} operação(ões) encerrada(s).",
+    ]
+    if trades < 30:
+        motivos.append(
+            f"Amostra reduzida ({trades} operações < 30): recomenda-se validar na aba Robustez."
+        )
+    return True, motivos
+
+
+def listar_aprovadas(
+    origem: str | None = None,
+    min_trades: int = 1,
+    limite: int = 100,
+) -> dict[str, Any]:
+    """Consolida todas as estratégias e operações que passaram nos testes do Laboratório.
+
+    Três níveis objetivos de rigor (sempre com métricas percentuais em fração decimal):
+    1. `triagem`: aprovadas na reserva fora da amostra (DSR + 2x custos + vizinhos + correlação).
+    2. `robustez`: veredicto objetivo `Resistiu` (trades >= 30, IC 90% Sharpe > 0, custos 2x >= CDI).
+    3. `backtest`: `trades >= min_trades`, `retorno_anual > cdi_anual` e `sharpe > 0`.
+    """
+    if origem is not None and origem not in _ORIGENS_VALIDAS:
+        raise ValueError("Origem inválida. Use 'triagem', 'robustez' ou 'backtest'.")
+
+    execucoes = _carregar_execucoes_concluidas(limite_bruto=max(limite * 2, 150))
+    itens_brutos: list[dict[str, Any]] = []
+    vistos: set[tuple[str, str, str, str, str]] = set()
+
+    for row in execucoes:
+        tipo = str(row.get("tipo") or "")
+        resultado = row.get("resultado")
+        if not isinstance(resultado, dict):
+            continue
+        exec_id = str(row.get("id") or "")
+        inicio = str(row.get("inicio") or "")
+        fim = str(row.get("fim") or "")
+        capital = _f(row.get("capital")) or 100_000.0
+        concluida_em = row.get("concluida_em") or row.get("criada_em")
+
+        if tipo == "triagem":
+            placar = resultado.get("placar") or []
+            refs = resultado.get("referencias") or {}
+            cdi_sel = _f(refs.get("cdi_anual_selecao"))
+            for p_item in placar:
+                if not isinstance(p_item, dict) or p_item.get("status") != "aprovada":
+                    continue
+                trades = int(p_item.get("trades") or 0)
+                if trades < min_trades:
+                    continue
+                est_id = str(p_item.get("id") or "")
+                chave = ("triagem", est_id, "{}", inicio, fim)
+                if chave in vistos:
+                    continue
+                vistos.add(chave)
+
+                meta = _meta_estrategia(est_id, p_item.get("nome"))
+                ret_anual = _f(p_item.get("retorno_anual"))
+                excesso = _f(ret_anual - cdi_sel) if (ret_anual is not None and cdi_sel is not None) else None
+                reserva = p_item.get("reserva") if isinstance(p_item.get("reserva"), dict) else None
+                res_ret = _f(reserva.get("retorno_anual")) if reserva else None
+                res_sh = _f(reserva.get("sharpe")) if reserva else None
+                ic = p_item.get("sharpe_ic90") or [None, None]
+                motivos = [
+                    "Aprovada no protocolo anti-overfitting (DSR + custos em dobro + vizinhos + reserva fora da amostra)."
+                ]
+                if res_ret is not None:
+                    motivos.append(
+                        f"Na reserva intocada entregou {res_ret * 100:.1f}% a.a. (Sharpe {res_sh:.2f})."
+                        if res_sh is not None
+                        else f"Na reserva intocada entregou {res_ret * 100:.1f}% a.a."
+                    )
+
+                itens_brutos.append(
+                    {
+                        "id": f"{exec_id}:{est_id}",
+                        "execucao_id": exec_id,
+                        "origem": "triagem",
+                        "nivel_rigor": "Triagem (Reserva)",
+                        "estrategia_id": est_id,
+                        "numero": meta["numero"],
+                        "nome": meta["nome"],
+                        "familia": meta["familia"],
+                        "fase": meta["fase"],
+                        "parametros": {},
+                        "inicio": inicio,
+                        "fim": fim,
+                        "capital": capital,
+                        "concluida_em": concluida_em,
+                        "amostra_reduzida": trades < 30,
+                        "motivos_aprovacao": motivos,
+                        "metricas": {
+                            "retorno_anual": ret_anual,
+                            "retorno_total": None,
+                            "cdi_anual": cdi_sel,
+                            "excesso_cdi": excesso,
+                            "sharpe": _f(p_item.get("sharpe")),
+                            "sharpe_ic90": [_f(ic[0]) if len(ic) > 0 else None, _f(ic[1]) if len(ic) > 1 else None],
+                            "drawdown_max": _f(p_item.get("drawdown_max")),
+                            "calmar": None,
+                            "trades": trades,
+                            "acerto": _f(p_item.get("acerto")),
+                            "fator_lucro": None,
+                            "dsr": _f(p_item.get("dsr")),
+                            "retorno_custos_dobro": _f(p_item.get("retorno_custos_dobro")),
+                            "reserva_retorno_anual": res_ret,
+                            "reserva_sharpe": res_sh,
+                        },
+                        "total_operacoes_positivas": 0,
+                        "total_operacoes_negativas": 0,
+                        "top_ativos": [],
+                        "ultimas_operacoes": [],
+                    }
+                )
+
+        elif tipo == "robustez":
+            veredicto = resultado.get("veredicto") or {}
+            if veredicto.get("status") != "Resistiu":
+                continue
+            met = resultado.get("metricas_base") or {}
+            trades = int(met.get("trades") or 0)
+            if trades < min_trades:
+                continue
+            est_id = str(row.get("estrategia") or resultado.get("estrategia") or "")
+            params = row.get("parametros") if isinstance(row.get("parametros"), dict) else {}
+            chave = ("robustez", est_id, json.dumps(params, sort_keys=True, default=str), inicio, fim)
+            if chave in vistos:
+                continue
+            vistos.add(chave)
+
+            meta = _meta_estrategia(est_id)
+            ret_anual = _f(met.get("retorno_anual"))
+            cdi_anual = _f(met.get("cdi_anual"))
+            excesso = _f(ret_anual - cdi_anual) if (ret_anual is not None and cdi_anual is not None) else None
+            ret_dobro = None
+            for cen in resultado.get("estresse") or []:
+                if isinstance(cen, dict) and str(cen.get("cenario", "")).lower() == "custos em dobro":
+                    ret_dobro = _f(cen.get("retorno_anual"))
+                    break
+            ic = met.get("sharpe_ic90") or [None, None]
+            wf = resultado.get("walk_forward") if isinstance(resultado.get("walk_forward"), dict) else None
+            wf_oos = wf.get("metricas_fora_amostra") if isinstance(wf, dict) else None
+
+            itens_brutos.append(
+                {
+                    "id": f"{exec_id}:{est_id}",
+                    "execucao_id": exec_id,
+                    "origem": "robustez",
+                    "nivel_rigor": "Robustez (Resistiu)",
+                    "estrategia_id": est_id,
+                    "numero": meta["numero"],
+                    "nome": meta["nome"],
+                    "familia": meta["familia"],
+                    "fase": meta["fase"],
+                    "parametros": params,
+                    "inicio": inicio,
+                    "fim": fim,
+                    "capital": capital,
+                    "concluida_em": concluida_em,
+                    "amostra_reduzida": trades < 30,
+                    "motivos_aprovacao": list(veredicto.get("motivos") or ["Veredicto objetivo: Resistiu."]),
+                    "metricas": {
+                        "retorno_anual": ret_anual,
+                        "retorno_total": _f(met.get("retorno_total")),
+                        "cdi_anual": cdi_anual,
+                        "excesso_cdi": excesso,
+                        "sharpe": _f(met.get("sharpe")),
+                        "sharpe_ic90": [_f(ic[0]) if len(ic) > 0 else None, _f(ic[1]) if len(ic) > 1 else None],
+                        "drawdown_max": _f(met.get("drawdown_max")),
+                        "calmar": _f(met.get("calmar")),
+                        "trades": trades,
+                        "acerto": _f(met.get("acerto")),
+                        "fator_lucro": _f(met.get("fator_lucro")),
+                        "dsr": None,
+                        "retorno_custos_dobro": ret_dobro,
+                        "reserva_retorno_anual": _f(wf_oos.get("retorno_anual")) if isinstance(wf_oos, dict) else None,
+                        "reserva_sharpe": _f(wf_oos.get("sharpe")) if isinstance(wf_oos, dict) else None,
+                    },
+                    "total_operacoes_positivas": 0,
+                    "total_operacoes_negativas": 0,
+                    "top_ativos": [],
+                    "ultimas_operacoes": [],
+                }
+            )
+
+        elif tipo == "backtest":
+            met = resultado.get("metricas") or {}
+            aprovada, motivos = avaliar_aprovacao_backtest(met, min_trades=min_trades)
+            if not aprovada:
+                continue
+            est_id = str(row.get("estrategia") or resultado.get("estrategia") or "")
+            params = row.get("parametros") if isinstance(row.get("parametros"), dict) else {}
+            chave = ("backtest", est_id, json.dumps(params, sort_keys=True, default=str), inicio, fim)
+            if chave in vistos:
+                continue
+            vistos.add(chave)
+
+            meta = _meta_estrategia(est_id)
+            trades_list = resultado.get("trades") if isinstance(resultado.get("trades"), list) else []
+            pos_n, neg_n, top_ativos, ultimas = _resumo_operacoes_trades(trades_list)
+            ret_anual = _f(met.get("retorno_anual"))
+            cdi_anual = _f(met.get("cdi_anual"))
+            excesso = _f(ret_anual - cdi_anual) if (ret_anual is not None and cdi_anual is not None) else None
+            ic = met.get("sharpe_ic90") or [None, None]
+            trades_n = int(met.get("trades") or 0)
+
+            itens_brutos.append(
+                {
+                    "id": f"{exec_id}:{est_id}",
+                    "execucao_id": exec_id,
+                    "origem": "backtest",
+                    "nivel_rigor": "Backtest (> CDI)",
+                    "estrategia_id": est_id,
+                    "numero": meta["numero"],
+                    "nome": meta["nome"],
+                    "familia": meta["familia"],
+                    "fase": meta["fase"],
+                    "parametros": params,
+                    "inicio": inicio,
+                    "fim": fim,
+                    "capital": capital,
+                    "concluida_em": concluida_em,
+                    "amostra_reduzida": trades_n < 30,
+                    "motivos_aprovacao": motivos,
+                    "metricas": {
+                        "retorno_anual": ret_anual,
+                        "retorno_total": _f(met.get("retorno_total")),
+                        "cdi_anual": cdi_anual,
+                        "excesso_cdi": excesso,
+                        "sharpe": _f(met.get("sharpe")),
+                        "sharpe_ic90": [_f(ic[0]) if len(ic) > 0 else None, _f(ic[1]) if len(ic) > 1 else None],
+                        "drawdown_max": _f(met.get("drawdown_max")),
+                        "calmar": _f(met.get("calmar")),
+                        "trades": trades_n,
+                        "acerto": _f(met.get("acerto")),
+                        "fator_lucro": _f(met.get("fator_lucro")),
+                        "dsr": None,
+                        "retorno_custos_dobro": None,
+                        "reserva_retorno_anual": None,
+                        "reserva_sharpe": None,
+                    },
+                    "total_operacoes_positivas": pos_n,
+                    "total_operacoes_negativas": neg_n,
+                    "top_ativos": top_ativos,
+                    "ultimas_operacoes": ultimas,
+                }
+            )
+
+    if origem is not None:
+        itens_filtrados = [i for i in itens_brutos if i["origem"] == origem]
+    else:
+        itens_filtrados = itens_brutos
+
+    itens_filtrados.sort(
+        key=lambda x: (
+            _PRIORIDADE_ORIGEM.get(x["origem"], 99),
+            -(x["metricas"]["sharpe"] if x["metricas"]["sharpe"] is not None else -999.0),
+            -(x["metricas"]["retorno_anual"] if x["metricas"]["retorno_anual"] is not None else -999.0),
+        )
+    )
+    itens_finais = itens_filtrados[:limite]
+
+    sharpes = [i["metricas"]["sharpe"] for i in itens_finais if i["metricas"]["sharpe"] is not None]
+    retornos = [i["metricas"]["retorno_anual"] for i in itens_finais if i["metricas"]["retorno_anual"] is not None]
+
+    return {
+        "resumo": {
+            "total_execucoes_concluidas": len(execucoes),
+            "total_aprovadas": len(itens_finais),
+            "por_triagem": sum(1 for i in itens_finais if i["origem"] == "triagem"),
+            "por_robustez": sum(1 for i in itens_finais if i["origem"] == "robustez"),
+            "por_backtest": sum(1 for i in itens_finais if i["origem"] == "backtest"),
+            "estrategias_unicas": len({i["estrategia_id"] for i in itens_finais}),
+            "melhor_sharpe": _f(max(sharpes)) if sharpes else None,
+            "melhor_retorno_anual": _f(max(retornos)) if retornos else None,
+        },
+        "criterios": {
+            "triagem": "Aprovada na janela de reserva fora da amostra após DSR, custos em dobro, estabilidade de vizinhos e filtro de correlação.",
+            "robustez": "Veredicto objetivo 'Resistiu' (≥ 30 operações, IC 90% do Sharpe > 0 e custos em dobro ≥ CDI).",
+            "backtest": f"Retorno anual > CDI anual (líquido de custos B3 e slippage), Sharpe > 0 e ≥ {min_trades} operação(ões).",
+        },
+        "itens": itens_finais,
+        "aviso": "Resultado passado não garante resultado futuro.",
+    }

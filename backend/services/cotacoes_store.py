@@ -485,7 +485,19 @@ def carregar_base(
 
     kw: dict = {"cdi_diario": cdi_diario}
     if eventos is not None and not eventos.empty:
-        kw["eventos"] = eventos[["ticker", "data_ex", "tipo", "valor"]].copy()
+        ev = eventos[["ticker", "data_ex", "tipo", "valor"]].copy()
+        ev["data_ex"] = pd.to_datetime(ev["data_ex"])
+        d_min = cot["data"].min()
+        d_max = cot["data"].max()
+        tickers_presentes = set(cot["ticker"].unique().tolist())
+        # Eventos <= d_min não afetam nenhuma barra (antes = datas < data_ex é vazio);
+        # eventos > d_max não existem na janela; tickers ausentes são ignorados.
+        ev = ev[
+            (ev["data_ex"] > d_min)
+            & (ev["data_ex"] <= d_max)
+            & (ev["ticker"].isin(tickers_presentes))
+        ].reset_index(drop=True)
+        kw["eventos"] = ev
 
     return Base.de_cotacoes(cot, **kw)
 

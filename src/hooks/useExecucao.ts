@@ -11,13 +11,14 @@ import type {
   ExecucaoResposta,
   ResultadoBacktest,
   ResultadoRobustez,
+  ResultadoTriagem,
 } from '@/types/laboratorio';
 
 interface UseExecucaoOptions {
   pollIntervalMs?: number;
 }
 
-export function useExecucao<T = ResultadoBacktest | ResultadoRobustez>(
+export function useExecucao<T = ResultadoBacktest | ResultadoRobustez | ResultadoTriagem>(
   options: UseExecucaoOptions = {}
 ) {
   const pollIntervalMs = options.pollIntervalMs ?? 2000;
@@ -74,7 +75,9 @@ export function useExecucao<T = ResultadoBacktest | ResultadoRobustez>(
           }, pollIntervalMs);
         } catch (err: unknown) {
           if (ativaRef.current !== geracao) return;
-          setErro(mensagemDeErro(err, 'Falha ao consultar o andamento da simulação.'));
+          const msg = mensagemDeErro(err, 'Falha ao consultar o andamento da simulação.');
+          setErro(msg);
+          setExecucao((atual) => (atual ? { ...atual, status: 'falhou', erro: msg } : atual));
           limparTimer();
         }
       }

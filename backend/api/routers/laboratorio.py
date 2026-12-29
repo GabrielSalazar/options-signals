@@ -1,10 +1,12 @@
-"""Endpoints HTTP do Laboratório de Ações (Seção 5 do plano).
+"""Endpoints HTTP do Laboratório de Ações (Seção 5 + Fase 2 do plano).
 
 Rotas:
 - GET  /laboratorio/status
 - GET  /laboratorio/mercado
-- GET  /laboratorio/estrategias
-- POST /laboratorio/execucoes          -> 202 { id } (limite: 5/min/IP, fila máx. 20)
+- GET  /laboratorio/estrategias        -> catálogo completo das 100 estratégias
+- GET  /laboratorio/indicadores        -> catálogo completo dos 100 indicadores
+- GET  /laboratorio/aprovadas          -> estratégias e operações aprovadas (triagem, robustez e backtest)
+- POST /laboratorio/execucoes          -> 202 { id } (backtest | robustez | triagem; 5/min/IP; fila máx. 20)
 - GET  /laboratorio/execucoes/{id}     -> estado e resultado (métricas em fração decimal)
 """
 from __future__ import annotations
@@ -12,7 +14,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field, model_validator
 
 from backend.api.limiter import limiter
@@ -29,8 +31,8 @@ class CustosInput(BaseModel):
 
 
 class CriarExecucaoRequest(BaseModel):
-    tipo: Literal["backtest", "robustez"] = "backtest"
-    estrategia: str
+    tipo: Literal["backtest", "robustez", "triagem"] = "backtest"
+    estrategia: str = "catalogo_triagem"
     parametros: dict[str, Any] = Field(default_factory=dict)
     inicio: date
     fim: date
@@ -41,8 +43,10 @@ class CriarExecucaoRequest(BaseModel):
     def validar_regra_negocio(self) -> "CriarExecucaoRequest":
         if self.fim <= self.inicio:
             raise ValueError("A data final deve ser posterior à data inicial.")
-        # Valida nome e faixa dos parâmetros da estratégia (422 em português)
-        self.parametros = lab.validar_parametros_estrategia(self.estrategia, self.parametros)
+        if self.tipo == "triagem":
+            self.parametros = lab.validar_parametros_triagem(self.parametros)
+        else:
+            self.parametros = lab.validar_parametros_estrategia(self.estrategia, self.parametros)
         return self
 
 
@@ -59,6 +63,23 @@ def laboratorio_mercado():
 @router.get("/estrategias")
 def laboratorio_estrategias():
     return lab.listar_estrategias()
+
+
+@router.get("/indicadores")
+def laboratorio_indicadores():
+    return lab.listar_indicadores()
+
+
+@router.get("/aprovadas")
+def laboratorio_aprovadas(
+    origem: Literal["triagem", "robustez", "backtest"] | None = Query(default=None),
+    min_trades: int = Query(default=1, ge=1, le=500),
+    limite: int = Query(default=100, ge=1, le=200),
+):
+    try:
+        return lab.listar_aprovadas(origem=origem, min_trades=min_trades, limite=limite)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
 
 @router.post("/execucoes", status_code=202)

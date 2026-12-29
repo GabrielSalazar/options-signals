@@ -7,10 +7,12 @@ import * as labApi from '@/lib/laboratorio-api';
 import type {
   EstrategiaDefinicao,
   ExecucaoResposta,
+  LaboratorioAprovadasResposta,
   LaboratorioMercado,
   LaboratorioStatus,
   ResultadoBacktest,
   ResultadoRobustez,
+  ResultadoTriagem,
 } from '@/types/laboratorio';
 
 // Mock Recharts ResponsiveContainer em happy-dom
@@ -31,19 +33,38 @@ vi.mock('@/lib/laboratorio-api', async (importOriginal) => ({
   fetchLaboratorioStatus: vi.fn(),
   fetchLaboratorioMercado: vi.fn(),
   fetchLaboratorioEstrategias: vi.fn(),
+  fetchLaboratorioAprovadas: vi.fn(),
   criarExecucaoLaboratorio: vi.fn(),
   fetchExecucaoLaboratorio: vi.fn(),
 }));
 
 const ESTRATEGIAS_MOCK: EstrategiaDefinicao[] = [
   {
+    numero: 5,
     id: 'tendencia',
-    nome: 'Tendência (Rompimento Donchian)',
+    nome: 'Rompimento de Donchian 20/10',
+    familia: 'Seguir tendência',
+    fase: 'Pronta',
+    indicadores: [81, 1, 45],
     descricao: 'Rompimento do canal acima da média longa.',
+    disponivel: true,
+    motivo_indisponivel: null,
     parametros: [
       { nome: 'canal', label: 'Canal de entrada (pregões)', tipo: 'int', min: 5, max: 120, padrao: 20, passo: 1 },
       { nome: 'saida', label: 'Canal de saída (pregões)', tipo: 'int', min: 2, max: 60, padrao: 10, passo: 1 },
     ],
+  },
+  {
+    numero: 79,
+    id: 'vwap_balanco',
+    nome: 'VWAP desde o balanço',
+    familia: 'Volume e fluxo',
+    fase: 'D',
+    indicadores: [68],
+    descricao: 'Compra acima do VWAP ancorado no balanço.',
+    disponivel: false,
+    motivo_indisponivel: 'Requer calendário histórico oficial de divulgação de balanços (ITR/DFP CVM).',
+    parametros: [],
   },
 ];
 
@@ -168,11 +189,141 @@ function resultadoRobustezMock(): ResultadoRobustez {
   };
 }
 
+const APROVADAS_VAZIA: LaboratorioAprovadasResposta = {
+  resumo: {
+    total_execucoes_concluidas: 0,
+    total_aprovadas: 0,
+    por_triagem: 0,
+    por_robustez: 0,
+    por_backtest: 0,
+    estrategias_unicas: 0,
+    melhor_sharpe: null,
+    melhor_retorno_anual: null,
+  },
+  criterios: {
+    triagem: 'Aprovada na janela de reserva fora da amostra.',
+    robustez: 'Veredicto Resistiu.',
+    backtest: 'Retorno anual > CDI anual e Sharpe > 0.',
+  },
+  itens: [],
+  aviso: 'Resultado passado não garante resultado futuro.',
+};
+
+const APROVADAS_MOCK: LaboratorioAprovadasResposta = {
+  resumo: {
+    total_execucoes_concluidas: 4,
+    total_aprovadas: 2,
+    por_triagem: 0,
+    por_robustez: 1,
+    por_backtest: 1,
+    estrategias_unicas: 1,
+    melhor_sharpe: 0.92,
+    melhor_retorno_anual: 0.194,
+  },
+  criterios: APROVADAS_VAZIA.criterios,
+  itens: [
+    {
+      id: 'rob-1:tendencia',
+      execucao_id: 'rob-1',
+      origem: 'robustez',
+      nivel_rigor: 'Robustez (Resistiu)',
+      estrategia_id: 'tendencia',
+      numero: 5,
+      nome: 'Rompimento de Donchian 20/10',
+      familia: 'Seguir tendência',
+      fase: 'Pronta',
+      parametros: { canal: 20, saida: 10 },
+      inicio: '2022-01-03',
+      fim: '2026-12-28',
+      capital: 100000,
+      concluida_em: '2026-12-28T12:00:00Z',
+      amostra_reduzida: false,
+      motivos_aprovacao: ['Resistiu a custos em dobro e IC 90% acima de zero.'],
+      metricas: {
+        retorno_anual: 0.194,
+        retorno_total: null,
+        cdi_anual: 0.12,
+        excesso_cdi: 0.074,
+        sharpe: 0.92,
+        sharpe_ic90: [0.25, 1.55],
+        drawdown_max: -0.145,
+        calmar: 1.33,
+        trades: 48,
+        acerto: 0.56,
+        fator_lucro: 1.72,
+        dsr: null,
+        retorno_custos_dobro: 0.168,
+        reserva_retorno_anual: 0.152,
+        reserva_sharpe: 0.61,
+      },
+      total_operacoes_positivas: 0,
+      total_operacoes_negativas: 0,
+      top_ativos: [],
+      ultimas_operacoes: [],
+    },
+    {
+      id: 'bt-1:tendencia',
+      execucao_id: 'bt-1',
+      origem: 'backtest',
+      nivel_rigor: 'Backtest (> CDI)',
+      estrategia_id: 'tendencia',
+      numero: 5,
+      nome: 'Rompimento de Donchian 20/10',
+      familia: 'Seguir tendência',
+      fase: 'Pronta',
+      parametros: { canal: 25, saida: 12 },
+      inicio: '2024-01-02',
+      fim: '2026-12-28',
+      capital: 100000,
+      concluida_em: '2026-12-28T11:00:00Z',
+      amostra_reduzida: true,
+      motivos_aprovacao: ['Retorno anual superou o CDI com Sharpe positivo.'],
+      metricas: {
+        retorno_anual: 0.162,
+        retorno_total: 0.34,
+        cdi_anual: 0.12,
+        excesso_cdi: 0.042,
+        sharpe: 0.58,
+        sharpe_ic90: [-0.05, 1.15],
+        drawdown_max: -0.11,
+        calmar: 1.47,
+        trades: 18,
+        acerto: 0.611,
+        fator_lucro: 1.85,
+        dsr: null,
+        retorno_custos_dobro: null,
+        reserva_retorno_anual: null,
+        reserva_sharpe: null,
+      },
+      total_operacoes_positivas: 11,
+      total_operacoes_negativas: 7,
+      top_ativos: [
+        { ticker: 'WEGE3', trades: 4, acerto: 0.75, resultado_total: 4250.0 },
+      ],
+      ultimas_operacoes: [
+        {
+          ticker: 'WEGE3',
+          entrada: '2026-08-05',
+          saida: '2026-09-12',
+          quantidade: 100,
+          preco_medio: 48.0,
+          preco_saida: 54.0,
+          resultado: 595.0,
+          retorno: 0.124,
+          motivo: 'sinal',
+        },
+      ],
+    },
+  ],
+  aviso: 'Resultado passado não garante resultado futuro.',
+};
+
 describe('LaboratorioPage (/laboratorio)', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.mocked(labApi.fetchLaboratorioEstrategias).mockResolvedValue(ESTRATEGIAS_MOCK);
     vi.mocked(labApi.fetchLaboratorioMercado).mockResolvedValue(MERCADO_OK);
+    vi.mocked(labApi.fetchLaboratorioAprovadas).mockResolvedValue(APROVADAS_VAZIA);
   });
 
   it('exibe estado obrigatório "sem dados" e desabilita execução quando base está vazia', async () => {
@@ -328,5 +479,178 @@ describe('LaboratorioPage (/laboratorio)', () => {
     const csv = gerarCsvTrades(resultadoBacktestMock(1).trades);
     expect(csv).toContain('ticker;entrada;saida;quantidade');
     expect(csv).toContain('VALE3;2024-02-01;2024-03-10;100;62.5000;68.7500;10.00;620.00;sinal');
+  });
+
+  it('executa Triagem (100), exibe placar completo e permite abrir estratégia no Backtest', async () => {
+    vi.mocked(labApi.fetchLaboratorioStatus).mockResolvedValue(STATUS_OK);
+    vi.mocked(labApi.criarExecucaoLaboratorio).mockResolvedValue({ id: 'exec-tri' });
+    const resTriagem: ResultadoTriagem = {
+      tipo: 'triagem',
+      periodo_selecao: { inicio: '2022-01-03', fim: '2024-12-30', pregoes: 750 },
+      periodo_reserva: { inicio: '2025-01-02', fim: '2026-12-28', pregoes: 500 },
+      parametros_triagem: {
+        min_trades: 30,
+        dsr_min: 0.95,
+        correlacao_max: 0.7,
+        tentativas_contabilizadas: 95,
+        sharpe_nulo_esperado: 0.81,
+      },
+      referencias: {
+        cdi_anual_selecao: 0.12,
+        cdi_anual_reserva: 0.14,
+        bova11_anual_selecao: 0.08,
+        aleatoria_retorno_anual: 0.09,
+        aleatoria_sharpe: -0.1,
+      },
+      resumo: {
+        total_catalogo: 2,
+        avaliadas: 1,
+        indisponiveis: 1,
+        passaram_selecao: 1,
+        finalistas_pos_correlacao: 1,
+        aprovadas_reserva: 1,
+      },
+      placar: [
+        {
+          numero: 5,
+          id: 'tendencia',
+          nome: 'Rompimento de Donchian 20/10',
+          familia: 'Seguir tendência',
+          fase: 'Pronta',
+          status: 'aprovada',
+          cluster: 1,
+          motivos: [],
+          retorno_anual: 0.215,
+          retorno_custos_dobro: 0.182,
+          sharpe: 1.15,
+          sharpe_ic90: [0.35, 1.9],
+          dsr: 0.98,
+          drawdown_max: -0.14,
+          trades: 62,
+          acerto: 0.52,
+          estavel_vizinhos: true,
+          reserva: {
+            retorno_anual: 0.19,
+            cdi_anual: 0.14,
+            sharpe: 0.65,
+            drawdown_max: -0.11,
+            trades: 34,
+          },
+        },
+        {
+          numero: 79,
+          id: 'vwap_balanco',
+          nome: 'VWAP desde o balanço',
+          familia: 'Volume e fluxo',
+          fase: 'D',
+          status: 'indisponivel',
+          cluster: null,
+          motivos: ['Requer calendário histórico oficial de divulgação de balanços (ITR/DFP CVM).'],
+          retorno_anual: null,
+          retorno_custos_dobro: null,
+          sharpe: null,
+          sharpe_ic90: [null, null],
+          dsr: null,
+          drawdown_max: null,
+          trades: 0,
+          acerto: null,
+          estavel_vizinhos: null,
+          reserva: null,
+        },
+      ],
+      aviso: 'Resultado passado não garante resultado futuro.',
+    };
+    vi.mocked(labApi.fetchExecucaoLaboratorio).mockResolvedValue({
+      id: 'exec-tri',
+      tipo: 'triagem',
+      estrategia: 'catalogo_triagem',
+      status: 'concluida',
+      progresso: 1,
+      erro: null,
+      resultado: resTriagem,
+      criada_em: null,
+      iniciada_em: null,
+      concluida_em: null,
+    });
+
+    render(<LaboratorioPage />);
+    await screen.findByText(/412 ativos/i);
+
+    fireEvent.click(screen.getByRole('tab', { name: /Triagem \(100\)/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Executar Triagem/i }));
+
+    expect(await screen.findByText('Aprovada (Reserva)')).toBeInTheDocument();
+    expect(screen.getByText('+21,5%')).toBeInTheDocument();
+    expect(screen.getByText('+19,0%')).toBeInTheDocument();
+    expect(screen.getByText('VWAP desde o balanço')).toBeInTheDocument();
+  });
+
+  it('exibe aba Aprovadas com operações que passaram no backtest, filtro >= 30 trades e detalhes dos trades', async () => {
+    vi.mocked(labApi.fetchLaboratorioStatus).mockResolvedValue(STATUS_OK);
+    vi.mocked(labApi.fetchLaboratorioAprovadas).mockResolvedValue(APROVADAS_MOCK);
+
+    render(<LaboratorioPage />);
+    await screen.findByText(/412 ativos/i);
+
+    // Abre a 5ª aba (Aprovadas)
+    fireEvent.click(screen.getByRole('tab', { name: /Aprovadas/i }));
+
+    expect(
+      await screen.findByText('Operações e Estratégias Aprovadas no Backtest')
+    ).toBeInTheDocument();
+    expect(screen.getByText('Robustez (Resistiu)')).toBeInTheDocument();
+    expect(screen.getByText('Backtest (> CDI)')).toBeInTheDocument();
+    expect(screen.getAllByText('+19,4%').length).toBeGreaterThan(0);
+    expect(screen.getByText('+16,2%')).toBeInTheDocument();
+
+    // Expande operações do item de backtest e valida ticker/retorno
+    fireEvent.click(screen.getByRole('button', { name: /Ver operações \(18\)/i }));
+    expect(await screen.findByText(/Operações recentes do backtest/i)).toBeInTheDocument();
+    expect(screen.getAllByText('WEGE3').length).toBeGreaterThan(0);
+    expect(screen.getByText('+12,40%')).toBeInTheDocument();
+
+    // Ativa filtro "Exigir >= 30 trades" -> oculta o item de 18 trades, mantém o de 48
+    fireEvent.click(screen.getByLabelText(/Exigir ≥ 30 trades/i));
+    expect(screen.queryByText('Backtest (> CDI)')).not.toBeInTheDocument();
+    expect(screen.getByText('Robustez (Resistiu)')).toBeInTheDocument();
+
+    // Desmarca filtro e clica em "Validar Robustez" no item de backtest -> navega para aba Robustez
+    fireEvent.click(screen.getByLabelText(/Exigir ≥ 30 trades/i));
+    fireEvent.click(screen.getByRole('button', { name: /Validar Robustez/i }));
+    expect(await screen.findByText(/Bateria de Robustez/i)).toBeInTheDocument();
+  });
+
+  it('exibe estado vazio orientativo na aba Aprovadas quando nenhuma execução passou ainda', async () => {
+    vi.mocked(labApi.fetchLaboratorioStatus).mockResolvedValue(STATUS_OK);
+    vi.mocked(labApi.fetchLaboratorioAprovadas).mockResolvedValue(APROVADAS_VAZIA);
+
+    render(<LaboratorioPage />);
+    await screen.findByText(/412 ativos/i);
+
+    fireEvent.click(screen.getByRole('tab', { name: /Aprovadas/i }));
+    expect(
+      await screen.findByText('Nenhuma operação aprovada registrada ainda')
+    ).toBeInTheDocument();
+  });
+
+  it('trata erros iniciais de status/aprovadas e permite abrir estratégia da aba Aprovadas no Backtest', async () => {
+    vi.mocked(labApi.fetchLaboratorioStatus).mockRejectedValueOnce(new Error('API fora do ar'));
+    vi.mocked(labApi.fetchLaboratorioAprovadas).mockRejectedValue(new Error('Falha aprovadas'));
+
+    const { unmount } = render(<LaboratorioPage />);
+    expect(await screen.findByText('API fora do ar')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: /Aprovadas/i }));
+    expect(await screen.findByText('Falha aprovadas')).toBeInTheDocument();
+    unmount();
+
+    vi.mocked(labApi.fetchLaboratorioStatus).mockResolvedValue(STATUS_OK);
+    vi.mocked(labApi.fetchLaboratorioAprovadas).mockResolvedValue(APROVADAS_MOCK);
+    render(<LaboratorioPage />);
+    await screen.findByText(/412 ativos/i);
+
+    fireEvent.click(screen.getByRole('tab', { name: /Aprovadas/i }));
+    const btnsBacktest = await screen.findAllByRole('button', { name: /Abrir no Backtest/i });
+    fireEvent.click(btnsBacktest[0]);
+    expect(await screen.findByText(/Configuração do Backtest/i)).toBeInTheDocument();
   });
 });

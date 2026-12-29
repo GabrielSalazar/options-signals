@@ -117,4 +117,38 @@ describe('useExecucao', () => {
     });
     expect(labApi.fetchExecucaoLaboratorio).toHaveBeenCalledTimes(1);
   });
+
+  it('expõe erro quando polling falha e suporta cancelar e resetar', async () => {
+    vi.mocked(labApi.criarExecucaoLaboratorio).mockResolvedValueOnce({ id: 'exec-poll-err' });
+    vi.mocked(labApi.fetchExecucaoLaboratorio).mockRejectedValueOnce(new Error('Timeout na API'));
+
+    const { result } = renderHook(() => useExecucao<ResultadoBacktest>({ pollIntervalMs: 500 }));
+
+    await act(async () => {
+      await result.current.iniciar(PAYLOAD);
+    });
+    expect(result.current.erro).toBe('Timeout na API');
+    expect(result.current.emAndamento).toBe(false);
+
+    // resetar limpa estado completamente
+    act(() => {
+      result.current.resetar();
+    });
+    expect(result.current.execucao).toBeNull();
+    expect(result.current.erro).toBeNull();
+
+    // cancelar interrompe polling ativo e limpa status pendente
+    vi.mocked(labApi.criarExecucaoLaboratorio).mockResolvedValueOnce({ id: 'exec-cancel' });
+    vi.mocked(labApi.fetchExecucaoLaboratorio).mockResolvedValue(makeResp('rodando'));
+    await act(async () => {
+      await result.current.iniciar(PAYLOAD);
+    });
+    expect(result.current.execucao?.status).toBe('rodando');
+
+    act(() => {
+      result.current.cancelar();
+    });
+    expect(result.current.execucao).toBeNull();
+    expect(result.current.emAndamento).toBe(false);
+  });
 });

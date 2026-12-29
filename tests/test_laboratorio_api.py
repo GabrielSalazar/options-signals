@@ -61,18 +61,72 @@ def test_status_sem_dados_retorna_nulos():
     }
 
 
-def test_estrategias_lista_quatro_estrategias_com_limites():
+def test_estrategias_lista_catalogo_100_estrategias_e_100_indicadores():
     resp = client.get("/laboratorio/estrategias")
     assert resp.status_code == 200
     dados = resp.json()
-    ids = [e["id"] for e in dados]
-    assert ids == ["tendencia", "reversao_media", "momentum", "comprar_e_manter"]
+    assert len(dados) == 100
+    ids = {e["id"] for e in dados}
+    assert {"tendencia", "reversao_media", "momentum", "comprar_e_manter"} <= ids
     for est_item in dados:
+        assert est_item["numero"] >= 1
         assert est_item["nome"]
+        assert est_item["familia"]
+        assert est_item["fase"] in ("Pronta", "B", "C", "D")
         assert est_item["descricao"]
-        assert len(est_item["parametros"]) >= 2
         for p in est_item["parametros"]:
             assert {"nome", "label", "tipo", "min", "max", "padrao"} <= set(p.keys())
+
+    # 100 indicadores registrados
+    r_ind = client.get("/laboratorio/indicadores")
+    assert r_ind.status_code == 200
+    assert len(r_ind.json()) == 100
+
+    # Estratégia Fase D indisponível retorna 422 com explicação em PT-BR
+    r_indisp = client.post(
+        "/laboratorio/execucoes",
+        json={"tipo": "backtest", "estrategia": "vwap_balanco", "inicio": "2023-01-01", "fim": "2024-12-31"},
+    )
+    assert r_indisp.status_code == 422
+    assert "CVM" in str(r_indisp.json())
+
+
+def test_execucao_triagem_via_api_devolve_placar_e_metricas_em_fracao(tmp_path, monkeypatch):
+    cot = _popular_base_sintetica(tmp_path, n_dias=360, n_ativos=10)
+    monkeypatch.setattr(
+        "backend.services.cotacoes_store.get_cdi_diario",
+        lambda ini, fim: pd.Series(0.0004, index=pd.bdate_range(ini, fim)),
+    )
+    inicio = cot["data"].min().date().isoformat()
+    fim = cot["data"].max().date().isoformat()
+
+    r_post = client.post(
+        "/laboratorio/execucoes",
+        json={
+            "tipo": "triagem",
+            "estrategia": "catalogo_triagem",
+            "parametros": {
+                "estrategias_ids": ["tendencia", "reversao_media", "media_200", "virada_mes"],
+                "dias_reserva": 100,
+                "min_trades": 10,
+                "dsr_min": 0.95,
+            },
+            "inicio": inicio,
+            "fim": fim,
+            "capital": 100000,
+        },
+    )
+    assert r_post.status_code == 202
+    exec_id = r_post.json()["id"]
+    assert laboratorio_worker.processar_um_job(data_dir=tmp_path) is True
+
+    body = client.get(f"/laboratorio/execucoes/{exec_id}").json()
+    assert body["status"] == "concluida"
+    res = body["resultado"]
+    assert res["tipo"] == "triagem"
+    assert res["resumo"]["avaliadas"] == 4
+    assert len(res["placar"]) == 4
+    assert 0.0 < res["referencias"]["cdi_anual_selecao"] < 1.0
 
 
 def test_mercado_usa_snapshot_pre_calculado(tmp_path):
@@ -271,3 +325,395 @@ def test_rate_limit_cinco_por_minuto_e_fila_maxima(monkeypatch):
 def test_obter_execucao_inexistente_retorna_404():
     resp = client.get("/laboratorio/execucoes/nao-existe")
     assert resp.status_code == 404
+
+
+def test_aprovadas_consolida_triagem_robustez_e_backtest_em_fracoes():
+    # Sem execuções concluídas -> resposta limpa e vazia
+    r0 = client.get("/laboratorio/aprovadas")
+    assert r0.status_code == 200
+    b0 = r0.json()
+    assert b0["resumo"]["total_aprovadas"] == 0
+    assert b0["itens"] == []
+
+    # Popula fila em memória com 5 execuções concluídas (3 aprovadas, 2 reprovadas) + 1 duplicada
+    with laboratorio_service._MEM_LOCK:
+        laboratorio_service._MEM_JOBS["bt-ok"] = {
+            "id": "bt-ok",
+            "tipo": "backtest",
+            "estrategia": "tendencia",
+            "parametros": {"canal": 20, "saida": 10},
+            "inicio": "2023-01-02",
+            "fim": "2025-12-30",
+            "capital": 100_000.0,
+            "custos": {},
+            "status": "concluida",
+            "progresso": 1.0,
+            "criada_em": "2026-12-28T10:00:00Z",
+            "concluida_em": "2026-12-28T10:01:00Z",
+            "resultado": {
+                "tipo": "backtest",
+                "estrategia": "tendencia",
+                "metricas": {
+                    "retorno_anual": 0.185,
+                    "retorno_total": 0.55,
+                    "cdi_anual": 0.12,
+                    "sharpe": 0.72,
+                    "sharpe_ic90": [0.1, 1.3],
+                    "drawdown_max": -0.14,
+                    "calmar": 1.32,
+                    "trades": 36,
+                    "acerto": 0.55,
+                    "fator_lucro": 1.65,
+                },
+                "trades": [
+                    {
+                        "ticker": "PETR4",
+                        "entrada": "2025-01-10",
+                        "saida": "2025-02-20",
+                        "quantidade": 200,
+                        "preco_medio": 35.0,
+                        "preco_saida": 40.0,
+                        "resultado": 990.0,
+                        "retorno": 0.141,
+                        "motivo": "sinal",
+                    },
+                    {
+                        "ticker": "VALE3",
+                        "entrada": "2025-03-01",
+                        "saida": "2025-03-20",
+                        "quantidade": 100,
+                        "preco_medio": 60.0,
+                        "preco_saida": 58.0,
+                        "resultado": -205.0,
+                        "retorno": -0.034,
+                        "motivo": "stop",
+                    },
+                ],
+            },
+        }
+        # Reprovado no backtest (retorno abaixo do CDI)
+        laboratorio_service._MEM_JOBS["bt-fail"] = {
+            "id": "bt-fail",
+            "tipo": "backtest",
+            "estrategia": "media_200",
+            "parametros": {},
+            "inicio": "2023-01-02",
+            "fim": "2025-12-30",
+            "capital": 100_000.0,
+            "custos": {},
+            "status": "concluida",
+            "progresso": 1.0,
+            "criada_em": "2026-12-28T09:00:00Z",
+            "concluida_em": "2026-12-28T09:01:00Z",
+            "resultado": {
+                "tipo": "backtest",
+                "estrategia": "media_200",
+                "metricas": {
+                    "retorno_anual": 0.08,
+                    "cdi_anual": 0.12,
+                    "sharpe": -0.25,
+                    "trades": 40,
+                },
+                "trades": [],
+            },
+        }
+        # Robustez Resistiu (aprovada)
+        laboratorio_service._MEM_JOBS["rob-ok"] = {
+            "id": "rob-ok",
+            "tipo": "robustez",
+            "estrategia": "momentum",
+            "parametros": {"janela": 252, "pular": 21, "top_n": 10},
+            "inicio": "2022-01-03",
+            "fim": "2026-12-28",
+            "capital": 100_000.0,
+            "custos": {},
+            "status": "concluida",
+            "progresso": 1.0,
+            "criada_em": "2026-12-28T11:00:00Z",
+            "concluida_em": "2026-12-28T11:05:00Z",
+            "resultado": {
+                "tipo": "robustez",
+                "estrategia": "momentum",
+                "veredicto": {"status": "Resistiu", "motivos": ["Passou em todos os critérios."]},
+                "metricas_base": {
+                    "retorno_anual": 0.22,
+                    "cdi_anual": 0.12,
+                    "sharpe": 0.95,
+                    "sharpe_ic90": [0.22, 1.65],
+                    "drawdown_max": -0.18,
+                    "trades": 58,
+                    "acerto": 0.57,
+                },
+                "estresse": [
+                    {"cenario": "custos em dobro", "retorno_anual": 0.195, "cdi_anual": 0.12}
+                ],
+            },
+        }
+        # Robustez Frágil (reprovada)
+        laboratorio_service._MEM_JOBS["rob-fail"] = {
+            "id": "rob-fail",
+            "tipo": "robustez",
+            "estrategia": "reversao_media",
+            "parametros": {},
+            "inicio": "2022-01-03",
+            "fim": "2026-12-28",
+            "capital": 100_000.0,
+            "custos": {},
+            "status": "concluida",
+            "progresso": 1.0,
+            "criada_em": "2026-12-28T11:10:00Z",
+            "concluida_em": "2026-12-28T11:12:00Z",
+            "resultado": {
+                "tipo": "robustez",
+                "estrategia": "reversao_media",
+                "veredicto": {"status": "Frágil", "motivos": ["IC inclui zero"]},
+                "metricas_base": {"retorno_anual": 0.14, "cdi_anual": 0.12, "sharpe": 0.2, "trades": 40},
+            },
+        }
+        # Triagem com 1 aprovada e 1 reprovada
+        laboratorio_service._MEM_JOBS["tri-ok"] = {
+            "id": "tri-ok",
+            "tipo": "triagem",
+            "estrategia": "catalogo_triagem",
+            "parametros": {},
+            "inicio": "2022-01-03",
+            "fim": "2026-12-28",
+            "capital": 100_000.0,
+            "custos": {},
+            "status": "concluida",
+            "progresso": 1.0,
+            "criada_em": "2026-12-28T12:00:00Z",
+            "concluida_em": "2026-12-28T12:10:00Z",
+            "resultado": {
+                "tipo": "triagem",
+                "referencias": {"cdi_anual_selecao": 0.12},
+                "placar": [
+                    {
+                        "numero": 66,
+                        "id": "momentum_sem_indice",
+                        "nome": "Momentum sem o índice",
+                        "status": "aprovada",
+                        "retorno_anual": 0.26,
+                        "retorno_custos_dobro": 0.23,
+                        "sharpe": 1.45,
+                        "sharpe_ic90": [0.55, 2.1],
+                        "dsr": 0.97,
+                        "drawdown_max": -0.15,
+                        "trades": 72,
+                        "acerto": 0.61,
+                        "reserva": {"retorno_anual": 0.21, "sharpe": 0.88},
+                    },
+                    {
+                        "numero": 7,
+                        "id": "media_200",
+                        "nome": "Média de 200",
+                        "status": "reprovada_selecao",
+                        "retorno_anual": 0.05,
+                        "sharpe": -0.4,
+                        "trades": 45,
+                    },
+                ],
+            },
+        }
+
+    resp = client.get("/laboratorio/aprovadas")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["resumo"]["total_execucoes_concluidas"] == 5
+    assert body["resumo"]["total_aprovadas"] == 3
+    assert body["resumo"]["por_triagem"] == 1
+    assert body["resumo"]["por_robustez"] == 1
+    assert body["resumo"]["por_backtest"] == 1
+    assert body["resumo"]["estrategias_unicas"] == 3
+
+    # Ordenação por rigor: triagem -> robustez -> backtest
+    origens = [i["origem"] for i in body["itens"]]
+    assert origens == ["triagem", "robustez", "backtest"]
+
+    # Contrato de frações decimais + trades detalhados no backtest
+    bt_item = body["itens"][2]
+    assert bt_item["estrategia_id"] == "tendencia"
+    assert bt_item["metricas"]["retorno_anual"] == pytest.approx(0.185)
+    assert bt_item["metricas"]["excesso_cdi"] == pytest.approx(0.065)
+    assert bt_item["total_operacoes_positivas"] == 1
+    assert bt_item["total_operacoes_negativas"] == 1
+    assert bt_item["top_ativos"][0]["ticker"] == "PETR4"
+    assert len(bt_item["ultimas_operacoes"]) == 2
+
+    # Filtro por origem e min_trades
+    r_bt = client.get("/laboratorio/aprovadas?origem=backtest&min_trades=40")
+    assert r_bt.status_code == 200
+    assert r_bt.json()["itens"] == []
+
+    r_rob = client.get("/laboratorio/aprovadas?origem=robustez")
+    assert r_rob.status_code == 200
+    assert len(r_rob.json()["itens"]) == 1
+    assert r_rob.json()["itens"][0]["estrategia_id"] == "momentum"
+
+
+def test_validacoes_parametros_triagem_estrategias_e_criacao():
+    # Validações de triagem
+    for params_bad in [
+        {"fases": []},
+        {"fases": ["Z"]},
+        {"dias_reserva": 10},
+        {"min_trades": 2},
+        {"dsr_min": 0.2},
+        {"correlacao_max": 0.1},
+        {"estrategias_ids": []},
+        {"estrategias_ids": ["nao_existe"]},
+    ]:
+        with pytest.raises(ValueError):
+            laboratorio_service.validar_parametros_triagem(params_bad)
+
+    # Validações de estratégia (tipo int, float, str, limites e regras cruzadas)
+    for est, params_bad in [
+        ("inexistente", {}),
+        ("tendencia", {"desconhecido": 1}),
+        ("tendencia", {"canal": True}),
+        ("tendencia", {"canal": 10.5}),
+        ("tendencia", {"canal": 1}),
+        ("tendencia", {"canal": 999}),
+        ("tendencia_eficiente", {"ker_min": "abc"}),
+        ("tendencia_eficiente", {"ker_min": float("nan")}),
+        ("tendencia_eficiente", {"ker_min": 0.01}),
+        ("tendencia_eficiente", {"ker_min": 0.99}),
+        ("comprar_e_manter", {"ticker": "INVALIDO!!!"}),
+        ("reversao_media", {"entrada": 70, "saida": 60}),
+        ("momentum", {"janela": 60, "pular": 60}),
+        ("amplitude_mercado_regime", {"entrada": 0.4, "saida": 0.5}),
+        ("troca_regime", {"adx_tendencia": 20, "adx_reversao": 25}),
+    ]:
+        with pytest.raises(ValueError):
+            laboratorio_service.validar_parametros_estrategia(est, params_bad)
+
+    # Validações de criar_execucao (tipo, datas, capital)
+    with pytest.raises(ValueError):
+        laboratorio_service.criar_execucao(
+            tipo="invalido", estrategia="tendencia", parametros={}, inicio="2023-01-01", fim="2024-01-01"
+        )
+    with pytest.raises(ValueError):
+        laboratorio_service.criar_execucao(
+            tipo="backtest", estrategia="tendencia", parametros={}, inicio="2024-01-01", fim="2023-01-01"
+        )
+    with pytest.raises(ValueError):
+        laboratorio_service.criar_execucao(
+            tipo="backtest", estrategia="tendencia", parametros={}, inicio="2023-01-01", fim="2024-01-01", capital=100
+        )
+
+    # Router 422 em origem inválida e criar_execucao com ValueError
+    assert client.get("/laboratorio/aprovadas?origem=invalida").status_code == 422
+
+
+def test_caminhos_supabase_fallback_worker_travado_e_erros_execucao(tmp_path, monkeypatch):
+    from unittest.mock import MagicMock
+
+    # 1. obter_status com cache válido e cache corrompido
+    cot = _popular_base_sintetica(tmp_path, n_dias=30, n_ativos=4)
+    st_base = cotacoes_store.status_base(data_dir=tmp_path)
+    cache_arq = laboratorio_service._arquivo_status_cache(tmp_path)
+    cache_arq.write_text('{"ultimo_pregao": "' + st_base["ultimo_pregao"] + '", "eventos_suspeitos": 3}', encoding="utf-8")
+    assert laboratorio_service.obter_status(data_dir=tmp_path)["eventos_suspeitos"] == 3
+    cache_arq.write_text("{json_invalido", encoding="utf-8")
+    assert laboratorio_service.obter_status(data_dir=tmp_path)["eventos_suspeitos"] == 0
+
+    # 2. obter_leitura_mercado com arquivo local corrompido -> fallback para Supabase -> fallback vazio
+    snap_arq = laboratorio_service._arquivo_snapshot_mercado(tmp_path)
+    snap_arq.write_text("{corrompido", encoding="utf-8")
+    sb_mkt = MagicMock()
+    sb_mkt.table.return_value.select.return_value.order.return_value.limit.return_value.execute.return_value = MagicMock(
+        data=[{"payload": {"data": "2026-12-28", "amplitude_200": 0.5, "altas": 1, "baixas": 0, "estaveis": 0, "total_ativos": 1, "destaques": []}}]
+    )
+    monkeypatch.setattr(laboratorio_service, "get_supabase", lambda: sb_mkt)
+    assert laboratorio_service.obter_leitura_mercado(data_dir=tmp_path)["data"] == "2026-12-28"
+
+    sb_mkt.table.side_effect = RuntimeError("sb down")
+    assert laboratorio_service.obter_leitura_mercado(data_dir=tmp_path)["data"] is None
+    assert laboratorio_service.calcular_snapshot_mercado(data_dir=tmp_path / "sem_dados")["data"] is None
+
+    # 3. Fluxos Supabase com erro caindo em memória (_contar_fila_ativa, criar_execucao, obter, atualizar, reclamar, recuperar, aprovadas)
+    monkeypatch.setattr(laboratorio_service, "get_supabase", lambda: sb_mkt)
+    assert laboratorio_service._contar_fila_ativa() == 0
+    criado = laboratorio_service.criar_execucao(
+        tipo="backtest",
+        estrategia="tendencia",
+        parametros={},
+        inicio=cot["data"].min().date().isoformat(),
+        fim=cot["data"].max().date().isoformat(),
+        despachar_inline=False,
+    )
+    exec_id = criado["id"]
+    assert laboratorio_service.obter_execucao(exec_id)["status"] == "na_fila"
+    assert laboratorio_service.reclamar_proxima_execucao()["id"] == exec_id
+    assert laboratorio_service.reclamar_proxima_execucao() is None
+
+    # Recuperar execuções travadas em memória (iniciada_em antiga)
+    with laboratorio_service._MEM_LOCK:
+        laboratorio_service._MEM_JOBS[exec_id]["iniciada_em"] = "2020-01-01T00:00:00+00:00"
+    assert laboratorio_service.recuperar_execucoes_travadas(timeout_segundos=60) == 1
+    assert laboratorio_service.obter_execucao(exec_id)["status"] == "falhou"
+
+    # processar_execucao_por_id inexistente -> None; processar_execucao com erro -> status='falhou'
+    assert laboratorio_service.processar_execucao_por_id("inexistente") is None
+    res_fail = laboratorio_service.processar_execucao(
+        {
+            "id": exec_id,
+            "tipo": "backtest",
+            "estrategia": "tendencia",
+            "parametros": {},
+            "inicio": "2020-01-01",
+            "fim": "2020-06-01",
+            "capital": 100_000.0,
+            "custos": {},
+            "status": "na_fila",
+        },
+        data_dir=tmp_path / "dir_vazio",
+    )
+    assert res_fail["status"] == "falhou"
+
+    # 4. Fluxos Supabase bem-sucedidos (mock completo de tabela)
+    sb_ok = MagicMock()
+    t = sb_ok.table.return_value
+    t.select.return_value.in_.return_value.execute.return_value = MagicMock(count=2, data=[])
+    t.select.return_value.eq.return_value.limit.return_value.execute.return_value = MagicMock(
+        data=[{"id": "sb-1", "tipo": "backtest", "estrategia": "tendencia", "status": "concluida", "progresso": 1.0}]
+    )
+    t.select.return_value.eq.return_value.order.return_value.limit.return_value.execute.return_value = MagicMock(
+        data=[{"id": "sb-1", "tipo": "backtest", "estrategia": "tendencia", "status": "na_fila"}]
+    )
+    t.update.return_value.eq.return_value.eq.return_value.execute.return_value = MagicMock(
+        data=[{"id": "sb-1", "status": "rodando"}]
+    )
+    t.update.return_value.eq.return_value.lt.return_value.execute.return_value = MagicMock(data=[{"id": "sb-1"}])
+    monkeypatch.setattr(laboratorio_service, "get_supabase", lambda: sb_ok)
+    assert laboratorio_service._contar_fila_ativa() == 2
+    assert laboratorio_service.obter_execucao("sb-1")["id"] == "sb-1"
+    assert laboratorio_service.reclamar_proxima_execucao()["id"] == "sb-1"
+    assert laboratorio_service.recuperar_execucoes_travadas() == 1
+    assert laboratorio_service.listar_aprovadas()["resumo"]["total_execucoes_concluidas"] == 1
+
+    # 5. Backtest base curta (< 5 pregões), ticker ausente em comprar_e_manter e robustez < 252 pregões
+    monkeypatch.setattr(laboratorio_service, "get_supabase", lambda: None)
+    base_curta = sintetico.base(n_dias=4, n=3, semente=1)
+    with pytest.raises(ValueError, match="curto"):
+        laboratorio_service.executar_backtest_em_base(base_curta, "tendencia", {})
+
+    base_30 = sintetico.base(n_dias=60, n=4, semente=2)
+    with pytest.raises(ValueError, match="não encontrado"):
+        laboratorio_service.executar_backtest_em_base(base_30, "comprar_e_manter", {"ticker": "ZZZZ9"})
+
+    res_rob_curta = laboratorio_service.executar_robustez_em_base(base_30, "tendencia", {})
+    assert res_rob_curta["walk_forward"] is None
+    assert "252" in (res_rob_curta["walk_forward_aviso"] or "")
+
+    # 6. Avaliar aprovação backtest com amostra < 30 trades e deduplicação em listar_aprovadas
+    ok_peq, mot_peq = laboratorio_service.avaliar_aprovacao_backtest(
+        {"trades": 12, "retorno_anual": 0.20, "cdi_anual": 0.12, "sharpe": 0.8}, min_trades=1
+    )
+    assert ok_peq is True and any("Amostra reduzida" in m for m in mot_peq)
+    assert laboratorio_service.avaliar_aprovacao_backtest(None)[0] is False
+    assert laboratorio_service.avaliar_aprovacao_backtest({"trades": 0})[0] is False
+    assert laboratorio_service._meta_estrategia("custom_id", "Custom")["nome"] == "Custom"
+    assert laboratorio_service._f("invalido") is None
+    with pytest.raises(ValueError):
+        laboratorio_service.listar_aprovadas(origem="errada")
