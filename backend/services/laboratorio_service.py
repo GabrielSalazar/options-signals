@@ -819,15 +819,19 @@ def criar_execucao(
         with _MEM_LOCK:
             _MEM_JOBS[exec_id] = dict(registro)
 
-    # Em produção com worker separado + Supabase, o processo web não executa backtest
-    # (LABORATORIO_INLINE_WORKER=0). Em ambiente local ou sem Supabase, o executor
-    # em background de 1 worker processa a fila mantendo o contrato 202 + polling.
+    # Por padrão, o executor em background de 1 worker processa a fila mantendo o
+    # contrato assíncrono (202 + polling) em deploys de container único (Railway).
+    # Quando houver worker dedicado em processo separado, definir
+    # `LABORATORIO_EXTERNAL_WORKER=1` (ou `LABORATORIO_INLINE_WORKER=0`).
     if despachar_inline is None:
+        ext_flag = os.getenv("LABORATORIO_EXTERNAL_WORKER", "").strip().lower()
         env_flag = os.getenv("LABORATORIO_INLINE_WORKER")
-        if env_flag is not None:
+        if ext_flag in ("1", "true", "yes"):
+            despachar_inline = False
+        elif env_flag is not None:
             despachar_inline = env_flag.strip().lower() in ("1", "true", "yes")
         else:
-            despachar_inline = not gravou_sb
+            despachar_inline = True
 
     if despachar_inline:
         _INLINE_EXECUTOR.submit(processar_execucao_por_id, exec_id, data_dir)

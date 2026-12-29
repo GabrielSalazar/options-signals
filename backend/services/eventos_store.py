@@ -269,14 +269,35 @@ def salvar_evento_manual(
     return salvar_eventos(linha, data_dir=data_dir, usar_supabase=usar_supabase)
 
 
-def verificar_suspeitas(base: Base, limite: float = 0.35) -> pd.DataFrame:
-    """Retorna saltos de preço ajustado acima de `limite` (possíveis eventos faltantes)."""
-    return base.suspeitas(limite=limite)
+def verificar_suspeitas(
+    base: Base,
+    limite: float = 0.35,
+    min_ativos_choque_sistemico: int = 8,
+) -> pd.DataFrame:
+    """Retorna saltos de preço ajustado acima de `limite` (possíveis eventos faltantes).
+
+    Dias de choque sistêmico do mercado (quando `min_ativos_choque_sistemico` ou mais
+    ações saltam acima do limite na mesma data, ex.: pós-eleição ou circuit breaker)
+    são preservados como movimentos reais de mercado e não tratados como split faltante.
+    """
+    susp = base.suspeitas(limite=limite)
+    if susp.empty or min_ativos_choque_sistemico <= 0:
+        return susp
+    contagem_por_dia = susp.groupby("data")["ticker"].transform("nunique")
+    return susp[contagem_por_dia < min_ativos_choque_sistemico].reset_index(drop=True)
 
 
-def tickers_em_quarentena(base: Base, limite: float = 0.35) -> set[str]:
-    """Tickers com saltos não explicados que devem ficar fora do universo até revisão."""
-    susp = verificar_suspeitas(base, limite=limite)
+def tickers_em_quarentena(
+    base: Base,
+    limite: float = 0.35,
+    min_ativos_choque_sistemico: int = 8,
+) -> set[str]:
+    """Tickers com saltos isolados não explicados que ficam fora do universo até revisão."""
+    susp = verificar_suspeitas(
+        base,
+        limite=limite,
+        min_ativos_choque_sistemico=min_ativos_choque_sistemico,
+    )
     if susp.empty:
         return set()
     return set(susp["ticker"].astype(str).unique().tolist())

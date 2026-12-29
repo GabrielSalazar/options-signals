@@ -29,6 +29,7 @@ def _isolamento(tmp_path, monkeypatch):
     monkeypatch.setenv("LABORATORIO_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("LABORATORIO_INLINE_WORKER", "0")
     monkeypatch.setattr(laboratorio_service, "get_supabase", lambda: None)
+    monkeypatch.setattr(cotacoes_store, "get_supabase", lambda: None)
     monkeypatch.setattr("backend.services.eventos_store.get_supabase", lambda: None)
     laboratorio_service._limpar_fila_memoria()
     limiter.reset()

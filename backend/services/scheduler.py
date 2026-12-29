@@ -9,6 +9,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 
 from backend.services.iv_history_service import coletar_iv_diaria
+from backend.services.laboratorio_worker import executar_rotina_pos_fechamento
 from backend.services.liquidity_service import coletar_liquidity_diaria
 from backend.services.signal_lifecycle import refresh_signals_lifecycle
 from backend.services.signal_service import cleanup_old_signals, run_scan
@@ -71,8 +72,24 @@ def start():
         replace_existing=True,
         max_instances=1,
     )
+    scheduler.add_job(
+        _job_laboratorio_pos_fechamento,
+        trigger=CronTrigger(day_of_week="mon-fri", hour=19, minute=30, timezone="America/Sao_Paulo"),
+        id="laboratorio_cotahist_job",
+        name="Carga diária COTAHIST (ações B3) e snapshot do Laboratório",
+        replace_existing=True,
+        max_instances=1,
+    )
     scheduler.start()
     logger.info("Scheduler iniciado")
+
+
+def _job_laboratorio_pos_fechamento():
+    try:
+        res = executar_rotina_pos_fechamento()
+        logger.info("Job diário do Laboratório concluído: %s", res)
+    except Exception as e:
+        logger.warning("Job diário do Laboratório falhou (não crítico): %s", e)
 
 
 def shutdown():

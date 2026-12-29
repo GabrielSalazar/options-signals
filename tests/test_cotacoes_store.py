@@ -13,6 +13,14 @@ from backend.services import cotacoes_store as store
 from backend.services import risk_free_service as rf
 
 
+@pytest.fixture(autouse=True)
+def _sem_supabase_storage(monkeypatch):
+    monkeypatch.setattr(store, "get_supabase", lambda: None)
+    store._STORAGE_HIDRATADO_DIRS.clear()
+    yield
+    store._STORAGE_HIDRATADO_DIRS.clear()
+
+
 def _linha_cotahist(data_str: str, ticker: str, mercado: int, bdi: str, preco: float, q: int = 10000) -> str:
     b = [" "] * 245
 
@@ -148,6 +156,31 @@ def test_carregar_base_exclui_tickers_em_quarentena(tmp_path):
         data_dir=tmp_path,
     )
     assert list(base.tickers) == ["PETR4"]
+
+
+def test_hidratar_parquets_do_storage_baixa_e_carrega(tmp_path, monkeypatch):
+    """Quando disco local está vazio, hidrata Parquets do bucket Supabase Storage."""
+    origem = tmp_path / "origem"
+    destino = tmp_path / "destino"
+    df = pd.DataFrame(
+        [
+            {"data": "2025-01-02", "ticker": "PETR4", "abertura": 35.0, "maxima": 36.0, "minima": 34.5, "fechamento": 35.5, "quantidade": 1000, "financeiro": 35500.0, "negocios": 100, "isin": "BRPETR"},
+        ]
+    )
+    store.salvar_cotacoes_ano(df, 2025, data_dir=origem, sincronizar_storage=False)
+    bytes_parquet = (origem / "cotacoes_2025.parquet").read_bytes()
+
+    bucket_mock = MagicMock()
+    bucket_mock.list.return_value = [{"name": "cotacoes_2025.parquet"}, {"name": "ignorar.txt"}]
+    bucket_mock.download.return_value = bytes_parquet
+    sb_mock = MagicMock()
+    sb_mock.storage.from_.return_value = bucket_mock
+    monkeypatch.setattr(store, "get_supabase", lambda: sb_mock)
+
+    st = store.status_base(data_dir=destino)
+    assert st["ultimo_pregao"] == "2025-01-02"
+    assert st["acoes"] == 1
+    assert (destino / "cotacoes_2025.parquet").exists()
 
 
 def test_get_cdi_diario_converte_percentual_para_decimal(monkeypatch):

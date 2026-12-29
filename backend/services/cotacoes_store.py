@@ -14,6 +14,7 @@ import argparse
 import io
 import logging
 import os
+import threading
 import zipfile
 from datetime import date, timedelta
 from pathlib import Path
@@ -24,11 +25,15 @@ import requests
 from backend.backtest_acoes.dados import cotahist
 from backend.backtest_acoes.dados.base import Base
 from backend.services.risk_free_service import get_cdi_diario
+from backend.services.supabase_client import get_supabase
 
 logger = logging.getLogger("b3_api")
 
 COTAHIST_ANUAL_URL = "https://bvmf.bmfbovespa.com.br/InstDados/SerHist/COTAHIST_A{ano}.ZIP"
 COTAHIST_DIARIO_URL = "https://bvmf.bmfbovespa.com.br/InstDados/SerHist/COTAHIST_D{ddmmyyyy}.ZIP"
+STORAGE_BUCKET_PADRAO = "laboratorio-cotacoes"
+_STORAGE_LOCK = threading.Lock()
+_STORAGE_HIDRATADO_DIRS: set[str] = set()
 COLUNAS_PARQUET = [
     "data",
     "ticker",
@@ -140,10 +145,104 @@ def _gravar_parquet_atomico(df: pd.DataFrame, destino: Path) -> None:
         raise
 
 
+def _bucket_storage() -> str:
+    return os.getenv("LABORATORIO_STORAGE_BUCKET", STORAGE_BUCKET_PADRAO).strip() or STORAGE_BUCKET_PADRAO
+
+
+def _garantir_bucket_storage(sb, bucket: str) -> None:
+    try:
+        buckets = sb.storage.list_buckets()
+        existentes = {getattr(b, "name", None) or (b.get("name") if isinstance(b, dict) else None) for b in buckets}
+        if bucket not in existentes:
+            sb.storage.create_bucket(bucket, options={"public": False})
+            logger.info("Bucket privado '%s' criado no Supabase Storage.", bucket)
+    except Exception as e:
+        logger.warning("Não foi possível verificar/criar bucket '%s': %s", bucket, e)
+
+
+def enviar_parquet_para_storage(arquivo: Path, bucket: str | None = None) -> bool:
+    """Envia um arquivo Parquet para o bucket privado no Supabase Storage (upsert)."""
+    sb = get_supabase()
+    if sb is None or not arquivo.exists():
+        return False
+    nome_bucket = bucket or _bucket_storage()
+    try:
+        _garantir_bucket_storage(sb, nome_bucket)
+        conteudo = arquivo.read_bytes()
+        sb.storage.from_(nome_bucket).upload(
+            path=arquivo.name,
+            file=conteudo,
+            file_options={
+                "content-type": "application/octet-stream",
+                "upsert": "true",
+            },
+        )
+        logger.info(
+            "Parquet '%s' (%.2f MB) enviado ao Supabase Storage (%s).",
+            arquivo.name,
+            len(conteudo) / (1024 * 1024),
+            nome_bucket,
+        )
+        return True
+    except Exception as e:
+        logger.warning("Falha ao enviar '%s' para Supabase Storage: %s", arquivo.name, e)
+        return False
+
+
+def hidratar_parquets_do_storage(
+    data_dir: Path | str | None = None,
+    *,
+    forcar: bool = False,
+    bucket: str | None = None,
+) -> int:
+    """Baixa Parquets `cotacoes_*.parquet` do Supabase Storage se não estiverem em disco."""
+    base_dir = diretorio_dados(data_dir)
+    chave = str(base_dir.resolve())
+    if not forcar and chave in _STORAGE_HIDRATADO_DIRS:
+        return 0
+
+    sb = get_supabase()
+    if sb is None:
+        return 0
+
+    with _STORAGE_LOCK:
+        if not forcar and chave in _STORAGE_HIDRATADO_DIRS:
+            return 0
+        nome_bucket = bucket or _bucket_storage()
+        baixados = 0
+        try:
+            itens = sb.storage.from_(nome_bucket).list() or []
+            base_dir.mkdir(parents=True, exist_ok=True)
+            for item in itens:
+                nome = item.get("name") if isinstance(item, dict) else getattr(item, "name", None)
+                if not nome or not (nome.startswith("cotacoes_") and nome.endswith(".parquet")):
+                    continue
+                destino = base_dir / nome
+                if destino.exists() and not forcar:
+                    continue
+                dados = sb.storage.from_(nome_bucket).download(nome)
+                tmp = destino.with_name(f".{destino.name}.{os.getpid()}.tmp")
+                try:
+                    tmp.write_bytes(dados)
+                    os.replace(tmp, destino)
+                    baixados += 1
+                except Exception:
+                    if tmp.exists():
+                        tmp.unlink(missing_ok=True)
+                    raise
+            _STORAGE_HIDRATADO_DIRS.add(chave)
+            if baixados > 0:
+                logger.info("Hidratados %d arquivo(s) COTAHIST do Supabase Storage (%s).", baixados, nome_bucket)
+        except Exception as e:
+            logger.warning("Falha ao hidratar Parquets do Supabase Storage (%s): %s", nome_bucket, e)
+        return baixados
+
+
 def salvar_cotacoes_ano(
     df_novo: pd.DataFrame,
     ano: int,
     data_dir: Path | str | None = None,
+    sincronizar_storage: bool = True,
 ) -> int:
     """Mescla cotações novas no Parquet do ano, sem duplicatas, com escrita atômica."""
     base_dir = diretorio_dados(data_dir)
@@ -167,6 +266,8 @@ def salvar_cotacoes_ano(
         return 0
 
     _gravar_parquet_atomico(combinado, destino)
+    if sincronizar_storage:
+        enviar_parquet_para_storage(destino)
     return len(combinado)
 
 
@@ -259,11 +360,13 @@ def baixar_e_salvar_dia(dia: date, data_dir: Path | str | None = None) -> dict:
     return {"status": "ok", "data": dia.isoformat(), "linhas": linhas_dia}
 
 
-def listar_arquivos_parquet(data_dir: Path | str | None = None) -> list[Path]:
+def listar_arquivos_parquet(data_dir: Path | str | None = None, hidratar: bool = True) -> list[Path]:
     base_dir = diretorio_dados(data_dir)
-    if not base_dir.exists():
-        return []
-    return sorted(base_dir.glob("cotacoes_*.parquet"))
+    existentes = sorted(base_dir.glob("cotacoes_*.parquet")) if base_dir.exists() else []
+    if not existentes and hidratar:
+        hidratar_parquets_do_storage(data_dir=base_dir)
+        existentes = sorted(base_dir.glob("cotacoes_*.parquet")) if base_dir.exists() else []
+    return existentes
 
 
 def carregar_cotacoes(
@@ -392,10 +495,20 @@ def _cli() -> None:
     parser.add_argument("--anos", type=int, help="Baixar os últimos N anos completos (incluindo o ano atual).")
     parser.add_argument("--ano", type=int, help="Baixar um ano específico (ex.: 2025).")
     parser.add_argument("--dia", type=str, help="Baixar um pregão específico (YYYY-MM-DD).")
+    parser.add_argument("--enviar-storage", action="store_true", help="Envia Parquets locais para Supabase Storage.")
     parser.add_argument("--data-dir", type=str, default=None, help="Diretório de saída dos Parquets.")
     args = parser.parse_args()
 
+    from dotenv import load_dotenv
+
+    load_dotenv(".env")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+
+    if args.enviar_storage:
+        for arq in listar_arquivos_parquet(data_dir=args.data_dir, hidratar=False):
+            ok = enviar_parquet_para_storage(arq)
+            print(f"{arq.name}: {'OK' if ok else 'FALHOU'}")
+        return
 
     if args.dia:
         res = baixar_e_salvar_dia(date.fromisoformat(args.dia), data_dir=args.data_dir)

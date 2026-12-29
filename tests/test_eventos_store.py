@@ -89,3 +89,24 @@ def test_quarentena_detecta_salto_sem_evento_e_libera_quando_evento_existe():
     )
     base_com_ev = Base.de_cotacoes(cot, eventos=ev)
     assert ev_store.tickers_em_quarentena(base_com_ev) == set()
+
+
+def test_choque_sistemico_no_mesmo_pregao_nao_coloca_mercado_em_quarentena():
+    """Quando >= 8 ações caem > 35% no mesmo pregão (choque sistêmico),
+    esses movimentos reais não entram em quarentena; já um salto isolado entra."""
+    datas = pd.bdate_range("2026-10-22", periods=5)
+    linhas = []
+    for k in range(10):
+        tk = f"ACAO{k}"
+        precos = [20.0, 20.0, 11.0, 11.0, 11.0]  # -45% no dia 2 (todos juntos)
+        for d, p in zip(datas, precos):
+            linhas.append(
+                {"data": d, "ticker": tk, "abertura": p, "maxima": p, "minima": p, "fechamento": p, "quantidade": 1e6, "financeiro": 1e6 * p}
+            )
+    # 1 ativo com split isolado em outro dia (dia 4)
+    for d, p in zip(datas, [30.0, 30.0, 30.0, 30.0, 15.0]):
+        linhas.append(
+            {"data": d, "ticker": "SPLIT3", "abertura": p, "maxima": p, "minima": p, "fechamento": p, "quantidade": 1e6, "financeiro": 1e6 * p}
+        )
+    base = Base.de_cotacoes(pd.DataFrame(linhas))
+    assert ev_store.tickers_em_quarentena(base) == {"SPLIT3"}

@@ -71,6 +71,17 @@ async def lifespan(_app: FastAPI):
         )
 
     scheduler.start()
+
+    # Hidratação não-bloqueante dos Parquets COTAHIST do Supabase Storage no boot
+    import threading
+
+    from backend.services.cotacoes_store import hidratar_parquets_do_storage
+    threading.Thread(
+        target=hidratar_parquets_do_storage,
+        name="cotahist-hydrate",
+        daemon=True,
+    ).start()
+
     logger.info("[STARTUP] Application ready to receive requests")
 
     yield
